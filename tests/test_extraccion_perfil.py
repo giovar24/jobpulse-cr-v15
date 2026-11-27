@@ -25,7 +25,14 @@ from jobpulse_v15.cv_ia import (
     sanea_harvard,
 )
 from jobpulse_v15.extraccion_perfil import extrae_perfil
-from jobpulse_v15.mapeo_conceptos import MapeadorConceptos, Propuesta
+from jobpulse_v15.mapeo_conceptos import (
+    ALIAS,
+    ALIAS_NORMALIZADO,
+    MapeadorConceptos,
+    Propuesta,
+    _formas_alias,
+    resuelve_fact,
+)
 from jobpulse_v15.vocabulario import carga_vocabulario, contexto_vocabulario
 
 
@@ -79,6 +86,9 @@ def _crear_taxonomia(con: sqlite3.Connection) -> None:
         ("skill", "data-validation", "data-validation"),
         ("skill", "analisis-de-datos", "analisis-de-datos"),
         ("skill", "metricas", "metricas"),
+        ("skill", "regulatory compliance", "regulatory-compliance"),
+        ("skill", "controles internos", "controles-internos"),
+        ("skill", "activos fijos", "activos-fijos"),
         ("skill", "inventarios", "inventarios"),
         ("skill", "documentation", "documentation"),
         ("skill", "sistemas-operativos", "sistemas-operativos"),
@@ -161,13 +171,46 @@ class TestMapeoConceptos(unittest.TestCase):
         self.assertIsNotNone(p)
         self.assertEqual(p.codigo_canonico, "incident-response")
 
+    def test_alias_clave_con_conector_y_ampersand(self):
+        """Las claves de ``ALIAS`` se normalizan igual que el texto.
+
+        Antes, "Lifecycle & Leasing Controls" normalizaba a "lifecycle
+        leasing controls" pero la clave estaba escrita "lifecycle and leasing
+        controls": el alias era **inalcanzable** (14 de 49 lo eran).
+        """
+        p = self.mapeador.propone("skill", "Lifecycle & Leasing Controls")
+        self.assertIsNotNone(p)
+        self.assertEqual(p.codigo_canonico, "controles-internos")
+        self.assertEqual(p.estrategia, "ALIAS")
+
+    def test_alias_con_puntos(self):
+        """"U.S." se normaliza a "u.s."; el alias usa "u s": hay que unirlos."""
+        p = self.mapeador.propone("skill", "U.S. Banking Compliance Awareness")
+        self.assertIsNotNone(p)
+        self.assertEqual(p.codigo_canonico, "regulatory-compliance")
+
+    def test_alias_con_parentesis_se_descartan(self):
+        """El texto entre parentesis no forma parte de la identidad."""
+        p = self.mapeador.propone("skill", "KPI & Quality Score Performance (>85%)")
+        self.assertIsNotNone(p)
+        self.assertEqual(p.codigo_canonico, "metricas")
+        p = self.mapeador.propone("skill", "End-User Support (Tier 1)")
+        self.assertIsNotNone(p)
+        self.assertEqual(p.codigo_canonico, "soporte-tecnico")
+
+    def test_alias_sql_querying(self):
+        """'sql querying' no cae en la subcadena 'sql' (filtro de una palabra)."""
+        p = self.mapeador.propone("skill", "SQL Querying (Transaction Validation)")
+        self.assertIsNotNone(p)
+        self.assertEqual(p.codigo_canonico, "sql")
+
     def test_subcadena_no_confunde_ms_access(self):
         """'access' dentro de 'ms access' NO debe ganar: la variante
         completa es la que manda.
 
-        Si no hay ninguna otra variante que encaje, el resultado es ``None``
-        (no un codigo inventado): el hecho queda sin resolver y el motor
-        lo ignora — que es preferible a mapear a la competencia equivocada.
+        Con el alias curado, "Access & Permissions Management" resuelve a
+        ``gestion-identidades``; lo que este test protege es que **nunca**
+        caiga en ``ms-access`` por la subcadena "access".
         """
         self.con.execute(
             "INSERT INTO concepto (categoria, variante, codigo_canonico, activa) "
@@ -176,7 +219,9 @@ class TestMapeoConceptos(unittest.TestCase):
         self.con.commit()
         mapeador = MapeadorConceptos(self.con)
         p = mapeador.propone("skill", "access and permissions management")
-        self.assertIsNone(p)
+        self.assertIsNotNone(p)
+        self.assertEqual(p.codigo_canonico, "gestion-identidades")
+        self.assertNotEqual(p.codigo_canonico, "ms-access")
 
     def test_subcadena_usa_la_variante_mas_larga_valida(self):
         """'sql server' gana sobre 'sql' (la variante completa manda)."""
@@ -194,6 +239,112 @@ class TestMapeoConceptos(unittest.TestCase):
         p = Propuesta("sap", "EXACTA", 1.0, "sap")
         with self.assertRaises(Exception):
             p.codigo_canonico = "otro"  # type: ignore[misc]
+
+
+class TestAliasCurados(unittest.TestCase):
+    """Guardas de ``ALIAS``: una clave inalcanzable es un alias muerto.
+
+    El mapeador busca el texto **normalizado** (sin conectores, sin
+    parentesis), asi que una clave escrita de otra forma nunca coincide. Esto
+    se colo en 14 de 49 claves (medido 2026-11-27) y no se notaba porque el
+    hecho simplemente quedaba sin codigo (el motor lo ignora en silencio).
+    """
+
+    def test_todas_las_claves_son_alcanzables(self):
+        for clave, codigo in ALIAS.items():
+            formas = _formas_alias(clave)
+            encontrados = [ALIAS_NORMALIZADO.get(f) for f in formas]
+            self.assertIn(
+                codigo,
+                encontrados,
+                f"clave de ALIAS inalcanzable: {clave!r} -> {formas}",
+            )
+
+    def test_sin_colisiones_entre_claves(self):
+        """Dos claves no pueden normalizar a la misma forma con codigos distintos."""
+        vistos: dict[str, str] = {}
+        for clave, codigo in ALIAS.items():
+            for forma in _formas_alias(clave):
+                previo = vistos.get(forma)
+                self.assertIn(
+                    previo,
+                    (None, codigo),
+                    f"{clave!r} y otra clave chocan en {forma!r}",
+                )
+                vistos[forma] = codigo
+
+
+class TestResolucionFact(unittest.TestCase):
+    """``resuelve_fact`` es el post-proceso UNICO (extraccion y comparativa)."""
+
+    def setUp(self):
+        self.con = sqlite3.connect(":memory:")
+        self.con.row_factory = sqlite3.Row
+        self.con.execute(
+            "CREATE TABLE concepto (categoria TEXT, variante TEXT, "
+            "codigo_canonico TEXT, activa INTEGER DEFAULT 1)"
+        )
+        _crear_taxonomia(self.con)
+        self.mapeador = MapeadorConceptos(self.con)
+
+    def tearDown(self):
+        self.con.close()
+
+    def test_value_code_canonico_va_directo(self):
+        codigo, estrategia, _conf = resuelve_fact(
+            self.mapeador, {"category": "skill", "value_code": "sap"}
+        )
+        self.assertEqual(codigo, "sap")
+        self.assertEqual(estrategia, "DIRECTO")
+
+    def test_value_text_libre_pasa_por_el_mapeo(self):
+        """La comparativa debe medir lo MISMO que la extraccion: con mapeo."""
+        codigo, estrategia, _conf = resuelve_fact(
+            self.mapeador,
+            {
+                "category": "skill",
+                "value_code": "Lifecycle & Leasing Controls",
+                "value_text": "Lifecycle & Leasing Controls",
+            },
+        )
+        self.assertEqual(codigo, "controles-internos")
+        self.assertEqual(estrategia, "ALIAS")
+
+    def test_categoria_no_motor_devuelve_none(self):
+        codigo, estrategia, conf = resuelve_fact(
+            self.mapeador,
+            {"category": "experience", "value_text": "Soporte Tecnico"},
+        )
+        self.assertIsNone(codigo)
+        self.assertIsNone(estrategia)
+        self.assertEqual(conf, 0.0)
+
+    def test_comparativa_usa_el_mismo_post_proceso(self):
+        """``cv_comparativa._marcar_resolubles`` marca resolubles con el mapeo."""
+        from jobpulse_v15.cv_comparativa import _marcar_resolubles
+
+        datos = _marcar_resolubles(
+            self.con,
+            [
+                {
+                    "category": "skill",
+                    "value_code": "Lifecycle & Leasing Controls",
+                    "value_text": "Lifecycle & Leasing Controls",
+                },
+                {
+                    "category": "skill",
+                    "value_code": "capacidad inventada",
+                    "value_text": "capacidad inventada",
+                },
+            ],
+        )
+        por_texto = {d.value_text: d for d in datos}
+        self.assertTrue(por_texto["Lifecycle & Leasing Controls"].resoluble)
+        self.assertEqual(
+            por_texto["Lifecycle & Leasing Controls"].codigo_canonico,
+            "controles-internos",
+        )
+        self.assertFalse(por_texto["capacidad inventada"].resoluble)
 
 
 class TestVocabulario(unittest.TestCase):

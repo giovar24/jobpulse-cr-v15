@@ -40,12 +40,12 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Sequence
 
-from jobpulse_v15 import conceptos
 from jobpulse_v15.candidate_profile import (
     extract_candidate_profile,
     read_cv_text,
 )
 from jobpulse_v15.cv_ia import extraer_cv_ia
+from jobpulse_v15.mapeo_conceptos import MapeadorConceptos, resuelve_fact
 from jobpulse_v15.profile_model import facts_desde_perfil_dict
 
 #: Categorias que el motor de matching LEE de verdad (las demas no
@@ -165,49 +165,33 @@ class Comparativa:
 # ─── Resolubilidad contra la taxonomia ───────────────────────────────────────
 
 
-def _resoluble(
-    connection: sqlite3.Connection,
-    categoria: str,
-    value_code: str,
-) -> tuple[str | None, bool]:
-    """Resuelve un ``value_code`` de perfil contra la taxonomia activa.
-
-    Devuelve ``(codigo_canonico, resoluble)``.
-
-    Reutiliza ``conceptos.resolver`` (el PUNTO UNICO de resolucion) para no
-    duplicar la regla del fallback (un ``value_code`` que ya es codigo
-    canonico se resuelve a si mismo).
-    """
-    if categoria not in CATEGORIAS_MOTOR:
-        # experience/certification/... no son conceptos: no aplican.
-        return None, False
-    resueltos, _sin = conceptos.resolver(
-        connection,
-        [{"category": categoria, "value_code": value_code}],
-    )
-    codigo = resueltos[0].get("codigo_canonico") if resueltos else None
-    return (str(codigo) if codigo else None), bool(codigo)
-
-
 def _marcar_resolubles(
     connection: sqlite3.Connection,
     facts: Sequence[Mapping[str, Any]],
 ) -> list[DatoExtraido]:
-    """Anota cada fact con su codigo canonico (si lo tiene)."""
+    """Anota cada fact con su codigo canonico (si lo tiene).
+
+    Usa ``mapeo_conceptos.resuelve_fact``: **el mismo post-proceso que
+    ``extraccion_perfil``** (resolver directo + mapeo + resolver). Si aqui se
+    llamara solo a ``conceptos.resolver``, la comparativa mediria un pipeline
+    distinto al de produccion y subestimaria la resolubilidad (los alias y
+    las estrategias de ``SUFIJO``/``SUBCADENA`` no contarian).
+    """
+    mapeador = MapeadorConceptos(connection)
     datos: list[DatoExtraido] = []
     for fact in facts:
         categoria = str(fact.get("category") or "")
         value_code = str(fact.get("value_code") or "")
         if not value_code:
             continue
-        codigo, resoluble = _resoluble(connection, categoria, value_code)
+        codigo, _estrategia, _confianza = resuelve_fact(mapeador, fact)
         datos.append(
             DatoExtraido(
                 category=categoria,
                 value_code=value_code,
                 value_text=str(fact.get("value_text") or value_code),
                 codigo_canonico=codigo,
-                resoluble=resoluble,
+                resoluble=bool(codigo),
             )
         )
     return datos

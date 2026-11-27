@@ -31,13 +31,12 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Sequence
 
-from jobpulse_v15 import conceptos
 from jobpulse_v15.candidate_profile import (
     extract_candidate_profile,
     read_cv_text,
 )
 from jobpulse_v15.cv_ia import extraer_cv_ia
-from jobpulse_v15.mapeo_conceptos import MapeadorConceptos
+from jobpulse_v15.mapeo_conceptos import MapeadorConceptos, resuelve_fact
 from jobpulse_v15.profile_model import facts_desde_perfil_dict
 
 #: Categorias que el motor de matching LEE.
@@ -298,29 +297,7 @@ def _resuelve(
 ) -> tuple[str | None, str | None, float]:
     """Resuelve el codigo canonico de un fact.
 
-    Primero intenta el ``value_code`` tal cual (puede ser el codigo que
-    propuso la IA); si no, usa el mapeador (sufijo/subcadena/alias).
-    En ambos casos, ``conceptos.resolver`` CONFIRMA: es el punto unico.
+    Delega en ``mapeo_conceptos.resuelve_fact`` (implementacion unica, la
+    misma que usa la comparativa de motores).
     """
-    categoria = str(fact.get("category") or "")
-    if categoria not in CATEGORIAS_MOTOR:
-        return None, None, 0.0
-
-    codigo_directo, _sin = conceptos.resolver(
-        mapeador.connection, [dict(fact)]
-    )
-    codigo = codigo_directo[0].get("codigo_canonico") if codigo_directo else None
-    if codigo:
-        return str(codigo), "DIRECTO", 1.0
-
-    propuesta = mapeador.propone_fact(fact)
-    if propuesta is None:
-        return None, None, 0.0
-    resueltos, _sin = conceptos.resolver(
-        mapeador.connection,
-        [{"category": categoria, "value_code": propuesta.codigo_canonico}],
-    )
-    confirmado = resueltos[0].get("codigo_canonico") if resueltos else None
-    if not confirmado:
-        return None, None, 0.0
-    return str(confirmado), propuesta.estrategia, propuesta.confianza
+    return resuelve_fact(mapeador, fact)

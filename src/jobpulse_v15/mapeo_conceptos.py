@@ -138,6 +138,27 @@ def _slug(texto: str) -> str:
     return t
 
 
+def _formas_alias(texto: str) -> tuple[str, ...]:
+    """Formas bajo las que se busca un texto en ``ALIAS``.
+
+    ``_normaliza`` quita conectores ("and"/"&") y parentesis, y conserva los
+    puntos (los necesita para variantes como ``.net`` o ``node.js``). Eso
+    deja dos trampas que este helper cierra:
+
+    - las claves de ``ALIAS`` escritas "naturales" ("Lifecycle & Leasing
+      Controls") NO coinciden con el texto ya normalizado si se comparan en
+      crudo: hay que normalizarlas igual que el texto;
+    - "U.S. Banking..." se normaliza a ``u.s. banking...``, no a
+      ``u s banking...``: se anade la forma sin puntos.
+    """
+    base = _normaliza(texto)
+    formas = [base]
+    sin_puntos = _ESPACIOS.sub(" ", base.replace(".", " ")).strip()
+    if sin_puntos and sin_puntos != base:
+        formas.append(sin_puntos)
+    return tuple(formas)
+
+
 @dataclass(frozen=True)
 class Propuesta:
     """Un codigo canonico propuesto para un texto, con su confianza."""
@@ -199,13 +220,22 @@ ALIAS: dict[str, str] = {
     "fraud sensitivity and risk escalation": "security",
     "crm documentation and case management": "crm",
     "kpi and quality score performance 85": "metricas",
+    "kpi and quality score performance": "metricas",
     "escalation management": "gestion-tickets",
     "sla and incident management": "incident-response",
     "saas and fintech application support": "cloud",
     "english fluency professional level": "comunicacion",
+    "english fluency": "comunicacion",
     "high volume call handling": "atencion-al-cliente",
     "financial services customer support": "atencion-al-cliente",
     "u s client support experience": "atencion-al-cliente",
+    "end user support": "soporte-tecnico",
+    "sql querying": "sql",
+    "it security policy compliance": "security",
+    "it asset coordination": "activos-fijos",
+    # El AS400 no tiene concepto propio; la competencia es la gestion de
+    # accesos (el sistema no cambia la funcion).
+    "sap and as400 access management": "gestion-identidades",
     "documentation verification": "documentation",
     "process discipline": "procedimientos-operativos",
     "banking environment support": "soporte-tecnico",
@@ -214,6 +244,17 @@ ALIAS: dict[str, str] = {
     "windows server troubleshooting": "windows",
     "google workspace": "google-workspace",
 }
+
+#: ``ALIAS`` con las claves **normalizadas** (las mismas formas que produce
+#: ``_formas_alias`` sobre el texto). Es el mapa que consulta el mapeador: si
+#: se comparara la clave cruda contra el texto ya normalizado, toda clave
+#: escrita con "and"/"&" o con palabras entre parentesis seria **inalcanzable**
+#: (medido 2026-11-27: 14 de 49 lo eran). ``setdefault`` porque dos claves
+#: pueden normalizar a la misma forma (mismo codigo, no hay conflicto).
+ALIAS_NORMALIZADO: dict[str, str] = {}
+for _clave_alias, _codigo_alias in ALIAS.items():
+    for _forma_alias in _formas_alias(_clave_alias):
+        ALIAS_NORMALIZADO.setdefault(_forma_alias, _codigo_alias)
 
 #: Alias CURADOS: solo valen si el codigo existe en la taxonomia activa
 #: (se verifica al usar). Son la capa para los casos que no se derivan por
@@ -332,9 +373,11 @@ class MapeadorConceptos:
         return None
 
     def _alias(self, categoria: str, texto: str) -> Propuesta | None:
-        codigo = ALIAS.get(texto)
-        if codigo and codigo in self._codigos.get(categoria, set()):
-            return Propuesta(codigo, "ALIAS", 0.7, texto)
+        codigos = self._codigos.get(categoria, set())
+        for forma in _formas_alias(texto):
+            codigo = ALIAS_NORMALIZADO.get(forma)
+            if codigo and codigo in codigos:
+                return Propuesta(codigo, "ALIAS", 0.7, forma)
         return None
 
     # -- API --------------------------------------------------------------
@@ -397,3 +440,40 @@ def resuelve_texto(
     if not codigo:
         return None, None, 0.0
     return str(codigo), propuesta.estrategia, propuesta.confianza
+
+
+def resuelve_fact(
+    mapeador: MapeadorConceptos,
+    fact: Mapping[str, Any],
+) -> tuple[str | None, str | None, float]:
+    """Resuelve el codigo canonico de un fact (implementacion unica).
+
+    Primero intenta el ``value_code`` tal cual (puede ser el codigo que
+    propuso la IA); si no, usa el mapeador (sufijo/subcadena/alias).
+    En ambos casos ``conceptos.resolver`` CONFIRMA: es el punto unico.
+
+    La usan la extraccion del perfil (``extraccion_perfil``) y la
+    comparativa de motores (``cv_comparativa``): sin esto la comparativa
+    mediria un post-proceso distinto al de produccion y **subestimaria** la
+    resolubilidad (los alias y las estrategias del mapeador no contarian).
+    """
+    categoria = str(fact.get("category") or "")
+    if categoria not in conceptos.CATEGORIAS_PERFIL_CONCEPTO:
+        return None, None, 0.0
+
+    resueltos, _sin = conceptos.resolver(mapeador.connection, [dict(fact)])
+    codigo = resueltos[0].get("codigo_canonico") if resueltos else None
+    if codigo:
+        return str(codigo), "DIRECTO", 1.0
+
+    propuesta = mapeador.propone_fact(fact)
+    if propuesta is None:
+        return None, None, 0.0
+    resueltos, _sin = conceptos.resolver(
+        mapeador.connection,
+        [{"category": categoria, "value_code": propuesta.codigo_canonico}],
+    )
+    confirmado = resueltos[0].get("codigo_canonico") if resueltos else None
+    if not confirmado:
+        return None, None, 0.0
+    return str(confirmado), propuesta.estrategia, propuesta.confianza
