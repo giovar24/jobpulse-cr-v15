@@ -178,9 +178,10 @@ Humo de UI: `crear_app()` → `perfil` · 631 facts crudos ✅ (sin ventana).
 ## 5. Git
 
 - **NO push** (falta confirmación del usuario).
-- Commits de este turno: ver `git log --oneline` (la lista exacta queda en el
-  commit message; al momento de escribir este handoff el commit se estaba
-  preparando).
+- Commits de este turno:
+  - `c418ed8` — `feat(perfil): extraccion de skills desde el CV (reglas + IA +
+    vocabulario canonico) + comparativa local vs Gemini`
+  - este handoff va dentro de ese mismo commit.
 
 ---
 
