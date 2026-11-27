@@ -104,8 +104,11 @@ class HechoPropuesto:
             fact["numeric_value"] = self.numeric_value
         if self.unit:
             fact["unit"] = self.unit
-        if self.evidence:
-            fact["evidence"] = self.evidence
+        # OJO: `evidence` NO se guarda. `save_candidate_profile_facts` solo
+        # acepta las columnas de `candidate_profile_facts` y rechaza claves
+        # desconocidas (la tabla no tiene columna de evidencia): incluirla
+        # hacia fallar el guardado del dialogo. La evidencia se muestra en la
+        # revision (HechoPropuesto.evidence), que es donde sirve.
         return fact
 
 

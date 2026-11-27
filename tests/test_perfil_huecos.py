@@ -163,6 +163,38 @@ class TestCalculoHuecos(BasePerfilHuecos):
             "controles-internos", [h.codigo for h in self._huecos().faltan]
         )
 
+    def test_el_hecho_extraido_se_guarda_de_punta_a_punta(self):
+        """``HechoPropuesto.como_fact()`` pasa la validacion del repositorio.
+
+        Regresion: incluia ``evidence``, que el repositorio rechaza (no hay
+        columna) -> el guardado del dialogo fallaba SIEMPRE.
+        """
+        from jobpulse_v15.extraccion_perfil import HechoPropuesto
+
+        with closing(sqlite3.connect(self.database.path)) as connection:
+            connection.execute(
+                "INSERT OR IGNORE INTO concepto "
+                "(categoria, variante, codigo_canonico, origen) VALUES "
+                "('skill', 'controles internos', 'controles-internos', 'test')"
+            )
+            connection.commit()
+        hecho = HechoPropuesto(
+            category="skill",
+            value_code="lifecycle-leasing-controls",
+            value_text="Lifecycle & Leasing Controls",
+            codigo_canonico="controles-internos",
+            origen="ia+mapeo",
+            confianza=0.7,
+            evidence="Lifecycle & Leasing Controls",
+        )
+        self.repository.save_candidate_profile_facts([hecho.como_fact()])
+        guardados = [
+            f for f in self.repository.list_candidate_profile_facts()
+            if f["value_text"] == "Lifecycle & Leasing Controls"
+        ]
+        self.assertEqual(len(guardados), 1)
+        self.assertEqual(guardados[0]["codigo_canonico"], "controles-internos")
+
     def test_preferred_no_genera_hueco(self):
         self._analizar([_requisito("skill", "python", level="preferred")])
         self.assertEqual(self._huecos().faltan, ())

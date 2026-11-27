@@ -575,6 +575,11 @@ class TestComoFact(unittest.TestCase):
             hecho.como_fact()["value_code"], "lifecycle-leasing-controls"
         )
 
+    def test_no_incluye_evidence_que_el_repositorio_rechaza(self):
+        """``save_candidate_profile_facts`` rechaza claves desconocidas."""
+        fact = self._hecho(evidence="Lifecycle & Leasing Controls")
+        self.assertNotIn("evidence", fact.como_fact())
+
 
 class TestResolverConMapeo(unittest.TestCase):
     """El resolver (punto unico) sigue mandando sobre el mapeo."""
