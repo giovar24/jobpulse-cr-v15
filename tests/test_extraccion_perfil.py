@@ -24,7 +24,7 @@ from jobpulse_v15.cv_ia import (
     _recorta_habilidades,
     sanea_harvard,
 )
-from jobpulse_v15.extraccion_perfil import extrae_perfil
+from jobpulse_v15.extraccion_perfil import HechoPropuesto, extrae_perfil
 from jobpulse_v15.mapeo_conceptos import (
     ALIAS,
     ALIAS_NORMALIZADO,
@@ -530,6 +530,50 @@ class TestExtraccionPerfil(unittest.TestCase):
     def test_cv_md_se_lee(self):
         texto = read_cv_text(str(self.ruta))
         self.assertIn("Active Directory", texto)
+
+
+class TestComoFact(unittest.TestCase):
+    """``como_fact`` debe llevar el codigo canonico a ``value_code``.
+
+    El repositorio re-resuelve SOLO ``value_code``; si se guarda el slug del
+    texto, el mapeo (alias/sufijo/subcadena) se pierde y el hecho queda sin
+    codigo (invisible para el motor). Era un bug de extremo a extremo: el
+    dialogo mostraba el codigo y al guardar desaparecia.
+    """
+
+    def _hecho(self, category="skill", **extra):
+        base = dict(
+            category=category,
+            value_code="lifecycle-leasing-controls",
+            value_text="Lifecycle & Leasing Controls",
+            codigo_canonico="controles-internos",
+            origen="ia+mapeo",
+            confianza=0.7,
+        )
+        base.update(extra)
+        return HechoPropuesto(**base)
+
+    def test_skill_con_codigo_usa_el_codigo_como_value_code(self):
+        fact = self._hecho().como_fact()
+        self.assertEqual(fact["value_code"], "controles-internos")
+        self.assertEqual(fact["value_text"], "Lifecycle & Leasing Controls")
+
+    def test_education_conserva_el_slug_del_titulo(self):
+        """La educacion se identifica por el TITULO, no por el nivel."""
+        hecho = self._hecho(
+            category="education",
+            value_code="bachiller-en-educacion-media",
+            value_text="Bachiller en Educacion Media",
+            codigo_canonico="educacion-secundaria",
+        )
+        fact = hecho.como_fact()
+        self.assertEqual(fact["value_code"], "bachiller-en-educacion-media")
+
+    def test_sin_codigo_conserva_el_value_code_original(self):
+        hecho = self._hecho(codigo_canonico=None)
+        self.assertEqual(
+            hecho.como_fact()["value_code"], "lifecycle-leasing-controls"
+        )
 
 
 class TestResolverConMapeo(unittest.TestCase):

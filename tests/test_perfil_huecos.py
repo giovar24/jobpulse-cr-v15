@@ -136,6 +136,33 @@ class TestCalculoHuecos(BasePerfilHuecos):
         # Recalcular otra vez no lo vuelve a mostrar.
         self.assertNotIn("python", [h.codigo for h in self._huecos().faltan])
 
+    def test_hecho_mapeado_desaparece_del_hueco(self):
+        """Lo que produce ``como_fact()`` (value_code = codigo) SI se lee.
+
+        Antes se guardaba el slug del texto y el hecho quedaba sin
+        ``codigo_canonico``: el motor lo ignoraba y el hueco seguia.
+        """
+        with closing(sqlite3.connect(self.database.path)) as connection:
+            connection.execute(
+                "INSERT OR IGNORE INTO concepto "
+                "(categoria, variante, codigo_canonico, origen) VALUES "
+                "('skill', 'controles internos', 'controles-internos', 'test')"
+            )
+            connection.commit()
+        self._analizar([_requisito("skill", "controles-internos", level="required")])
+        self.assertIn("controles-internos", [h.codigo for h in self._huecos().faltan])
+
+        self.repository.save_candidate_profile_facts(
+            [{
+                "category": "skill",
+                "value_code": "controles-internos",
+                "value_text": "Lifecycle & Leasing Controls",
+            }]
+        )
+        self.assertNotIn(
+            "controles-internos", [h.codigo for h in self._huecos().faltan]
+        )
+
     def test_preferred_no_genera_hueco(self):
         self._analizar([_requisito("skill", "python", level="preferred")])
         self.assertEqual(self._huecos().faltan, ())

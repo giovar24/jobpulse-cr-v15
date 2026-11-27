@@ -75,10 +75,25 @@ class HechoPropuesto:
         return self.categoria_motor and bool(self.codigo_canonico)
 
     def como_fact(self) -> dict[str, Any]:
-        """El fact listo para ``Repository.save_candidate_profile_facts``."""
+        """El fact listo para ``Repository.save_candidate_profile_facts``.
+
+        IMPORTANTE: cuando hay ``codigo_canonico``, va en ``value_code``
+        (igual que hacen los facts de la IA). El repositorio re-resuelve
+        **solo** ``value_code`` con ``conceptos.resolver``; si se guardara el
+        slug del texto ("lifecycle-leasing-controls"), el mapeo
+        (alias/sufijo/subcadena) se perderia y el hecho quedaria SIN codigo
+        (invisible para el motor). ``value_text`` conserva el texto legible.
+
+        Se exceptua ``education``: su identidad es el titulo (``value_code``
+        = slug del titulo) y su codigo canonico es el NIVEL; cambiarlo por el
+        nivel duplicaria hechos de educacion distintos.
+        """
+        value_code = self.value_code
+        if self.codigo_canonico and self.category != "education":
+            value_code = self.codigo_canonico
         fact: dict[str, Any] = {
             "category": self.category,
-            "value_code": self.value_code,
+            "value_code": value_code,
             "value_text": self.value_text,
         }
         if self.qualifier:
