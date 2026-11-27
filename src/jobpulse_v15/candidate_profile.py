@@ -15,7 +15,9 @@ from jobpulse_v15.analysis import RuleBasedExtractor
 
 MAX_CV_FILE_BYTES = 15 * 1024 * 1024
 MAX_PDF_PAGES = 100
-SUPPORTED_CV_SUFFIXES = {".docx", ".pdf", ".txt"}
+#: ``.md`` se acepta porque un CV en Markdown es texto plano valido (y es el
+#: formato que muchos exportan desde LinkedIn/portales). No requiere OCR.
+SUPPORTED_CV_SUFFIXES = {".docx", ".pdf", ".txt", ".md"}
 
 
 @dataclass(frozen=True)
@@ -52,12 +54,12 @@ def read_cv_text(path: str | Path) -> str:
     if size > MAX_CV_FILE_BYTES:
         raise ValueError("El CV supera el limite local de 15 MB.")
 
-    if suffix == ".txt":
+    if suffix in (".txt", ".md"):
         try:
             text = cv_path.read_text(encoding="utf-8-sig")
         except UnicodeDecodeError as exc:
             raise ValueError(
-                "El TXT no usa UTF-8. Guardalo en UTF-8 e intenta de nuevo."
+                "El archivo no usa UTF-8. Guardalo en UTF-8 e intenta de nuevo."
             ) from exc
         except OSError as exc:
             raise ValueError(f"No se pudo leer el archivo seleccionado: {exc}") from exc

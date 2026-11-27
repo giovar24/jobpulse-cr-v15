@@ -182,6 +182,79 @@ class TestCalculoHuecos(BasePerfilHuecos):
         self.assertEqual([h.codigo for h in skills], ["python", "excel"])
         self.assertEqual([h.avisos for h in skills], [2, 1])
 
+    def test_ordenado_por_afinidad_con_el_perfil(self):
+        """El inventario se ordena por CERCANÍA al perfil, no por volumen.
+
+        Sin skills en el perfil, manda el volumen (desempate estable). Con
+        una skill registrada, los códigos que aparecen **junto** a ella en
+        los mismos avisos suben, aunque pidan menos avisos.
+        """
+        self.repository.save_job(
+            {
+                "job_id": "job-2",
+                "title": "Otro",
+                "company": "Acme",
+                "country": "CR",
+                "description_raw": "Python otra vez.",
+            },
+            site_id="acme-cr",
+            source_job_id="J-2",
+        )
+        self._analizar([_requisito("skill", "excel"), _requisito("skill", "python")])
+        self._analizar([_requisito("skill", "python")], job_id="job-2")
+        # Sin perfil: python (2 avisos) antes que excel (1).
+        self.assertEqual(
+            [h.codigo for h in self._huecos().por_categoria()["skill"]],
+            ["python", "excel"],
+        )
+
+        # Ahora el perfil tiene 'excel': 'python' es la que aparece junto
+        # a ella, asi que sube (afinidad 1.0) aunque 'excel' ya no sea hueco.
+        # Solo el aviso-1 pide ambos (excel + python): el aviso-2 pide solo
+        # python, asi que no es "afín" por co-ocurrencia.
+        self.repository.save_candidate_profile_facts(
+            [{"category": "skill", "value_code": "excel", "value_text": "Excel"}]
+        )
+        skills = self._huecos().por_categoria()["skill"]
+        self.assertEqual([h.codigo for h in skills], ["python"])
+        self.assertEqual(skills[0].avisos_afines, 1)
+        self.assertEqual(skills[0].afinidad, 0.5)
+
+    def test_afinidad_cero_cuando_no_hay_vecinos(self):
+        """Sin skills en el perfil no hay señal de afinidad (0)."""
+        self._analizar([_requisito("skill", "python")])
+        hueco = self._huecos().por_categoria()["skill"][0]
+        self.assertEqual(hueco.afinidad, 0.0)
+        self.assertEqual(hueco.avisos_afines, 0)
+
+    def test_afinidad_usa_areas_marcadas(self):
+        """Un aviso en un área marcada por el titular también es afín."""
+        with closing(sqlite3.connect(self.database.path)) as connection:
+            connection.execute(
+                "INSERT OR IGNORE INTO concepto "
+                "(categoria, variante, codigo_canonico, origen) VALUES "
+                "('skill', 'sql', 'sql', 'test')"
+            )
+            connection.commit()
+        # El aviso pide python + sql, y el titular marcó el área.
+        self._analizar(
+            [_requisito("skill", "python"), _requisito("skill", "sql")]
+        )
+        self.repository.save_candidate_profile_facts(
+            [{"category": "area", "value_code": "informatica",
+              "value_text": "Informatica"}]
+        )
+        # Sin area registrada en job_area, la afinidad viene del perfil.
+        with closing(sqlite3.connect(self.database.path)) as connection:
+            connection.execute(
+                "INSERT OR IGNORE INTO job_area (job_id, area_codigo, confianza) "
+                "VALUES ('job-1', 'informatica', 'titulo')"
+            )
+            connection.commit()
+        huecos = {h.codigo: h for h in self._huecos().por_categoria()["skill"]}
+        self.assertIn("python", huecos)
+        self.assertEqual(huecos["python"].afinidad, 1.0)
+
     def test_es_agnostico_del_titular(self):
         """Los huecos salen de la BD: cambian si cambian los datos."""
         self._analizar([_requisito("skill", "python")])

@@ -324,8 +324,23 @@ def facts_desde_perfil_dict(perfil: Mapping[str, Any]) -> list[dict[str, Any]]:
         ))
 
     for hab in cv.get("habilidades", []) or []:
-        nombre = hab.get("nombre") if isinstance(hab, Mapping) else hab
-        _agregar(fact_skill(str(nombre or "")))
+        if isinstance(hab, Mapping):
+            nombre = hab.get("nombre") or hab.get("name") or hab.get("habilidad")
+            codigo = hab.get("codigo") or hab.get("codigo_canonico") or hab.get("code")
+        else:
+            nombre = hab
+            codigo = None
+        nombre = str(nombre or "").strip()
+        if not nombre:
+            continue
+        fact = fact_skill(nombre)
+        # La IA puede proponer el codigo canonico (cuando el prompt lleva el
+        # vocabulario). Se usa como ``value_code`` para que el resolver lo
+        # confirme; si no existe en la taxonomia, el fact queda SIN codigo
+        # (nunca se inventa un concepto).
+        if codigo:
+            fact["value_code"] = str(codigo).strip()
+        _agregar(fact)
 
     for cert in cv.get("certificaciones", []) or []:
         _agregar(_cert_from_entrada(cert))

@@ -233,11 +233,22 @@ class IAClient:
         preset = PRESETS[self.proveedor]
 
         # base_url: config > env > preset
-        self.base_url = (
-            config.get("base_url")
-            or os.getenv("IA_BASE_URL")
-            or preset.base_url
-        ).rstrip("/")
+        #
+        # TRAMPA (arreglada 2026-11-26): ``IA_BASE_URL`` del .env NO puede
+        # secuestrar un proveedor EXPRESAMENTE elegido. Si el usuario (o la
+        # UI) pide "google"/"ollama"/"nvidia", su preset manda; el override
+        # del .env solo aplica al proveedor "custom" (o cuando no se indica
+        # ninguno). Antes, con ``IA_BASE_URL=http://127.0.0.1:8081/v1`` en el
+        # .env, TODO proveedor externo acababa hablando con el servidor local
+        # -> comparaciones IA local vs externa median lo mismo dos veces.
+        base_url_config = config.get("base_url")
+        if base_url_config:
+            self.base_url = base_url_config
+        elif self.proveedor == "custom":
+            self.base_url = os.getenv("IA_BASE_URL") or preset.base_url
+        else:
+            self.base_url = preset.base_url
+        self.base_url = self.base_url.rstrip("/")
         if not self.base_url:
             raise IAError(f"base_url requerido para proveedor '{self.proveedor}'")
 
@@ -252,11 +263,16 @@ class IAClient:
             raise IAError(f"Falta API key para {preset.nombre}. Define {preset.env_key} o IA_API_KEY en .env")
 
         # modelo: config > env > preset.default
-        self.modelo = (
-            config.get("modelo")
-            or os.getenv("IA_MODEL")
-            or preset.modelo_default
-        )
+        #
+        # Misma regla que la base_url: un modelo del .env (p.ej. el local
+        # "gemma4-e2b-qat") no puede aplicarle a un proveedor explicito.
+        modelo_config = config.get("modelo")
+        if modelo_config:
+            self.modelo = modelo_config
+        elif self.proveedor == "custom":
+            self.modelo = os.getenv("IA_MODEL") or preset.modelo_default
+        else:
+            self.modelo = preset.modelo_default
         # Permitir modelo vacío para proveedores con auto-detección (lmstudio, ollama)
         # Se resolverá llamando a listar_models() antes de chat()
         auto_detect_proveedores = {"lmstudio", "ollama"}

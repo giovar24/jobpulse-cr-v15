@@ -23,12 +23,15 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
 from jobpulse_v15 import candidate_profile, perfil_huecos
 from jobpulse_v15.candidate_profile import CandidateProfileImport
 from jobpulse_v15.perfil_huecos import HuecosPerfil
 from jobpulse_v15.repository import Repository
+
+if TYPE_CHECKING:  # pragma: no cover - solo para el tipado
+    from jobpulse_v15.extraccion_perfil import PropuestaPerfil
 
 # --- categorías (espejo de repository.PROFILE_FACT_CATEGORIES) ---
 CATEGORIAS: tuple[str, ...] = (
@@ -273,6 +276,48 @@ class ProfileStore:
     def import_from_cv(self, path: str | Path, *, texto: str | None = None) -> CandidateProfileImport:
         """Lee un CV local y propone hechos (no guarda nada todavía)."""
         return candidate_profile.extract_candidate_profile(path, texto=texto)
+
+    def extraer_perfil(
+        self,
+        path: str | Path,
+        *,
+        texto: str | None = None,
+        usar_ia: bool = True,
+        on_progress: Any = None,
+    ) -> "PropuestaPerfil":
+        """Extrae los hechos del perfil de un CV (reglas + IA + mapeo).
+
+        Es la via PRINCIPAL del flujo (la que sustituye almarked manual):
+        el CV es la fuente de verdad de las competencias del titular.
+
+        Args:
+            path: ruta del CV (PDF/DOCX/TXT/MD).
+            texto: texto ya leido (evita releer el PDF).
+            usar_ia: si es False, solo reglas (rapido, sin IA).
+            on_progress: callback para mensajes de progreso (p.ej. la UI).
+
+        Returns:
+            ``PropuestaPerfil`` con los hechos propuestos, ya resueltos a
+            codigo canonico (los que el motor va a leer de verdad).
+        """
+        from jobpulse_v15.extraccion_perfil import extrae_perfil
+        from jobpulse_v15.vocabulario import contexto_vocabulario
+
+        ruta = str(path)
+        if texto is None:
+            texto = candidate_profile.read_cv_text(ruta)
+
+        # El extractor necesita la taxonomia para resolver los codigos: se
+        # abre la conexion del repositorio (SOLO LECTURA del mapa).
+        with self.repository.database.connection() as connection:
+            if on_progress:
+                on_progress(t("Extrayendo competencias con IA… (puede tardar)"))
+            return extrae_perfil(
+                connection,
+                ruta,
+                texto=texto,
+                usar_ia=usar_ia,
+            )
 
     def import_facts(self, source_name: str, facts: Sequence[Mapping[str, Any]]) -> int:
         """Guarda un lote importado (con snapshot para poder revertirlo)."""

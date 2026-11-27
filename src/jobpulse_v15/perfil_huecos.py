@@ -33,13 +33,22 @@ CATEGORIAS_CERRADAS: frozenset[str] = frozenset({"education", "license"})
 
 @dataclass(frozen=True)
 class Hueco:
-    """Un código que el corpus exige y el perfil no registra."""
+    """Un código que el corpus exige y el perfil no registra.
+
+    **No es una lista de "skills que te faltan"**: es el inventario de lo
+    que el corpus pide, para que el titular marque SOLO lo que tiene.
+    """
 
     categoria: str
     codigo: str
     avisos: int
     niveles: tuple[str, ...] = ()
     calificadores: tuple[str, ...] = ()
+    #: Afinidad con el perfil ya registrado (0..1). 0 = sin señal.
+    afinidad: float = 0.0
+    #: Nº de avisos que piden este código **junto** a alguna skill que el
+    #: perfil ya tiene (o en las áreas marcadas).
+    avisos_afines: int = 0
 
     @property
     def clave(self) -> str:
@@ -65,7 +74,14 @@ class HuecoSinCanonico:
 
 @dataclass(frozen=True)
 class HuecosPerfil:
-    """Resultado completo del cálculo de huecos."""
+    """Resultado completo del cálculo de huecos.
+
+    OJO con la semántica: ``faltan`` NO es "lo que te falta" (el sistema no
+    sabe qué tiene la persona). Es **el inventario de lo que el corpus
+    pide**, para que el titular marque SOLO lo que realmente tiene. Por eso
+    el orden es por **afinidad con el perfil ya registrado** (cercanía), no
+    por volumen de avisos.
+    """
 
     faltan: tuple[Hueco, ...] = ()
     opciones: tuple[Opcion, ...] = ()
@@ -156,6 +172,147 @@ def _variantes(con: sqlite3.Connection, categoria: str) -> tuple[str, ...]:
     )
 
 
+def _codigos_perfil_todas(con: sqlite3.Connection) -> set[str]:
+    """Códigos canónicos de TODAS las categorías que el motor lee."""
+    return {
+        fila[0]
+        for fila in con.execute(
+            "SELECT DISTINCT codigo_canonico FROM candidate_profile_facts "
+            "WHERE codigo_canonico IS NOT NULL AND category IN "
+            "('skill','language','education','license')"
+        )
+    }
+
+
+def _areas_marcadas(con: sqlite3.Connection) -> set[str]:
+    return {
+        fila[0]
+        for fila in con.execute(
+            "SELECT value_code FROM candidate_profile_facts "
+            "WHERE category = 'area'"
+        )
+    }
+
+
+def _afinidad(
+    con: sqlite3.Connection,
+    categoria: str,
+    codigos_perfil: set[str],
+    areas_marcadas: set[str],
+) -> dict[str, tuple[int, int]]:
+    """Afinidad de cada código del corpus con el perfil ya registrado.
+
+    Devuelve ``{codigo: (avisos_afines, avisos_totales)}``.
+
+    "Afín" = un aviso que pide ese código Y **además** pide alguna
+    competencia que el perfil ya tiene (o pertenece a un área marcada por
+    el titular). Sirve para ORDENAR el inventario del corpus por
+    cercanía al perfil, no para decidir si algo falta.
+
+    Es determinista y agnóstico del titular: sale de lo que la BD tiene.
+    Todo se resuelve en **dos consultas** (no una por código): el corpus
+    tiene miles de requisitos y un N+1 aquí sería lento en cada apertura
+    del diálogo.
+    """
+    if categoria not in ("skill", "language", "education", "license"):
+        return {}
+
+    # Códigos "vecinos" del perfil: las skills ya registradas.
+    vecinos = sorted(
+        codigo for codigo in codigos_perfil
+        if _codigo_de_categoria(con, codigo) == "skill"
+    )
+
+    totales: dict[str, int] = {}
+    for fila in con.execute(
+        """
+        SELECT r.codigo_canonico, COUNT(DISTINCT a.job_id)
+        FROM job_requirements r
+        JOIN job_analysis a ON a.analysis_id = r.analysis_id
+        WHERE a.is_current = 1
+          AND r.category = ?
+          AND r.requirement_level != 'preferred'
+          AND r.codigo_canonico IS NOT NULL
+        GROUP BY r.codigo_canonico
+        """,
+        (categoria,),
+    ):
+        totales[fila[0]] = int(fila[1] or 0)
+
+    if not totales:
+        return {}
+    if not vecinos and not areas_marcadas:
+        return {codigo: (0, total) for codigo, total in totales.items()}
+
+    # Una sola pasada: para cada par (código del hueco, skill vecina del
+    # perfil) se cuentan los avisos que comparten.
+    afin: dict[str, int] = {}
+    if vecinos:
+        marcadores = ",".join("?" * len(vecinos))
+        for codigo, n in con.execute(
+            f"""
+            SELECT DISTINCT r1.codigo_canonico, COUNT(DISTINCT r1.job_id)
+            FROM (
+                SELECT a.job_id AS job_id, r.codigo_canonico AS codigo_canonico
+                FROM job_requirements r
+                JOIN job_analysis a ON a.analysis_id = r.analysis_id
+                WHERE a.is_current = 1
+                  AND r.category = ?
+                  AND r.requirement_level != 'preferred'
+                  AND r.codigo_canonico IS NOT NULL
+            ) r1
+            JOIN (
+                SELECT DISTINCT a.job_id AS job_id, r.codigo_canonico AS codigo_canonico
+                FROM job_requirements r
+                JOIN job_analysis a ON a.analysis_id = r.analysis_id
+                WHERE a.is_current = 1
+                  AND r.category = 'skill'
+                  AND r.requirement_level != 'preferred'
+                  AND r.codigo_canonico IN ({marcadores})
+            ) r2 ON r2.job_id = r1.job_id
+            GROUP BY r1.codigo_canonico
+            """,
+            (categoria, *vecinos),
+        ):
+            afin[codigo] = int(n or 0)
+
+    # Los avisos en un área marcada por el titular también son "afines".
+    if areas_marcadas:
+        marcadores = ",".join("?" * len(sorted(areas_marcadas)))
+        for codigo, n in con.execute(
+            f"""
+            SELECT r.codigo_canonico, COUNT(DISTINCT a.job_id)
+            FROM job_requirements r
+            JOIN job_analysis a ON a.analysis_id = r.analysis_id
+            JOIN job_area ja ON ja.job_id = a.job_id
+            WHERE a.is_current = 1
+              AND r.category = ?
+              AND r.requirement_level != 'preferred'
+              AND r.codigo_canonico IS NOT NULL
+              AND ja.area_codigo IN ({marcadores})
+            GROUP BY r.codigo_canonico
+            """,
+            (categoria, *sorted(areas_marcadas)),
+        ):
+            afin[codigo] = min(
+                totales.get(codigo, 0), afin.get(codigo, 0) + int(n or 0)
+            )
+
+    return {
+        codigo: (afin.get(codigo, 0), total)
+        for codigo, total in totales.items()
+    }
+
+
+def _codigo_de_categoria(con: sqlite3.Connection, codigo: str) -> str | None:
+    """Categoría de un código canónico (``None`` si no existe)."""
+    fila = con.execute(
+        "SELECT categoria FROM concepto WHERE codigo_canonico = ? LIMIT 1",
+        (codigo,),
+    ).fetchone()
+    return fila[0] if fila else None
+
+
 def _partir(texto: str | None) -> tuple[str, ...]:
     return tuple(sorted(x for x in (texto or "").split(",") if x))
 
@@ -172,13 +329,22 @@ def calcular_huecos(con: sqlite3.Connection) -> HuecosPerfil:
     faltan: list[Hueco] = []
     opciones: list[Opcion] = []
 
+    codigos_perfil = _codigos_perfil_todas(con)
+    areas_del_perfil = _areas_marcadas(con)
+
     for categoria in MOTOR_CATEGORIAS:
         perfil = _perfil_codigos(con, categoria)
+        afinidad = _afinidad(con, categoria, codigos_perfil, areas_del_perfil)
         for codigo, avisos, niveles, calificadores in _requisitos_corpus(
             con, categoria
         ):
             if codigo in perfil:
                 continue
+            afin, _total = afinidad.get(codigo, (0, avisos))
+            # Afinidad normalizada: cuántos avisos comparten contexto con
+            # lo que el perfil ya tiene, sobre el total de avisos que
+            # piden ese código.
+            peso = (afin / avisos) if avisos else 0.0
             faltan.append(
                 Hueco(
                     categoria=categoria,
@@ -186,8 +352,14 @@ def calcular_huecos(con: sqlite3.Connection) -> HuecosPerfil:
                     avisos=int(avisos),
                     niveles=_partir(niveles),
                     calificadores=_partir(calificadores),
+                    afinidad=round(peso, 4),
+                    avisos_afines=int(afin),
                 )
             )
+        # ORDEN: primero por afinidad con el perfil (desc), luego por
+        # volumen de avisos (desc). El inventario del corpus se ordena por
+        # CERCANÍA al perfil, no por "lo que más falta te parece".
+        faltan.sort(key=lambda h: (-h.afinidad, -h.avisos, h.codigo))
         if categoria in CATEGORIAS_CERRADAS:
             opciones.extend(
                 Opcion(categoria=categoria, codigo=v)

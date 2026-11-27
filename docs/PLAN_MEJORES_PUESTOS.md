@@ -82,10 +82,22 @@ registra, por categoría que el motor lee (`skill`, `language`, `education`,
 > (`ui_v2/dialogs.py::CompletarPerfilDialog` + `ui_v2/tabs/perfil.py`).
 > `tools/perfil_preguntas.py` quedó como **envoltorio de verificación** de esa
 > misma implementación (no hay dos copias de la lógica).
+>
+> **Estado de implementación (2026-11-26, turno 2)**: ✅ **implementado**
+> además el flujo **«Extraer de CV…»** (`ui_v2/tabs/perfil.py::extraer_de_cv`),
+> que es la **vía principal** para llenar el perfil: extrae las competencias
+> del CV con **reglas + IA** (local o externa), las resuelve al **código
+> canónico** de la taxonomía y abre un diálogo de revisión (`ExtraccionPerfilDialog`)
+> donde el titular marca solo las que realmente tiene. Cadena única:
+> `extraccion_perfil.extrae_perfil` → reglas (`candidate_profile`) → IA con
+> **vocabulario canónico** en el prompt (`cv_ia` + `vocabulario`) → mapeo
+> heurístico (`mapeo_conceptos`) → **`conceptos.resolver` confirma** (punto único).
+> Nada se escribe sin revisión humana.
 
 | # | Paso (flujo en la UI v2) | Cómo | Verificación |
 |---|---|---|---|
-| A1 | Pestaña **Perfil** → «Completar perfil…»: la UI lista, por categoría, lo que el corpus pide y el perfil no tiene (priorizado por nº de avisos), el catálogo de áreas y los hechos sin `codigo_canonico` | ✅ `PerfilTab.completar_perfil()` → `ProfileStore.huecos()` → `CompletarPerfilDialog` | la lista sale de la BD; 0 datos hardcodeados (`tests/test_perfil_huecos.py`) |
+| A0 | **Extraer de CV…**: la IA (o las reglas) leen el CV, propone cada competencia **con su código canónico** (vocabulario del corpus en el prompt), y el titular marca las que tiene | ✅ `PerfilTab.extraer_de_cv()` → `ProfileStore.extraer_perfil()` → `extraccion_perfil.extrae_perfil()` → `ExtraccionPerfilDialog` | `tests/test_extraccion_perfil.py` (27 tests, IA simulada) + `tests/test_ui_v2.py` (flujo completo) |
+| A1 | Pestaña **Perfil** → «Completar perfil…»: la UI lista, por categoría, lo que el corpus pide y el perfil no tiene (**ordenado por afinidad con el perfil**, no por volumen), el catálogo de áreas y los hechos sin `codigo_canonico` | ✅ `PerfilTab.completar_perfil()` → `ProfileStore.huecos()` → `CompletarPerfilDialog` | la lista sale de la BD; 0 datos hardcodeados (`tests/test_perfil_huecos.py`, 20 tests) |
 | A2 | El titular confirma **en ese mismo flujo**: skills reales, idiomas + nivel CEFR, licencia + tipo, educación (regla O6.5), áreas | ✅ casillas en el diálogo + «Marcar visibles» / filtro por código | `tools\checkpoint_objetivos.py` → «en perfil» sube; `areas`/`licencias` > 0 |
 | A3 | Al guardar, el flujo resuelve `codigo_canonico` (misma implementación que `enrich profile-canonico`) | ✅ `Repository.save_candidate_profile_facts` → `conceptos.resolver` (con fallback: un `value_code` que **ya es** código canónico se resuelve a sí mismo) | 0 facts de categorías motor sin código |
 | A4 | **NO** ejecutar el Paso 5 aún: primero Fase B (si no, hay que repetir la corrida) | — | — |

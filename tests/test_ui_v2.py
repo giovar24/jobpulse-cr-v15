@@ -522,6 +522,80 @@ class TestPerfilTab(unittest.TestCase):
             "informatica", self.pestana.store.huecos().areas_marcadas
         )
 
+    def test_el_flujo_extraer_de_cv_guarda_lo_que_el_usuario_marca(self):
+        """Flujo «Extraer de CV»: extraer -> revisar -> guardar.
+
+        Se parchea el diálogo (para no abrir ventana) y la extracción (para
+        no llamar a la IA): lo que se prueba es el ENCUADRE de la pestaña.
+        """
+        from jobpulse_v15.extraccion_perfil import HechoPropuesto, PropuestaPerfil
+
+        propuesta = PropuestaPerfil(fuente="cv.md")
+        propuesta.hechos = [
+            HechoPropuesto(
+                category="skill", value_code="python", value_text="Python",
+                codigo_canonico="python", origen="ia", confianza=1.0,
+            ),
+            HechoPropuesto(
+                category="skill", value_code="inventada", value_text="Inventada",
+                codigo_canonico=None, origen="ia", confianza=0.5,
+            ),
+        ]
+
+        class _FalsoDialogo:
+            @staticmethod
+            def mostrar(_parent, _theme, _propuesta):
+                # El usuario marca SOLO el que tiene codigo.
+                return [h for h in _propuesta.hechos if h.codigo_canonico]
+
+        with unittest.mock.patch.object(
+            perfil_mod, "ExtraccionPerfilDialog", _FalsoDialogo
+        ), unittest.mock.patch.object(
+            perfil_mod.filedialog, "askopenfilename", return_value="cv.md"
+        ), unittest.mock.patch.object(
+            self.pestana, "_confirmar_ia_externa", return_value=True
+        ), unittest.mock.patch.object(
+            self.pestana.store, "extraer_perfil", return_value=propuesta
+        ):
+            self.pestana.extraer_de_cv()
+
+        hechos = self.repository.list_candidate_profile_facts()
+        self.assertEqual(
+            [(h["category"], h["value_code"]) for h in hechos],
+            [("skill", "python")],
+        )
+        # El hecho guardado lleva codigo canonico (lo que el motor lee).
+        self.assertEqual(hechos[0]["codigo_canonico"], "python")
+
+    def test_el_flujo_extraer_de_cv_no_guarda_si_se_cancela(self):
+        from jobpulse_v15.extraccion_perfil import HechoPropuesto, PropuestaPerfil
+
+        propuesta = PropuestaPerfil(fuente="cv.md")
+        propuesta.hechos = [
+            HechoPropuesto(
+                category="skill", value_code="python", value_text="Python",
+                codigo_canonico="python", origen="ia", confianza=1.0,
+            ),
+        ]
+
+        class _DialogoCancelado:
+            @staticmethod
+            def mostrar(_parent, _theme, _propuesta):
+                return None
+
+        with unittest.mock.patch.object(
+            perfil_mod, "ExtraccionPerfilDialog", _DialogoCancelado
+        ), unittest.mock.patch.object(
+            perfil_mod.filedialog, "askopenfilename", return_value="cv.md"
+        ), unittest.mock.patch.object(
+            self.pestana, "_confirmar_ia_externa", return_value=True
+        ), unittest.mock.patch.object(
+            self.pestana.store, "extraer_perfil", return_value=propuesta
+        ):
+            self.pestana.extraer_de_cv()
+
+        self.assertEqual(self.repository.list_candidate_profile_facts(), [])
+
 
 class TestStoreHuecos(unittest.TestCase):
     """La capa de datos expone los huecos y sincroniza las áreas."""

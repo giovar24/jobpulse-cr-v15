@@ -172,6 +172,185 @@ class RevisionImportacionDialog(tk.Toplevel):
             pass
 
 
+class ExtraccionPerfilDialog(tk.Toplevel):
+    """Revisión de las competencias EXTRACTAS del CV (reglas + IA).
+
+    Es el paso intermedio del flujo «Extraer de CV»: la IA (o las reglas)
+    proponen hechos ya resueltos a código canónico, y el usuario confirma
+    cuáles son REALES (el sistema no puede saberlo: el CV puede mentir o
+    quedarse corto).
+
+    Muestra para cada hecho:
+    - el texto de la competencia tal como aparece en el CV;
+    - el **código canónico** que le corresponde (lo que el motor lee);
+    - si NO tiene código, lo avisa: «el motor no lo leerá».
+
+    Uso::
+
+        seleccionados = ExtraccionPerfilDialog.mostrar(parent, theme, propuesta)
+        if seleccionados:
+            store.save_many([h.como_fact() for h in seleccionados])
+    """
+
+    def __init__(self, parent: tk.Misc, theme: Theme, propuesta) -> None:
+        super().__init__(parent)
+        self.theme = theme
+        self.propuesta = propuesta
+        self.resultado: list[Any] | None = None
+        self._variables: list[tuple[tk.BooleanVar, Any]] = []
+
+        self.title(t("Revisar competencias extraídas"))
+        self.configure(bg=theme.color("surface"))
+        self.geometry("780x640")
+        self.minsize(620, 420)
+        self.transient(parent.winfo_toplevel())
+        self._construir()
+        self._centrar(parent)
+        self.protocol("WM_DELETE_WINDOW", self._cancelar)
+
+    @classmethod
+    def mostrar(
+        cls, parent: tk.Misc, theme: Theme, propuesta
+    ) -> list[Any] | None:
+        dialogo = cls(parent, theme, propuesta)
+        dialogo.grab_set()
+        dialogo.wait_window()
+        return dialogo.resultado
+
+    # -- construcción --
+    def _construir(self) -> None:
+        theme = self.theme
+        propuesta = self.propuesta
+        self.grid_rowconfigure(2, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+
+        cabecera = tk.Frame(self, bg=theme.color("surface"))
+        cabecera.grid(row=0, column=0, sticky="ew", padx=20, pady=(18, 8))
+        tk.Label(
+            cabecera, text=t("Competencias extraídas del CV"), bg=theme.color("surface"),
+            fg=theme.color("text"), font=theme.font(14, "bold"), anchor="w",
+        ).pack(anchor="w")
+        utiles = len(propuesta.skills_utiles)
+        total_skills = len(propuesta.skills)
+        sin_codigo = len(propuesta.sin_codigo)
+        tk.Label(
+            cabecera,
+            text=t("{} de {} skills con código canónico (las que el motor usa para comparar). "
+                   "Marca solo las que realmente tienes.").format(utiles, total_skills),
+            bg=theme.color("surface"), fg=theme.color("text_muted"),
+            font=theme.font(9), anchor="w",
+        ).pack(anchor="w", pady=(2, 0))
+
+        if sin_codigo:
+            tk.Label(
+                cabecera,
+                text=t("⚠ {} competencia(s) sin código canónico: el motor no las leerá "
+                       "hasta que exista en la taxonomía.").format(sin_codigo),
+                bg=theme.color("surface"), fg=theme.color("warning"),
+                font=theme.font(8), anchor="w",
+            ).pack(anchor="w", pady=(4, 0))
+
+        if propuesta.avisos:
+            avisos = tk.Frame(
+                self, bg=theme.color("warning_soft"),
+                highlightbackground=theme.color("warning"), highlightthickness=1,
+            )
+            avisos.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 10))
+            for advertencia in propuesta.avisos:
+                tk.Label(
+                    avisos, text=f"• {advertencia}", bg=theme.color("warning_soft"),
+                    fg=theme.color("warning"), font=theme.font(8),
+                    wraplength=680, justify="left", anchor="w",
+                ).pack(anchor="w", padx=10, pady=3)
+
+        scroll = ScrollFrame(self, theme)
+        scroll.grid(row=2, column=0, sticky="nsew", padx=20)
+        if not propuesta.hechos:
+            tk.Label(
+                scroll.inner, text=t("No se detectaron competencias."),
+                bg=theme.color("surface"), fg=theme.color("text_muted"),
+                font=theme.font(10),
+            ).pack(pady=20)
+        for hecho in propuesta.hechos:
+            self._fila_hecho(scroll.inner, hecho)
+
+        pie = tk.Frame(self, bg=theme.color("surface"))
+        pie.grid(row=3, column=0, sticky="ew", padx=20, pady=16)
+        FlatButton(pie, theme, "Marcar visibles", command=lambda: self._marcar(True),
+                   variant="ghost").pack(side="left")
+        FlatButton(pie, theme, "Ninguno", command=lambda: self._marcar(False),
+                   variant="ghost").pack(side="left", padx=(6, 0))
+        FlatButton(pie, theme, "Cancelar", command=self._cancelar, variant="flat").pack(
+            side="right"
+        )
+        FlatButton(pie, theme, "Guardar seleccionados", command=self._aceptar,
+                   variant="accent").pack(side="right", padx=(0, 8))
+
+    def _fila_hecho(self, parent: tk.Misc, hecho) -> None:
+        theme = self.theme
+        marco = tk.Frame(
+            parent, bg=theme.color("surface_alt"),
+            highlightbackground=theme.color("border"), highlightthickness=1,
+        )
+        marco.pack(fill="x", pady=4)
+        var = tk.BooleanVar(value=True)
+        self._variables.append((var, hecho))
+        tk.Checkbutton(
+            marco, variable=var, bg=theme.color("surface_alt"),
+            activebackground=theme.color("surface_alt"),
+            highlightthickness=0, bd=0,
+        ).pack(side="left", padx=(6, 2), pady=6)
+
+        textos = tk.Frame(marco, bg=theme.color("surface_alt"))
+        textos.pack(side="left", fill="x", expand=True, padx=(0, 8), pady=6)
+        tk.Label(
+            textos,
+            text=f"{etiqueta_categoria(hecho.category)} · {hecho.value_text}",
+            bg=theme.color("surface_alt"), fg=theme.color("text"),
+            font=theme.font(10, "bold"), anchor="w",
+        ).pack(anchor="w")
+        if hecho.codigo_canonico:
+            detalle = t("código canónico: {}").format(hecho.codigo_canonico)
+            color = theme.color("success")
+        else:
+            detalle = t("sin código canónico — el motor no lo leerá")
+            color = theme.color("warning")
+        tk.Label(
+            textos, text=detalle, bg=theme.color("surface_alt"),
+            fg=color, font=theme.font(8), anchor="w",
+        ).pack(anchor="w")
+        extra = t("origen: {} · confianza {:.0%}").format(hecho.origen, hecho.confianza)
+        if hecho.qualifier:
+            extra += t(" · nivel: {}").format(hecho.qualifier)
+        tk.Label(
+            textos, text=extra, bg=theme.color("surface_alt"),
+            fg=theme.color("text_faint"), font=theme.font(8), anchor="w",
+        ).pack(anchor="w")
+
+    def _marcar(self, valor: bool) -> None:
+        for var, _ in self._variables:
+            var.set(valor)
+
+    # -- acciones --
+    def _aceptar(self) -> None:
+        self.resultado = [hecho for var, hecho in self._variables if var.get()] or None
+        self.destroy()
+
+    def _cancelar(self) -> None:
+        self.resultado = None
+        self.destroy()
+
+    def _centrar(self, parent: tk.Misc) -> None:
+        try:
+            self.update_idletasks()
+            raiz = parent.winfo_toplevel()
+            x = raiz.winfo_rootx() + (raiz.winfo_width() - self.winfo_width()) // 2
+            y = raiz.winfo_rooty() + (raiz.winfo_height() - self.winfo_height()) // 3
+            self.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        except tk.TclError:  # pragma: no cover - depende del SO
+            pass
+
+
 class CompletarPerfilDialog(tk.Toplevel):
     """«Completar perfil»: revisar los huecos del corpus y guardar los que SÍ se tienen.
 
@@ -234,7 +413,7 @@ class CompletarPerfilDialog(tk.Toplevel):
         tk.Label(
             cabecera,
             text=(
-                f"Lo que el corpus pide y aún no registras: "
+                f"Skills que pide el corpus — marca solo las tuyas: "
                 f"{self.huecos.resumen_linea()} · "
                 f"{self.huecos.avisos_evaluables} aviso(s) evaluables"
             ),
@@ -244,8 +423,9 @@ class CompletarPerfilDialog(tk.Toplevel):
         tk.Label(
             cabecera,
             text=t(
-                "Marca solo lo que SÍ tienes: lo que no marques seguirá "
-                "siendo un hueco (se vuelve a calcular y no se pregunta dos veces)."
+                "Esta lista es lo que piden los avisos, NO lo que te falta: "
+                "marca solo lo que SÍ tienes. Lo que no marques seguirá "
+                "apareciendo (se recalcula) pero no se vuelve a preguntar."
             ),
             bg=theme.color("surface"), fg=theme.color("text_faint"),
             font=theme.font(8), anchor="w", wraplength=720, justify="left",
@@ -371,7 +551,11 @@ class CompletarPerfilDialog(tk.Toplevel):
                     fg=theme.color("text"), font=theme.font(9, "bold"),
                     anchor="w",
                 ).pack(anchor="w")
+                # Afinidad = avisos que lo piden junto a algo que el perfil
+                # ya tiene: es la señal de "probablemente lo tienes".
                 detalle = f"lo piden {hueco.avisos} aviso(s)"
+                if hueco.avisos_afines:
+                    detalle += f" · {hueco.avisos_afines} junto a lo que ya tienes"
                 if hueco.niveles:
                     detalle += " · niveles: " + ", ".join(hueco.niveles)
                 tk.Label(

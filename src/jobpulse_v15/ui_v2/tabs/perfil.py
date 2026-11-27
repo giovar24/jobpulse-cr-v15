@@ -1,13 +1,18 @@
 # -*- coding: utf-8 -*-
-"""Pestaña "Perfil": datos del candidato (completar, importar CV, alta manual).
+"""Pestaña "Perfil": datos del candidato (extraer de CV, completar, alta manual).
 
-Tres formas de llenar el perfil, en la misma pantalla:
-1. **Completar perfil…** — el flujo guiado: calcula los huecos (lo que el
+Cuatro formas de llenar el perfil, en la misma pantalla:
+1. **Extraer de CV…** — la via PRINCIPAL: extrae las competencias del CV con
+   reglas + IA (local o externa), las resuelve al **código canónico** de la
+   taxonomía (para que el motor las pueda leer) y abre un diálogo de
+   revisión donde el usuario marca las que realmente tiene.
+2. **Completar perfil…** — el flujo guiado: calcula los huecos (lo que el
    corpus pide y aún no registras) desde la BD y guarda los que el usuario
    confirma. Relleno una sola vez: lo ya registrado deja de aparecer.
-2. **Importar CV…** — lee un PDF/DOCX/TXT local, propone datos y abre un
-   diálogo de revisión donde el usuario elige cuáles guardar.
-3. **Alta/edición manual** — el formulario de la derecha crea o actualiza
+3. **Importar CV…** — lee un PDF/DOCX/TXT local, propone datos y abre un
+   diálogo de revisión donde el usuario elige cuáles guardar (flujo
+   clásico, solo reglas).
+4. **Alta/edición manual** — el formulario de la derecha crea o actualiza
    un dato identificado por (categoría, código).
 
 La pestaña NO toca SQLite: usa :class:`ProfileStore`.
@@ -32,7 +37,12 @@ from jobpulse_v15.ui_v2.data.profile import (
     exportar_csv,
     recortar,
 )
-from jobpulse_v15.ui_v2.dialogs import CompletarPerfilDialog, RevisionImportacionDialog
+from jobpulse_v15.ui_v2.dialogs import (
+    CompletarPerfilDialog,
+    ExtraccionPerfilDialog,
+    RevisionImportacionDialog,
+    confirmar,
+)
 from jobpulse_v15.ui_v2.tabs.base import BaseTab
 from jobpulse_v15.ui_v2.widgets import (
     Badge,
@@ -101,23 +111,26 @@ class PerfilTab(BaseTab):
         barra = tk.Frame(parent, bg=theme.color("bg"))
         barra.grid(row=0, column=0, sticky="ew", padx=theme.metrics.pad,
                    pady=(theme.metrics.pad, 8))
-        barra.columnconfigure(3, weight=1)
+        barra.columnconfigure(4, weight=1)
 
+        FlatButton(barra, theme, "Extraer de CV…",
+                   command=self.extraer_de_cv,
+                   variant="accent").grid(row=0, column=0)
         FlatButton(barra, theme, "Completar perfil…",
                    command=self.completar_perfil,
-                   variant="accent").grid(row=0, column=0)
-        FlatButton(barra, theme, "Importar CV…", command=self.importar_cv,
                    variant="flat").grid(row=0, column=1, padx=(8, 0))
+        FlatButton(barra, theme, "Importar CV…", command=self.importar_cv,
+                   variant="flat").grid(row=0, column=2, padx=(8, 0))
         self._widgets["revertir"] = FlatButton(
             barra, theme, "Revertir importación", command=self.revertir_importacion,
             variant="flat",
         )
-        self._widgets["revertir"].grid(row=0, column=2, padx=(8, 0))
+        self._widgets["revertir"].grid(row=0, column=3, padx=(8, 0))
 
         FlatButton(barra, theme, "Exportar CSV", command=self.exportar,
-                   variant="flat").grid(row=0, column=4, padx=(8, 0))
-        FlatButton(barra, theme, "Actualizar", command=self.refresh,
                    variant="flat").grid(row=0, column=5, padx=(8, 0))
+        FlatButton(barra, theme, "Actualizar", command=self.refresh,
+                   variant="flat").grid(row=0, column=6, padx=(8, 0))
 
     def _build_resumen(self, parent: tk.Misc) -> None:
         theme = self.theme
@@ -330,6 +343,10 @@ class PerfilTab(BaseTab):
         self._widgets["estado"].pack(side="left")
         self._widgets["badge"] = Badge(marco, theme, "", "neutral")
         self._widgets["badge"].pack(side="right")
+
+    def _estado(self, texto: str) -> None:
+        """Escribe el mensaje de estado de la barra inferior."""
+        self._widgets["estado"].configure(text=texto)
 
     # -- categoría del formulario --
     def _categoria_actual(self) -> str:
@@ -580,6 +597,91 @@ class PerfilTab(BaseTab):
               "\nLos huecos restantes se recalculan al pulsar Actualizar.").format(
                 guardados, areas["guardadas"], areas["quitadas"]),
             parent=self._toplevel(),
+        )
+
+    # -- extracción de CV (flujo principal) --
+    def extraer_de_cv(self) -> None:
+        """Extrae las competencias del CV (reglas + IA) y guarda las elegidas.
+
+        Es la VIA PRINCIPAL para llenar el perfil: el CV es la fuente de
+        verdad de las competencias del titular, y el sistema se encarga de
+        resolverlas al **código canónico** de la taxonomía (sin eso, el
+        motor las ignoraría en silencio).
+
+        El usuario revisa y marca lo que realmente tiene: el sistema no
+        puede saber si el CV está completo o mintió.
+        """
+        ruta = filedialog.askopenfilename(
+            title=t("Seleccionar CV para extraer competencias"),
+            filetypes=[("CV (PDF, DOCX, TXT, MD)", "*.pdf *.docx *.txt *.md"),
+                       ("Todos los archivos", "*.*")],
+            parent=self._toplevel(),
+        )
+        if not ruta:
+            return
+        if not self._confirmar_ia_externa():
+            return
+
+        self._estado(t("Extrayendo competencias del CV…"))
+        try:
+            propuesta = self.store.extraer_perfil(ruta)
+        except ValueError as error:
+            messagebox.showerror(t("Extraer de CV"), str(error),
+                                 parent=self._toplevel())
+            self._estado("")
+            return
+        except Exception as error:  # pragma: no cover - dependencia de archivo/IA
+            messagebox.showerror(
+                t("Extraer de CV"),
+                t("No se pudo procesar el CV:\n{}").format(error),
+                parent=self._toplevel(),
+            )
+            self._estado("")
+            return
+
+        self._estado("")
+        if not propuesta.hechos:
+            messagebox.showinfo(
+                t("Extraer de CV"),
+                t("No se detectaron competencias en el CV."),
+                parent=self._toplevel(),
+            )
+            return
+
+        seleccionados = ExtraccionPerfilDialog.mostrar(
+            self._toplevel(), self.theme, propuesta
+        )
+        if not seleccionados:
+            return
+        try:
+            guardados = self.store.save_many([h.como_fact() for h in seleccionados])
+        except ValueError as error:
+            messagebox.showerror(t("Extraer de CV"), str(error),
+                                 parent=self._toplevel())
+            return
+        self.refresh()
+        messagebox.showinfo(
+            t("Extraer de CV"),
+            t("Guardados {} dato(s) del CV.\n"
+              "Las competencias con código canónico son las que el motor usa "
+              "para comparar con los avisos.").format(guardados),
+            parent=self._toplevel(),
+        )
+
+    def _confirmar_ia_externa(self) -> bool:
+        """Con IA EXTERNA el texto del CV sale de la máquina: avisar."""
+        from jobpulse_v15 import ia_enrichment as iae
+
+        cliente = iae.get_ia_client()
+        if cliente is None:
+            return True
+        aviso = iae.aviso_privacidad(cliente)
+        if not aviso:
+            return True
+        return confirmar(
+            self.frame,
+            "IA externa: el texto del CV sale de esta máquina",
+            aviso + "\n\n¿Continuar con la extracción?",
         )
 
     # -- importación --

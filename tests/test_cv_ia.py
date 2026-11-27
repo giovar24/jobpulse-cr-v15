@@ -43,7 +43,12 @@ def test_sanea_harvard_respuesta_completa() -> None:
     }
     saneado = sanea_harvard(respuesta)
     assert saneado["cv"]["nombre"] == "Ana Perez"
-    assert saneado["cv"]["habilidades"] == ["Git", "SQL"]
+    # Las habilidades se normalizan a dicts {"nombre", "codigo"}: el
+    # "codigo" es el puente al vocabulario canonico (puede ser None).
+    assert saneado["cv"]["habilidades"] == [
+        {"nombre": "Git", "codigo": None},
+        {"nombre": "SQL", "codigo": None},
+    ]
     assert saneado["cv"]["certificaciones"][0]["anio"] == 2011  # texto -> int
     assert saneado["busqueda"]["overrides"]["experiencia_anios"] == 14.0
 
@@ -61,7 +66,9 @@ def test_sanea_harvard_tolerante_a_basura() -> None:
     }
     saneado = sanea_harvard(respuesta)
     cv = saneado["cv"]
-    assert cv["habilidades"] == ["Git"]
+    # Lo que no es texto (None, 42) ni tiene nombre ({"raro": 1}) se
+    # descarta; el string valido se normaliza a dict.
+    assert cv["habilidades"] == [{"nombre": "Git", "codigo": None}]
     assert cv["educacion"] == [{"institucion": "Instituto Interamericano",
                                 "titulo": None, "campo": None,
                                 "inicio": None, "fin": None}]
