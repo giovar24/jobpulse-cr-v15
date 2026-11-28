@@ -215,8 +215,15 @@ def ciudad_es_basura(
     # y otro de Cartago): un nombre compuesto de lugares de provincias
     # distintas nunca es un lugar unico. Ojo: "San Jose" SI es un lugar (la
     # capital) aunque tenga distritos homonimos en otras provincias.
-    if resolver(ciudad) is None and len(_provincias_de_un_lugar(ciudad)) > 1:
-        return True
+    # Si la REGION guardada desambigua el nombre (el lugar existe en esa
+    # provincia), NO es basura: "Santa Cruz" + Guanacaste es una ciudad real
+    # (y "Zapote" + Alajuela). Antes se borraban ciudades validas.
+    provincias_del_nombre = _provincias_de_un_lugar(ciudad)
+    if resolver(ciudad) is None and len(provincias_del_nombre) > 1:
+        if not region or clave(region) not in {
+            clave(provincia) for provincia in provincias_del_nombre
+        }:
+            return True
     return False
 
 
@@ -520,6 +527,13 @@ def resolver_direccion(
       **remotos**: ahi no hay sede que resolver (si a los hibridos).
     """
     partes = partir(_RUIDO.sub(" ", texto or ""))
+    # Un aviso de FUERA no se resuelve con la division de Costa Rica: la tabla
+    # tiene homonimos de paises ("Brasil" es un distrito de Santa Ana), asi que
+    # "Godofredo Viana, Maranhão, Brasil" daba ciudad "Brasil". Solo se descarta
+    # si el pais extranjero esta escrito; "Costa Rica" es el caso normal.
+    for parte in partes:
+        if clave(parte) in _PAISES_NO_CIUDAD and clave(parte) != "costa rica":
+            return {"city": None, "region": None}
     provincias_nombradas: list[str] = []
     hallazgos: list[tuple[int, str, str, str | None]] = []
     desconocidos: list[str] = []

@@ -142,7 +142,7 @@ Los comandos de las tablas siguientes son la **verificación** equivalente
 | B1 | **Re-scrape LinkedIn** (colapsado a 1 aviso) e Indeed. Si el scraper es de navegador, CDP primero: `python -c "from jobpulse_v15.browser_manager import asegurar_brave; asegurar_brave(9222)"`. | `& $py -X utf8 run_full_flow.py --only-scrape --pages 1` (o `-m jobpulse_v15 scrape <plataforma> --site <id>`) |
 | B2 | Análisis de lo nuevo (idempotente) | `& $py -X utf8 -m jobpulse_v15 analysis extract-pending --limit 500` |
 | B3 | Enriquecimiento IA + integración de campos estructurados + backfill (orden obligatorio: 3 → 4 → 5) | `& $py -X utf8 run_enriquecimiento.py` · `… enrich requirements-source --apply` · `… enrich requirements-canonico --apply` |
-| B4 | Normalizar ubicación (87 → 0) | `& $py -X utf8 -m jobpulse_v15 location normalize` |
+| B4 | Normalizar ubicación. **Hallazgo 2026-11-27**: los 87 «sin normalizar» son país/remoto — 36 `Costa Rica` · 29 `Remote` · 15 `Costa Rica (multi-loc)` · 4 `Virtual` · 2 `LifeSync Amphenol Costa Rica` · 1 `Costa Rica, Costa Rica` → **no hay ciudad que resolver**. El criterio se reformuló (S3): 0 ubicaciones con ciudad normalizable sin normalizar | `& $py -X utf8 -m jobpulse_v15 location normalize [--apply]` |
 | B5 | Revisar los **27 vencidos**: decidir si se ocultan (ver E4) y los 19 grupos de duplicados (`quality report`) → dedupe **manual**, nunca automerge | `& $py -X utf8 -m jobpulse_v15 quality report` |
 
 ## 5. Fase C — Corrida nueva del Paso 5 + evidencia (prioridad 3)
@@ -190,7 +190,7 @@ se pudo cerrar, se anota *por qué* en el handoff (no se salta en silencio).
 |---|---|---|---|---|
 | **S1** | Perfil completo y honesto | El flujo «Completar perfil» (UI) no muestra preguntas pendientes (o solo las que el titular decidió no aplicar); 0 facts de categorías motor sin código | UI → **Perfil** (o `… tools\perfil_preguntas.py` como sustituto) + `… tools\checkpoint_objetivos.py` | ✅ 2026-11-27 (nada que preguntar; 0 sin código) |
 | **S2** | Corpus fresco | LinkedIn e Indeed re-scrapeados (LinkedIn > 1 aviso) | `… -X utf8 tools\estado_bd.py` (recuento por plataforma) | ⬜ |
-| **S3** | Ubicación normalizada | `location_not_normalized` de 87 → 0 | `… -m jobpulse_v15 quality report` | ⬜ |
+| **S3** | Ubicación normalizada | 0 ubicaciones **con ciudad normalizable** sin normalizar; las 87 restantes son país/remoto (no hay ciudad que resolver) | `… -m jobpulse_v15 location normalize` (simulación) + `… -X utf8 tools\checkpoint_objetivos.py` | ✅ 2026-11-27 (87 = país/remoto; 2 rellenos aplicados) |
 | **S4** | Análisis al día | `analysis_missing` = 0, obsoletos = 0, extract-pending = 0 | `quality report` + `tools\estado_bd.py` | ⬜ |
 | **S5** | Corrida nueva con evidencia | `corrida_id` ≠ `20261111_074200`, estados suman el total evaluable, `verificar_evidencia.py` exit 0 | `tools\checkpoint_objetivos.py` + `… verificar_evidencia.py` | ⬜ |
 | **S6** | Mejores puestos visibles | `bandas`: `aplicar`+`revisar` > 20 (base 4+16) y `no_prioritario` < 600, **sin tocar umbrales** | `… -m jobpulse_v15 viabilidad top --limit 1` | ⬜ |

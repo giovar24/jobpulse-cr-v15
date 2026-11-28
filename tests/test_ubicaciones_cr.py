@@ -274,6 +274,26 @@ class TestCiudadNoValida(unittest.TestCase):
             {"city": None, "region": None},
         )
 
+    def test_ciudad_ambigua_con_region_no_es_basura(self):
+        """La region guardada desambigua el nombre: no se borra la ciudad.
+
+        Regresion (2026-11-27): ``location normalize`` borraba "Santa Cruz"
+        (Guanacaste) y "Zapote" (Alajuela) porque el nombre existe en varias
+        provincias, aunque la region ya dijera cual era.
+        """
+        self.assertFalse(u.ciudad_es_basura("Santa Cruz", "Guanacaste"))
+        self.assertFalse(u.ciudad_es_basura("Zapote", "Alajuela"))
+        # Sin region que desambigue, sigue siendo basura (no se adivina).
+        self.assertTrue(u.ciudad_es_basura("Santa Cruz"))
+        self.assertTrue(u.ciudad_es_basura("Gravilias Tres Rios"))
+
+    def test_pais_homonimo_no_es_ciudad(self):
+        """Un distrito llamado como un pais no convierte un aviso de fuera."""
+        self.assertEqual(
+            u.resolver_direccion("Godofredo Viana, Maranhão, Brasil"),
+            {"city": None, "region": None},
+        )
+
     def test_nombre_de_empresa_no_es_ciudad(self):
         self.assertTrue(
             u.coincide_con_empresa("LifeSync Amphenol", "LifeSync - Amphenol")
