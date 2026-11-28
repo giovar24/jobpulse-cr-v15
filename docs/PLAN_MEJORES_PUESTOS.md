@@ -93,6 +93,19 @@ registra, por categoría que el motor lee (`skill`, `language`, `education`,
 > **vocabulario canónico** en el prompt (`cv_ia` + `vocabulario`) → mapeo
 > heurístico (`mapeo_conceptos`) → **`conceptos.resolver` confirma** (punto único).
 > Nada se escribe sin revisión humana.
+>
+> **Estado de implementación (2026-11-27)**: ✅ **S1 cerrado**. El flujo tiene
+> ahora un tercer estado además de «lo tengo» y «sin marcar»: **«no aplica»**
+> (migración **029**, tabla `profile_hole_decision`). Antes el diálogo
+> prometía «lo que no marques no se vuelve a preguntar» y era **falso**: los
+> huecos se recalculan y no había forma de registrar un descarte, así que el
+> flujo no podía terminar nunca. Ahora el botón **«No aplica (visibles)»**
+> registra los huecos revisados (con confirmación); no son hechos (el motor
+> sigue sin verlos), solo dejan de preguntarse. `Marcar visibles` pasa a
+> afectar **solo a lo visible** (antes marcaba todo el corpus aunque hubiera
+> filtro). Medido: perfil **87 facts** · skill **60** (0 sin código) ·
+> areas **2** · **242 huecos descartados** · `tools\perfil_preguntas.py` →
+> «El perfil ya cubre todo lo que el corpus pide» (exit 0).
 
 | # | Paso (flujo en la UI v2) | Cómo | Verificación |
 |---|---|---|---|
@@ -175,7 +188,7 @@ se pudo cerrar, se anota *por qué* en el handoff (no se salta en silencio).
 
 | ID | Objetivo secundario | Criterio de cierre | Verificación (una sola línea) | Estado |
 |---|---|---|---|---|
-| **S1** | Perfil completo y honesto | El flujo «Completar perfil» (UI) no muestra preguntas pendientes (o solo las que el titular decidió no aplicar); 0 facts de categorías motor sin código | UI → **Perfil** (o `… tools\perfil_preguntas.py` como sustituto) + `… tools\checkpoint_objetivos.py` | ⬜ |
+| **S1** | Perfil completo y honesto | El flujo «Completar perfil» (UI) no muestra preguntas pendientes (o solo las que el titular decidió no aplicar); 0 facts de categorías motor sin código | UI → **Perfil** (o `… tools\perfil_preguntas.py` como sustituto) + `… tools\checkpoint_objetivos.py` | ✅ 2026-11-27 (nada que preguntar; 0 sin código) |
 | **S2** | Corpus fresco | LinkedIn e Indeed re-scrapeados (LinkedIn > 1 aviso) | `… -X utf8 tools\estado_bd.py` (recuento por plataforma) | ⬜ |
 | **S3** | Ubicación normalizada | `location_not_normalized` de 87 → 0 | `… -m jobpulse_v15 quality report` | ⬜ |
 | **S4** | Análisis al día | `analysis_missing` = 0, obsoletos = 0, extract-pending = 0 | `quality report` + `tools\estado_bd.py` | ⬜ |
