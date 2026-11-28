@@ -1,6 +1,6 @@
 # Estructura de la BD — `jobpulse_v15`
 
-> Creado **2026-11-26** a partir de `data/jobpulse_v15.db` (esquema **28**).
+> Creado **2026-11-26** a partir de `data/jobpulse_v15.db` (esquema **29**).
 >
 > **⚠️ Regla de mantenimiento**: este documento describe el **esquema**.
 > **Hay que actualizarlo con cada migración nueva**
@@ -21,9 +21,9 @@
 | | |
 |---|---|
 | Archivo | `data/jobpulse_v15.db` (no está en git) |
-| Esquema (`PRAGMA user_version`) | **28** |
-| Tablas | **27** |
-| Índices | **38** |
+| Esquema (`PRAGMA user_version`) | **29** |
+| Tablas | **28** |
+| Índices | **39** |
 | Vistas / triggers | 0 / 0 |
 
 ---
@@ -68,7 +68,7 @@ pipeline_etapa (23)                                        ← métricas por eta
 | 2 | **Corpus** | `jobs` · `job_area` · `area` · `area_regla` | El aviso crudo + su clasificación de área |
 | 3 | **Análisis** | `job_analysis` · `job_requirements` · `job_field_status` | Análisis vigente, requisitos extraídos, estado por campo del pase IA |
 | 4 | **Taxonomía** | `concepto` · `concepto_no_normalizado` · `nivel_escala` | Variantes → código canónico + cola de pendientes + escalas ordenadas |
-| 5 | **Perfil** | `candidate_profile_facts` · `candidate_profile_imports` · `candidate_profile_import_snapshots` | Hechos del candidato (singleton) e importaciones de CV |
+| 5 | **Perfil** | `candidate_profile_facts` · `candidate_profile_imports` · `candidate_profile_import_snapshots` | Hechos del candidato (singleton) e importaciones de CV + `profile_hole_decision` (huecos «no aplica») |
 | 6 | **Matching (Paso 5)** | `job_match` · `job_match_decision` | Corridas del matching + firmas de la 2ª persona |
 | 7 | **Postulaciones** | `postulacion` · `postulacion_senal` · `applications` | Estado de postulación, señales derivadas, aplicaciones (⚠️ 3 tablas, ver §6) |
 | 8 | **Estado / métricas** | `user_job_state` · `pipeline_etapa` · `job_manual_overrides` | Descartes manuales, métricas por etapa, sobrescrituras |
@@ -190,6 +190,14 @@ FK → `candidate_profile_imports.profile_import_id` (CASCADE).
 `value_text` · `qualifier` · `education_status` · `numeric_value` · `unit` ·
 `notes` · `previous_origin` · `previous_source_import_id`.
 
+**`profile_hole_decision`** (4 col, migración 029) — huecos del perfil que el
+titular revisó y decidió **no aplicar** («no tengo licencia», «no hablo
+portugués»…). **No son hechos**: el motor sigue sin verlos (honesto); solo
+evitan que el flujo «Completar perfil» vuelva a preguntarlos.
+`(categoria, codigo)` PK · `nota` · `decidido_en` NN. `categoria` con CHECK en
+`skill`/`language`/`education`/`license` (las únicas que el motor lee).
+`clear_candidate_profile_facts` (reemplazar perfil) borra también estas filas.
+
 ### 4.6 Matching (Paso 5)
 
 **`job_match`** (16 col) — resultado por (aviso, corrida).
@@ -251,7 +259,8 @@ FK → `jobs.job_id` (CASCADE).
 `job_manual_overrides` 0 · `job_match` 6615 · `job_match_decision` 29 ·
 `job_requirements` 2956 · `job_source_records` 736 · `jobs` 736 ·
 `nivel_escala` 11 · `pipeline_etapa` 23 · `postulacion` 0 ·
-`postulacion_senal` 0 · `source_job_memory` 736 · `source_platforms` 14 ·
+`postulacion_senal` 0 · `profile_hole_decision` 1 · `source_job_memory` 736 ·
+`source_platforms` 14 ·
 `source_run_sites` 129 · `source_runs` 129 · `source_sites` 129 ·
 `user_job_state` 7.
 
@@ -281,6 +290,14 @@ language 33/11 · license 25/1 · experience 3/1. La cola
 education 2 · language 2 · summary 1. Con `codigo_canonico`: skill/language/
 education/license (27); **sin código: 21** (experience/certification/contact/
 summary). **Áreas 0 · licencias 0.**
+
+> **Actualización 2026-11-27** (extracción del CV + decisiones del titular):
+> el perfil pasa a **87 facts** — skill **60** (0 sin código), areas **2**
+> (`informatica`, `servicio_cliente`), education 2, language 2; los hechos de
+> categorías que el motor no lee (experience/certification/contact/summary)
+> siguen sin código a propósito. Cobertura de skills del corpus: **11 → 46 de
+> 283**. `profile_hole_decision`: 1 fila (`license/licencia-conducir`, el
+> titular no tiene licencia).
 
 **Fuentes**: 14 plataformas (4 `browser`: ane, elempleo, indeed, linkedin ·
 9 `api`: ashby, cinde, greenhouse, harvie, lever, procomer, recruitee, workable,
@@ -315,7 +332,7 @@ ia 2 · paso5 4 · reanalisis 4 · scrape 1.
 
 | Fase | Tablas |
 |---|---|
-| A — perfil | `candidate_profile_facts`, `concepto`, `area` (flujo «Completar perfil», UI v2) |
+| A - perfil | `candidate_profile_facts`, `profile_hole_decision`, `concepto`, `area` (flujo «Completar perfil», UI v2) |
 | B — corpus | `source_*`, `jobs`, `job_area`, `job_analysis`, `job_requirements`, `job_field_status`, `concepto_no_normalizado` |
 | C — Paso 5 | `job_match`, `job_match_decision`, `job_analysis`, `job_requirements` |
 | D — postulaciones | `postulacion`, `postulacion_senal`, `applications` (vacías) |

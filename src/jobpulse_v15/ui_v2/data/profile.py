@@ -334,7 +334,42 @@ class ProfileStore:
         if not facts:
             return 0
         self.repository.save_candidate_profile_facts(list(facts))
+        # Si el titular registra el hecho de un hueco que habia descartado
+        # («no aplica»), la decision vieja sobra: el hecho manda. Se retira
+        # para que no quede una decision huerfana que oculte el hueco si el
+        # hecho se borra despues.
+        claves = [
+            (str(f.get("category")), str(f.get("value_code")))
+            for f in facts
+            if str(f.get("category")) in ("skill", "language", "education", "license")
+        ]
+        if claves:
+            self.repository.delete_profile_hole_decisions(claves)
         return len(facts)
+
+    def descartar_huecos(
+        self, claves: Sequence[tuple[str, str]], *, nota: str | None = None
+    ) -> int:
+        """Registra huecos revisados que el titular decidio NO aplicar.
+
+        ``claves`` son ``(categoria, codigo)`` del hueco. No son hechos: el
+        motor sigue sin verlos (honesto), pero el flujo «Completar perfil»
+        deja de preguntarlos. Se pueden retirar con ``restaurar_huecos``.
+        """
+        return self.repository.save_profile_hole_decisions(
+            [
+                {"categoria": categoria, "codigo": codigo, "nota": nota}
+                for categoria, codigo in claves
+            ]
+        )
+
+    def restaurar_huecos(self, claves: Sequence[tuple[str, str]]) -> int:
+        """Vuelve a poner como pendientes huecos que estaban descartados."""
+        return self.repository.delete_profile_hole_decisions(claves)
+
+    def huecos_descartados(self) -> list[dict[str, Any]]:
+        """Decisiones «no aplica» vigentes (auditoria del flujo)."""
+        return self.repository.list_profile_hole_decisions()
 
     def sincronizar_areas(self, marcadas: Sequence[str]) -> dict[str, int]:
         """Deja exactamente el conjunto ``marcadas`` como áreas del perfil.

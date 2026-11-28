@@ -586,6 +586,9 @@ class PerfilTab(BaseTab):
         try:
             guardados = self.store.save_many(datos["facts"])
             areas = self.store.sincronizar_areas(datos["areas"])
+            descartados = self.store.descartar_huecos(
+                datos.get("descartados") or []
+            )
         except ValueError as error:
             messagebox.showerror(t("Completar perfil"), str(error),
                                  parent=self._toplevel())
@@ -593,9 +596,10 @@ class PerfilTab(BaseTab):
         self.refresh()
         messagebox.showinfo(
             t("Completar perfil"),
-            t("Guardados {} dato(s) · áreas: {} añadida(s), {} retirada(s)."
+            t("Guardados {} dato(s) · áreas: {} añadida(s), {} retirada(s) · "
+              "{} hueco(s) «no aplica»."
               "\nLos huecos restantes se recalculan al pulsar Actualizar.").format(
-                guardados, areas["guardadas"], areas["quitadas"]),
+                guardados, areas["guardadas"], areas["quitadas"], descartados),
             parent=self._toplevel(),
         )
 

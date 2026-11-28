@@ -69,7 +69,7 @@ caro de descubrir**; lo puntual vive en los handoffs.
   `python -m pytest tests/test_matching.py -q` /
   `python -m pytest tests/ -k <patrón> -q`.
 - **No hay CI, linter, formatter ni typecheck configurados**: la verificación
-  es la suite de pytest. Muchos tests crean una **BD temporal y aplican las 28
+  es la suite de pytest. Muchos tests crean una **BD temporal y aplican las 29
   migraciones** en `setUp` → la suite tarda minutos, no segundos; no la cortes
   pensando que se colgó.
 - **`-X utf8` en todo comando que imprima datos de la BD**: sin él, un `\uf0b7`
@@ -94,7 +94,7 @@ caro de descubrir**; lo puntual vive en los handoffs.
   pendientes; su help es "Crear la base y aplicar migraciones").
 - Esquema por migraciones: `src/jobpulse_v15/migrations/0NN_*.sql`. Cambio de
   esquema = **archivo nuevo**; nunca `ALTER` manual ni editar una migración ya
-  aplicada. Versionado con `PRAGMA user_version` (actual: **28**).
+  aplicada. Versionado con `PRAGMA user_version` (actual: **29**).
   Al añadir una migración hay que actualizar las aserciones de versión
   hardcodeadas en `tests/test_migraciones.py` y `tests/test_pipeline_metricas.py`
   (busca `28`), o la suite falla.
@@ -416,8 +416,9 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
    nunca `UPDATE` a mano. **Para medir la demanda usa
    `taxonomia.demanda_corpus`**, no el `veces` de la cola (se reescribe en
    cada curación). Estado verificado 2026-11-10 (handoff): cola **1150**
-   (tanda 3 = migración `026`; la siguiente sería `029` — la `028` ya la usa
-   la escalera educativa), conceptos **775** (336 códigos), 2956 requisitos
+   (tanda 3 = migración `026`; la `028` la usa la escalera educativa y la
+   `029` los huecos descartados del perfil → la siguiente sería `030`),
+   conceptos **775** (336 códigos), 2956 requisitos
    (0 sin código), 29 decisiones firmadas (0 casos abiertos de
    `educacion_no_confirmada`), corrida vigente `20261111_074200`.
 3. **Nunca insertar requisitos por SQL directo**: `job_requirements` tiene

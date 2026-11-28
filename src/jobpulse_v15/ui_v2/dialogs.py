@@ -7,6 +7,7 @@ Así una pestaña nueva puede reutilizarlos sin acoplarse.
 from __future__ import annotations
 
 import tkinter as tk
+from tkinter import messagebox
 from typing import Any, Mapping, Sequence
 
 from jobpulse_v15.perfil_huecos import HuecosPerfil
@@ -378,6 +379,12 @@ class CompletarPerfilDialog(tk.Toplevel):
         #: (seccion_frame, [(fila, texto_busqueda)]) para filtrar
         self._secciones: list[tuple[tk.Frame, list[tuple[tk.Frame, str]]]] = []
         self._boton_guardar: FlatButton | None = None
+        #: (categoria, codigo) que el titular decidio NO aplicar
+        self._descartados: list[tuple[str, str]] = []
+        #: ruta del widget -> (categoria, codigo) del hueco que representa
+        self._hueco_de_fila: dict[str, tuple[str, str]] = {}
+        #: ultimo texto del filtro (se re-aplica tras repintar)
+        self._consulta = ""
 
         self.title(t("Completar perfil"))
         self.configure(bg=theme.color("surface"))
@@ -424,8 +431,8 @@ class CompletarPerfilDialog(tk.Toplevel):
             cabecera,
             text=t(
                 "Esta lista es lo que piden los avisos, NO lo que te falta: "
-                "marca solo lo que SÍ tienes. Lo que no marques seguirá "
-                "apareciendo (se recalcula) pero no se vuelve a preguntar."
+                "marca solo lo que SÍ tienes. Lo que revises y no aplique, "
+                "descártalo con «No aplica» y dejará de preguntarse."
             ),
             bg=theme.color("surface"), fg=theme.color("text_faint"),
             font=theme.font(8), anchor="w", wraplength=720, justify="left",
@@ -462,6 +469,10 @@ class CompletarPerfilDialog(tk.Toplevel):
             filtro, theme, t("Ninguno"),
             command=lambda: self._marcar_visibles(False), variant="ghost",
         ).grid(row=0, column=2, padx=(4, 0))
+        FlatButton(
+            filtro, theme, t("No aplica (visibles)"),
+            command=self._descartar_visibles, variant="ghost",
+        ).grid(row=0, column=3, padx=(4, 0))
 
         scroll = ScrollFrame(self, theme)
         scroll.grid(row=3, column=0, sticky="nsew", padx=20)
@@ -481,6 +492,13 @@ class CompletarPerfilDialog(tk.Toplevel):
 
     def _pintar_listado(self, padre: tk.Misc) -> None:
         theme = self.theme
+        # Repintado completo: `_descartar_visibles` destruye el contenido y
+        # vuelve a llamar aqui, asi que las colecciones se reconstruyen.
+        self._variables = []
+        self._areas = {}
+        self._secciones = []
+        self._hueco_de_fila = {}
+        descartados = set(self._descartados)
         # -- áreas de empleo (catálogo completo; sin marcadas se evalúa TODO) --
         if self.huecos.areas_catalogo:
             seccion = self._nueva_seccion(padre, t("Áreas de empleo"))
@@ -516,14 +534,20 @@ class CompletarPerfilDialog(tk.Toplevel):
         # -- huecos por categoría --
         por_categoria = self.huecos.por_categoria()
         for categoria, huecos in por_categoria.items():
+            pendientes = tuple(
+                hueco for hueco in huecos
+                if (hueco.categoria, hueco.codigo) not in descartados
+            )
+            if not pendientes:
+                continue
             cerrada = categoria in ("education", "license")
             seccion = self._nueva_seccion(
                 padre,
-                f"{etiqueta_categoria(categoria)} · {len(huecos)}"
+                f"{etiqueta_categoria(categoria)} · {len(pendientes)}"
                 + (f" — {t('categoría cerrada: elige entre las opciones')}"
                    if cerrada else ""),
             )
-            for hueco in huecos:
+            for hueco in pendientes:
                 hecho = {
                     "category": hueco.categoria,
                     "value_code": hueco.codigo,
@@ -565,6 +589,7 @@ class CompletarPerfilDialog(tk.Toplevel):
                 ).pack(anchor="w")
                 # Registrar la fila para el filtrado (texto buscable = código).
                 self._secciones[-1][1].append((fila, hueco.codigo.casefold()))
+                self._hueco_de_fila[str(fila)] = (hueco.categoria, hueco.codigo)
 
         if not self._variables and not self._areas:
             tk.Label(
@@ -587,6 +612,7 @@ class CompletarPerfilDialog(tk.Toplevel):
 
     # -- filtrado y marcado --
     def _filtrar(self, texto: str) -> None:
+        self._consulta = texto
         consulta = texto.strip().casefold()
         for marco, filas in self._secciones:
             visible = False
@@ -604,10 +630,67 @@ class CompletarPerfilDialog(tk.Toplevel):
                 marco.pack_forget()
 
     def _marcar_visibles(self, valor: bool) -> None:
-        for var, _ in self._variables:
-            var.set(valor)
+        # Solo lo VISIBLE (el boton lo dice): con el filtro puesto, marcar
+        # todo el corpus seria un descarte/marcado masivo invisible.
+        visibles = self._claves_visibles()
+        for var, hecho in self._variables:
+            if (hecho["category"], hecho["value_code"]) in visibles:
+                var.set(valor)
         for var in self._areas.values():
             var.set(valor)
+        self._actualizar_contador()
+
+    def _claves_visibles(self) -> set[tuple[str, str]]:
+        """``(categoria, codigo)`` de las filas de hueco que se estan viendo."""
+        visibles: set[tuple[str, str]] = set()
+        for _marco, filas in self._secciones:
+            for fila, _busqueda in filas:
+                if not fila.winfo_manager():
+                    continue
+                clave = self._hueco_de_fila.get(str(fila))
+                if clave:
+                    visibles.add(clave)
+        return visibles
+
+    def _descartar_visibles(self) -> None:
+        """Registra los huecos VISIBLES como «no aplica» (no son hechos).
+
+        No se guarda nada en el perfil: el motor sigue sin verlos (honesto).
+        Solo dejan de preguntarse en las siguientes aperturas del flujo.
+        """
+        visibles = sorted(self._claves_visibles() - set(self._descartados))
+        if not visibles:
+            messagebox.showinfo(
+                t("Completar perfil"),
+                t("No hay huecos visibles que descartar."),
+                parent=self,
+            )
+            return
+        if not confirmar(
+            self,
+            t("No aplica"),
+            t(
+                "¿Marcar {} hueco(s) visibles como «no aplica»?\n"
+                "No se guardan como datos: solo dejan de preguntarse "
+                "(el motor seguirá sin verlos)."
+            ).format(len(visibles)),
+        ):
+            return
+        self._descartados.extend(visibles)
+        self._repintar()
+
+    def _repintar(self) -> None:
+        """Rehace el listado conservando áreas marcadas y el filtro."""
+        areas_previas = {codigo: var.get() for codigo, var in self._areas.items()}
+        consulta = self._consulta
+        for hijo in self._scroll.inner.winfo_children():
+            hijo.destroy()
+        self._pintar_listado(self._scroll.inner)
+        for codigo, var in self._areas.items():
+            if codigo in areas_previas:
+                var.set(areas_previas[codigo])
+        if consulta:
+            self._filtrar(consulta)
         self._actualizar_contador()
 
     def _actualizar_contador(self) -> None:
@@ -626,6 +709,9 @@ class CompletarPerfilDialog(tk.Toplevel):
         self.resultado = {
             "facts": hechos,
             "areas": areas,
+            # Huecos revisados y descartados: NO son hechos, solo evitan que
+            # el flujo vuelva a preguntarlos.
+            "descartados": list(self._descartados),
         }
         self.destroy()
 

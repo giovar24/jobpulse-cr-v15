@@ -39,6 +39,18 @@ REQUIREMENT_CATEGORIES = {
 FIELD_STATUSES = {"found", "not_mentioned", "unknown", "ambiguous"}
 ANALYSIS_STATUSES = {"complete", "partial", "error"}
 
+#: Categorias que el motor del Paso 5 LEE de ``candidate_profile_facts``.
+#: Solo estas pueden descartarse como hueco («no aplica»): descartar una
+#: categoria que el motor no lee no cambiaria nada y confundiria la revision.
+PROFILE_MOTOR_CATEGORIES = ("skill", "language", "education", "license")
+
+
+def _ahora_iso() -> str:
+    """Instante actual en ISO 8601 UTC (segundos), para decisiones."""
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
 # Estados posibles de un sitio dentro de una corrida (O13 · Ola 3.3):
 # `requires_login` = "pide iniciar sesion" (NO es un selector roto).
 _ESTADOS_SITIO = {
@@ -3259,11 +3271,92 @@ class Repository:
             importaciones = connection.execute(
                 "DELETE FROM candidate_profile_imports"
             ).rowcount
+            # Las decisiones «no aplica» son del TITULAR: si el perfil pasa a
+            # ser de otra persona, sus descartes no pueden heredarse.
+            decisiones = connection.execute(
+                "DELETE FROM profile_hole_decision"
+            ).rowcount
         return {
             "hechos": int(hechos or 0),
             "snapshots": int(snapshots or 0),
             "importaciones": int(importaciones or 0),
+            "decisiones": int(decisiones or 0),
         }
+
+    # -- huecos del perfil descartados por el titular («no aplica») --
+    def save_profile_hole_decisions(
+        self, decisions: Sequence[Mapping[str, Any]]
+    ) -> int:
+        """Registra huecos que el titular reviso y decidio NO aplicar.
+
+        Un descarte NO es un hecho: no se guarda en
+        ``candidate_profile_facts`` (el motor seguiria sin verlo, que es lo
+        honesto: la persona declaro que no lo tiene). Solo evita que el flujo
+        «Completar perfil» vuelva a preguntar lo mismo.
+
+        Cada decision es ``{"categoria", "codigo", "nota"?}``. Devuelve
+        cuantas filas se guardaron. Idempotente por (categoria, codigo).
+        """
+        if not isinstance(decisions, Sequence) or isinstance(
+            decisions, (str, bytes)
+        ):
+            raise ValueError("decisions debe ser una lista de decisiones.")
+        filas: list[tuple[str, str, str | None, str]] = []
+        for decision in decisions:
+            if not isinstance(decision, Mapping):
+                raise ValueError("Cada decision debe ser un objeto.")
+            categoria = str(decision.get("categoria") or "").strip()
+            if categoria not in PROFILE_MOTOR_CATEGORIES:
+                raise ValueError(
+                    f"Categoria de hueco no valida: {categoria!r}."
+                )
+            codigo = self._required_text(decision.get("codigo"), "codigo")
+            nota = self._optional_text(decision.get("nota"))
+            filas.append((categoria, codigo, nota, _ahora_iso()))
+        if not filas:
+            return 0
+        with self.database.connection() as connection:
+            connection.executemany(
+                """
+                INSERT INTO profile_hole_decision
+                    (categoria, codigo, nota, decidido_en)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(categoria, codigo) DO UPDATE SET
+                    nota = excluded.nota,
+                    decidido_en = excluded.decidido_en
+                """,
+                filas,
+            )
+        return len(filas)
+
+    def list_profile_hole_decisions(self) -> list[dict[str, Any]]:
+        """Decisiones «no aplica» vigentes, ordenadas por categoria y codigo."""
+        with self.database.connection() as connection:
+            filas = connection.execute(
+                """
+                SELECT categoria, codigo, nota, decidido_en
+                FROM profile_hole_decision
+                ORDER BY categoria, codigo
+                """
+            ).fetchall()
+        return [dict(fila) for fila in filas]
+
+    def delete_profile_hole_decisions(
+        self, claves: Sequence[tuple[str, str]]
+    ) -> int:
+        """Retira decisiones (p. ej. el titular registro el hecho despues)."""
+        pares = [(str(c), str(k)) for c, k in claves]
+        if not pares:
+            return 0
+        with self.database.connection() as connection:
+            borradas = 0
+            for categoria, codigo in pares:
+                borradas += connection.execute(
+                    "DELETE FROM profile_hole_decision "
+                    "WHERE categoria = ? AND codigo = ?",
+                    (categoria, codigo),
+                ).rowcount or 0
+        return int(borradas)
 
     def compare_job_to_candidate_profile(self, job_id: str) -> dict[str, Any]:
         """Compara requisitos vigentes con datos exactos del perfil, sin inferir."""

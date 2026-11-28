@@ -88,6 +88,8 @@ class HuecosPerfil:
     areas_catalogo: tuple[tuple[str, str], ...] = ()
     areas_marcadas: tuple[str, ...] = ()
     sin_canonico: tuple[HuecoSinCanonico, ...] = ()
+    #: ``(categoria, codigo)`` que el titular reviso y decidio NO aplicar.
+    descartados: tuple[tuple[str, str], ...] = ()
     avisos_evaluables: int = 0
     avisos_con_perfil: int = 0
 
@@ -190,6 +192,28 @@ def _areas_marcadas(con: sqlite3.Connection) -> set[str]:
         for fila in con.execute(
             "SELECT value_code FROM candidate_profile_facts "
             "WHERE category = 'area'"
+        )
+    }
+
+
+def _codigos_descartados(con: sqlite3.Connection, categoria: str) -> set[str]:
+    """Codigos que el titular reviso y decidio NO aplicar («no aplica»).
+
+    Vive en ``profile_hole_decision`` (migracion 029). La tabla puede no
+    existir si la BD se abre en modo lectura sin migrar (algunos ``tools/``
+    lo hacen): en ese caso no hay descartes que aplicar, no es un error.
+    """
+    existe = con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+        "AND name = 'profile_hole_decision'"
+    ).fetchone()
+    if not existe:
+        return set()
+    return {
+        fila[0]
+        for fila in con.execute(
+            "SELECT codigo FROM profile_hole_decision WHERE categoria = ?",
+            (categoria,),
         )
     }
 
@@ -328,17 +352,23 @@ def calcular_huecos(con: sqlite3.Connection) -> HuecosPerfil:
     """
     faltan: list[Hueco] = []
     opciones: list[Opcion] = []
+    descartados: list[tuple[str, str]] = []
 
     codigos_perfil = _codigos_perfil_todas(con)
     areas_del_perfil = _areas_marcadas(con)
 
     for categoria in MOTOR_CATEGORIAS:
         perfil = _perfil_codigos(con, categoria)
+        no_aplica = _codigos_descartados(con, categoria)
+        descartados.extend((categoria, codigo) for codigo in sorted(no_aplica))
         afinidad = _afinidad(con, categoria, codigos_perfil, areas_del_perfil)
         for codigo, avisos, niveles, calificadores in _requisitos_corpus(
             con, categoria
         ):
-            if codigo in perfil:
+            # Ya registrado por el titular, o revisado y descartado por el:
+            # no es un hueco. (El descarte NO es un hecho: el motor sigue sin
+            # verlo, pero el flujo deja de preguntarlo.)
+            if codigo in perfil or codigo in no_aplica:
                 continue
             afin, _total = afinidad.get(codigo, (0, avisos))
             # Afinidad normalizada: cuántos avisos comparten contexto con
@@ -420,6 +450,7 @@ def calcular_huecos(con: sqlite3.Connection) -> HuecosPerfil:
         areas_catalogo=areas_catalogo,
         areas_marcadas=areas_marcadas,
         sin_canonico=sin_canonico,
+        descartados=tuple(descartados),
         avisos_evaluables=int(avisos_evaluables or 0),
         avisos_con_perfil=int(avisos_con_perfil or 0),
     )

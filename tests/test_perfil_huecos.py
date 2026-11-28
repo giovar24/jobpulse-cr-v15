@@ -136,6 +136,67 @@ class TestCalculoHuecos(BasePerfilHuecos):
         # Recalcular otra vez no lo vuelve a mostrar.
         self.assertNotIn("python", [h.codigo for h in self._huecos().faltan])
 
+    def test_hueco_descartado_deja_de_preguntarse(self):
+        """«No aplica» oculta el hueco SIN inventar un hecho.
+
+        Sin esto el flujo no podia cerrarse: lo no marcado se recalculaba y
+        volvia a preguntarse en cada apertura (criterio S1).
+        """
+        self._analizar([_requisito("skill", "python", level="required")])
+        self.assertEqual([h.codigo for h in self._huecos().faltan], ["python"])
+        hechos_antes = len(self.repository.list_candidate_profile_facts())
+
+        guardadas = self.repository.save_profile_hole_decisions(
+            [{"categoria": "skill", "codigo": "python", "nota": "no lo uso"}]
+        )
+        self.assertEqual(guardadas, 1)
+        huecos = self._huecos()
+        self.assertNotIn("python", [h.codigo for h in huecos.faltan])
+        self.assertIn(("skill", "python"), huecos.descartados)
+        # Un descarte NO es un hecho: el perfil no cambia.
+        self.assertEqual(
+            len(self.repository.list_candidate_profile_facts()), hechos_antes
+        )
+        # Se puede restaurar: vuelve a estar pendiente.
+        self.repository.delete_profile_hole_decisions([("skill", "python")])
+        self.assertIn("python", [h.codigo for h in self._huecos().faltan])
+
+    def test_descarte_idempotente(self):
+        for _ in range(2):
+            self.repository.save_profile_hole_decisions(
+                [{"categoria": "license", "codigo": "licencia-conducir"}]
+            )
+        decisiones = self.repository.list_profile_hole_decisions()
+        self.assertEqual(len(decisiones), 1)
+        self.assertEqual(decisiones[0]["categoria"], "license")
+
+    def test_descarte_rechaza_categoria_que_el_motor_no_lee(self):
+        with self.assertRaisesRegex(ValueError, "Categoria de hueco no valida"):
+            self.repository.save_profile_hole_decisions(
+                [{"categoria": "experience", "codigo": "x"}]
+            )
+
+    def test_reemplazar_perfil_borra_los_descartes(self):
+        """Los descartes son del TITULAR: otra persona no los hereda."""
+        self.repository.save_profile_hole_decisions(
+            [{"categoria": "skill", "codigo": "python"}]
+        )
+        self.repository.clear_candidate_profile_facts()
+        self.assertEqual(self.repository.list_profile_hole_decisions(), [])
+
+    def test_registrar_el_hecho_retira_el_descarte(self):
+        """Si el titular acaba teniendo el dato, el hecho manda."""
+        self._analizar([_requisito("skill", "python", level="required")])
+        store = ProfileStore(self.repository)
+        store.descartar_huecos([("skill", "python")])
+        self.assertNotIn("python", [h.codigo for h in store.huecos().faltan])
+
+        store.save_many(
+            [{"category": "skill", "value_code": "python", "value_text": "Python"}]
+        )
+        self.assertEqual(store.huecos_descartados(), [])
+        self.assertNotIn("python", [h.codigo for h in store.huecos().faltan])
+
     def test_hecho_mapeado_desaparece_del_hueco(self):
         """Lo que produce ``como_fact()`` (value_code = codigo) SI se lee.
 
