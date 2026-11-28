@@ -236,6 +236,32 @@ class TestFetch(unittest.TestCase):
         ids = {o["source_job_id"] for o in ofertas}
         self.assertIn("9999999999", ids)
 
+    def test_los_avisos_de_fuera_no_se_guardan(self):
+        """LinkedIn cuela avisos de fuera: no se guardan como de Costa Rica.
+
+        Regresion 2026-11-27: la busqueda es por pais, pero el listado trajo
+        "Godofredo Viana, Maranhão, Brasil" y ``_a_ofertas`` lo guardaba con
+        ``country="CR"``.
+        """
+        tarjetas = [
+            {
+                "job_id": "4476184789",
+                "titulo": "Instalador de Sistema de Monitoramento Automotivo",
+                "empresa": "Empresa Brasil",
+                "ubicacion_oferta": "Godofredo Viana, Maranhão, Brasil",
+                "link": "https://www.linkedin.com/jobs/view/x-4476184789",
+            },
+            {
+                "job_id": "4474290121",
+                "titulo": "IT Support Technician II",
+                "empresa": "Korn Ferry",
+                "ubicacion_oferta": "Heredia, Costa Rica",
+                "link": "https://www.linkedin.com/jobs/view/y-4474290121",
+            },
+        ]
+        ofertas = LinkedInFetcher._a_ofertas(tarjetas, set())
+        self.assertEqual([o["source_job_id"] for o in ofertas], ["4474290121"])
+
     def test_sin_avisos_no_hay_ofertas(self):
         http_mock, nav_mock, det_mock = self._patch([])
         with http_mock, nav_mock, det_mock:

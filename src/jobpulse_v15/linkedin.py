@@ -38,6 +38,7 @@ from playwright.async_api import Page
 
 from jobpulse_v15.location_utils import normalize_cr_location
 from jobpulse_v15.requiere_login import RequiereLoginError, mensaje_requiere_login
+from jobpulse_v15.ubicaciones_cr import menciona_pais_extranjero
 
 logger = logging.getLogger("jobpulse.linkedin")
 
@@ -662,6 +663,11 @@ class LinkedInFetcher:
             fecha = str(item.get("fecha_publicacion") or "")
             date_pub = fecha if re.match(r"^\d{4}-\d{2}-\d{2}", fecha) else _parse_date_relative(fecha)
             ubicacion = item.get("ubicacion_oferta") or ""
+            # La busqueda es por pais, pero LinkedIn cuela avisos de fuera
+            # ("Godofredo Viana, Maranhão, Brasil"). Se guardaban con
+            # country="CR" (abajo) y contaminaban el corpus.
+            if menciona_pais_extranjero(ubicacion):
+                continue
             ofertas.append({
                 "source_job_id": job_id,
                 "source_url": item.get("link"),

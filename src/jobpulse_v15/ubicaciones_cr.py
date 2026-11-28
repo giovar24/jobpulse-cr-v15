@@ -318,6 +318,21 @@ def es_costa_rica(country_code: str, country_query: str) -> bool:
     )
 
 
+def menciona_pais_extranjero(texto: str | None) -> bool:
+    """True si ``texto`` nombra un pais distinto de Costa Rica.
+
+    Lo usan los scrapers que buscan por pais (LinkedIn devuelve avisos de
+    fuera en la busqueda de CR) y ``resolver_direccion``: la tabla territorial
+    tiene homonimos de paises ("Brasil" es un distrito de Santa Ana), asi que
+    un aviso de fuera no se puede resolver con la division de Costa Rica.
+    """
+    for parte in partir(_RUIDO.sub(" ", texto or "")):
+        nombre = clave(parte)
+        if nombre in _PAISES_NO_CIUDAD and nombre != "costa rica":
+            return True
+    return False
+
+
 @lru_cache(maxsize=1)
 def _division() -> tuple[dict, dict, dict]:
     """(provincias, cantones, distritos) con TODAS las combinaciones crudas.
@@ -531,9 +546,8 @@ def resolver_direccion(
     # tiene homonimos de paises ("Brasil" es un distrito de Santa Ana), asi que
     # "Godofredo Viana, Maranhão, Brasil" daba ciudad "Brasil". Solo se descarta
     # si el pais extranjero esta escrito; "Costa Rica" es el caso normal.
-    for parte in partes:
-        if clave(parte) in _PAISES_NO_CIUDAD and clave(parte) != "costa rica":
-            return {"city": None, "region": None}
+    if menciona_pais_extranjero(texto):
+        return {"city": None, "region": None}
     provincias_nombradas: list[str] = []
     hallazgos: list[tuple[int, str, str, str | None]] = []
     desconocidos: list[str] = []

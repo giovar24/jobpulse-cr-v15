@@ -392,7 +392,7 @@ class IndeedFetcher:
                     extracted = await page.evaluate(_JS_EXTRACT_JOBS_FALLBACK) or []
                 if not extracted:
                     logger.warning(f"Indeed page found 0 cards for '{search_term}' (title: {await page.title()})")
-                    if not seen and self._muro_login(page):
+                    if not seen and await self._muro_login(page):
                         logger.warning("Indeed: muro de login detectado.")
                         # Registrar en lista de sitios que piden login (caller se encarga)
                         if await self._auto_login(page):
