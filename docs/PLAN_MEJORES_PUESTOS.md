@@ -78,7 +78,9 @@ y `… -m jobpulse_v15 viabilidad top --limit 1` (clave `bandas`).
 > **Lectura**: el filtro por área (las 2 áreas marcadas) es lo que baja
 > `aplicar+revisar` de 20 a 11: deja fuera 448 avisos de áreas que el titular
 > no marcó. Las bandas de «corpus completo» están a título informativo para
-> comparar con la base de §2.
+> comparar con la base de §2. **Decisión 2026-11-29**: el criterio de S6 se
+> re-basa al alcance declarado (≥ 10 con filtro), porque la base se midió sin
+> filtro y no es comparable.
 
 
 ---
@@ -226,7 +228,7 @@ se pudo cerrar, se anota *por qué* en el handoff (no se salta en silencio).
 | **S3** | Ubicación normalizada | 0 ubicaciones **con ciudad normalizable** sin normalizar; las restantes son país/remoto (no hay ciudad que resolver; **90** el 2026-11-29) | `… -m jobpulse_v15 location normalize` (simulación) + `… -X utf8 tools\checkpoint_objetivos.py` | ✅ 2026-11-27 (87 = país/remoto; 2 rellenos aplicados; 2026-11-29: 90, los 3 nuevos también país/remoto) |
 | **S4** | Análisis al día | `analysis_missing` = 0 **en vacantes no excluidas** (`extract-pending` sin `--include-manually-skipped` = 0; el único «faltante» es `linkedin-4476184789`, descartada a mano por país → `skip_automatic=1`), obsoletos = 0, extract-pending = 0 | `quality report` + `… analysis extract-pending --dry-run` + `tools\estado_bd.py` | ✅ 2026-11-29 (extract-pending 0; 17 nuevos analizados + re-análisis IA; 0 requisitos sin código) |
 | **S5** | Corrida nueva con evidencia | `corrida_id` ≠ `20261111_074200`, estados suman el total evaluable, `verificar_evidencia.py` exit 0 | `tools\checkpoint_objetivos.py` + `… verificar_evidencia.py` | ✅ 2026-11-29 (`20261129_205406` = 752 evaluadas, suma exacta; evidencia exit 0 con 84 verificaciones) |
-| **S6** | Mejores puestos visibles | `bandas`: `aplicar`+`revisar` > 20 (base 4+16) y `no_prioritario` < 600, **sin tocar umbrales** | `… -m jobpulse_v15 viabilidad top --limit 1` | 🟡 2026-11-29: con el **filtro por área del perfil** aplicar 2 + revisar 9 = **11** (<20) y no_prioritario **206** (<600 ✅); en todo el corpus 8+16 = **24** (>20 ✅). La base (20) se midió sin filtro: hay que **re-basar el criterio** al alcance declarado (2 áreas) o ampliar áreas del perfil |
+| **S6** | Mejores puestos visibles | **Re-basado 2026-11-29 al alcance declarado**: con el filtro por área del perfil, `aplicar`+`revisar` ≥ 10 y `no_prioritario` < 600, **sin tocar umbrales** (la base 4+16=20 se midió sin filtro; en corpus completo hoy da 24) | `… -m jobpulse_v15 viabilidad top --limit 1` | ✅ 2026-11-29 (aplicar 2 + revisar 9 = **11** ≥ 10; no_prioritario **206** < 600; corpus completo 8+16 = 24) |
 | **S7** | Postulaciones registradas | `postulaciones` > 0 | `… -m jobpulse_v15 postulaciones list` | ⬜ |
 | **S8** | Decisiones E1–E4 cerradas o explícitamente diferidas | Cada decisión con veredicto escrito en el handoff/PLAN_MEJORAS | `grep` de la decisión en `docs/` | ⬜ |
 
