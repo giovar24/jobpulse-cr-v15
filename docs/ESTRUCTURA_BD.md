@@ -33,24 +33,24 @@
 ```
 source_platforms (14)
    └─ source_sites (129)
-         ├─ source_runs (129) ── source_run_sites (129)
-         ├─ source_job_memory (736)          ← memoria de dedupe
-         └─ job_source_records (736)         ← crudo por sitio
+         ├─ source_runs (135) ── source_run_sites (135)
+         ├─ source_job_memory (753)          ← memoria de dedupe
+         └─ job_source_records (753)         ← crudo por sitio
                 ↓
-             jobs (736)  ◄── job_manual_overrides (0)
+             jobs (753)  ◄── job_manual_overrides (0)
           ↙        ↓         ↘
-   job_area(736)  user_job_state(7)   job_analysis (735, is_current)
+   job_area(753)  user_job_state(8)   job_analysis (752, is_current)
    area(20)←area_regla(51)                 │
                                     ↙               ↘
-                       job_requirements(2956)   job_field_status(3675)
+                       job_requirements(3011)   job_field_status(3760)
                                     ↑
-                 concepto(775) ↔ concepto_no_normalizado(1150)
+                 concepto(775) ↔ concepto_no_normalizado(1184)
                  nivel_escala(11)
 
-candidate_profile_facts (48) ──┐
+candidate_profile_facts (87) ──┐
    candidate_profile_imports(2)│
    candidate_profile_import_snapshots(0)
-                               ├─→ job_match (6615 = 9 corridas × 735)
+                               ├─→ job_match (7367 = 10 corridas × ~737)
                                │        └─ job_match_decision (29)
                                └─→ (viabilidad se calcula al vuelo, sin tabla)
 
@@ -247,57 +247,55 @@ FK → `jobs.job_id` (CASCADE).
 
 ---
 
-## 5. Instantánea de datos — **2026-11-26** (corrida `20261111_074200`)
+## 5. Instantánea de datos — **2026-11-29** (corrida `20261129_205406`)
 
 > Los recuentos cambian en cada corrida; reproduce con
 > `tools\esquema_bd.py` y `tools\checkpoint_objetivos.py`.
 
 **Tablas (filas)**: `applications` 0 · `area` 20 · `area_regla` 51 ·
-`candidate_profile_facts` 48 · `candidate_profile_import_snapshots` 0 ·
-`candidate_profile_imports` 2 · `concepto` 775 · `concepto_no_normalizado` 1150 ·
-`job_analysis` 735 · `job_area` 736 · `job_field_status` 3675 ·
-`job_manual_overrides` 0 · `job_match` 6615 · `job_match_decision` 29 ·
-`job_requirements` 2956 · `job_source_records` 736 · `jobs` 736 ·
-`nivel_escala` 11 · `pipeline_etapa` 23 · `postulacion` 0 ·
-`postulacion_senal` 0 · `profile_hole_decision` 1 · `source_job_memory` 736 ·
+`candidate_profile_facts` 87 · `candidate_profile_import_snapshots` 0 ·
+`candidate_profile_imports` 2 · `concepto` 775 · `concepto_no_normalizado` 1184 ·
+`job_analysis` 752 · `job_area` 753 · `job_field_status` 3760 ·
+`job_manual_overrides` 0 · `job_match` 7367 · `job_match_decision` 29 ·
+`job_requirements` 3011 · `job_source_records` 753 · `jobs` 753 ·
+`nivel_escala` 11 · `pipeline_etapa` 25 · `postulacion` 0 ·
+`postulacion_senal` 0 · `profile_hole_decision` 242 · `source_job_memory` 753 ·
 `source_platforms` 14 ·
-`source_run_sites` 129 · `source_runs` 129 · `source_sites` 129 ·
-`user_job_state` 7.
+`source_run_sites` 135 · `source_runs` 135 · `source_sites` 129 ·
+`user_job_state` 8.
 
-**Corpus (`jobs`, 736)**: título/empresa/país 736 · ciudad 570 (**166 sin
-ciudad**) · `salary_min` 126 · `expires_at` 120 (**27 vencidos**) ·
-`skills` 733 · `languages` 709 · `description_raw` 735 ·
-`requirements_raw` **186** · `dup_of` **0**.
+**Corpus (`jobs`, 753)**: título/empresa/país 753 · ciudad 586 (**167 sin
+ciudad**) · `salary_min` 126 · `expires_at` 120 (**32 vencidos**) ·
+`skills` 750 · `languages` 726 · `description_raw` 752 ·
+`requirements_raw` 186 · `dup_of` 0.
 
-**Áreas**: 20 activas; las 736 vacantes **todas clasificadas** —
-`otros` 179 · `ventas` 113 · `informatica` 84 · `produccion` 55 ·
-`administracion` 53 · `ingenieria` 45 · `almacenamiento` 41 · `alimentacion` 29.
+**Áreas**: 20 activas; las 753 vacantes **todas clasificadas** —
+`otros` 185 · `ventas` 113 · `informatica` 91 · `produccion` 55 ·
+`administracion` 54 · `ingenieria` 46 · `almacenamiento` 41 ·
+`alimentacion` 29 · `servicio_cliente` 29 (resto ≤ 19).
 `area_regla`: **51 reglas, todas `fuente='titulo'`**.
 
-**Requisitos (2956)**: skill 1490 · language 826 · experience 308 ·
-education 260 · license 72 → **0 sin `codigo_canonico`**.
+**Requisitos (3011)**: skill 1511 · language 846 · experience 318 ·
+education 263 · license 73 → **0 sin `codigo_canonico`**.
 
 **Taxonomía**: `concepto` — skill 679 variantes/319 códigos · education 35/4 ·
 language 33/11 · license 25/1 · experience 3/1. La cola
-`concepto_no_normalizado` (1150) es **100 % `skill`**.
+`concepto_no_normalizado` (1184) es **100 % `skill`**.
 
-**Matching**: **9 corridas** (`20261107_225916` … `20261111_074200`), solo
-`20261111_074200` con `valida=1` (735 filas). Vigente:
-`revisar_a_mano` 385 · `calificada` 202 · `descartada` 101 ·
-`datos_insuficientes` 36 · `sin_requisitos` 11.
+**Matching**: **10 corridas**, solo `20261129_205406` con `valida=1` (752
+filas; el aviso descartado por país `linkedin-4476184789` no se analiza).
+Vigente, **con el filtro por área del perfil activo** (`informatica`,
+`servicio_cliente`): `fuera_de_area` 448 · `revisar_a_mano` 126 ·
+`datos_insuficientes` 108 · `descartada` 45 · `calificada` 21 ·
+`sin_requisitos` 4.
 
-**Perfil (48 facts)**: skill 23 · experience 9 · certification 6 · contact 5 ·
-education 2 · language 2 · summary 1. Con `codigo_canonico`: skill/language/
-education/license (27); **sin código: 21** (experience/certification/contact/
-summary). **Áreas 0 · licencias 0.**
-
-> **Actualización 2026-11-27** (extracción del CV + decisiones del titular):
-> el perfil pasa a **87 facts** — skill **60** (0 sin código), areas **2**
-> (`informatica`, `servicio_cliente`), education 2, language 2; los hechos de
-> categorías que el motor no lee (experience/certification/contact/summary)
-> siguen sin código a propósito. Cobertura de skills del corpus: **11 → 46 de
-> 283**. `profile_hole_decision`: 1 fila (`license/licencia-conducir`, el
-> titular no tiene licencia).
+**Perfil (87 facts)**: skill **60** (0 sin código) · areas **2**
+(`informatica`, `servicio_cliente`) · education 2 · language 2; los hechos de
+categorías que el motor no lee (experience 9 / certification 6 / contact 5 /
+summary 1) siguen sin código a propósito. Cobertura de skills del corpus:
+**46 de 283**. `profile_hole_decision`: **242 filas** (1 licencia + 3 idiomas +
+1 educación + 237 skills que el CV no menciona): el titular las revisó y
+confirmó «no aplica».
 
 **Fuentes**: 14 plataformas (4 `browser`: ane, elempleo, indeed, linkedin ·
 9 `api`: ashby, cinde, greenhouse, harvie, lever, procomer, recruitee, workable,
@@ -318,13 +316,14 @@ ia 2 · paso5 4 · reanalisis 4 · scrape 1.
 1. **Tres tablas de postulaciones, todas en 0** — `postulacion`,
    `postulacion_senal`, `applications`. Falta decidir cuál es **canónica**
    antes de la Fase D del plan (hoy `applications` ni siquiera tiene FK).
-2. **`area_regla` solo por `titulo`** — 179 vacantes cayeron en `otros`.
-3. **`requirements_raw` en 186/736** — buscar requisitos solo ahí pierde
-   datos; el texto real está en `description_raw` (735).
-4. **`user_job_state` = 7 `dismissed`** — el usuario solo descartó 7 avisos.
+2. **`area_regla` solo por `titulo`** — 185 vacantes cayeron en `otros`.
+3. **`requirements_raw` en 186/753** — buscar requisitos solo ahí pierde
+   datos; el texto real está en `description_raw` (752).
+4. **`user_job_state` = 8 `dismissed`** — el usuario solo descartó 8 avisos.
 5. **`pipeline_etapa`**: `scrape` solo 1 corrida; `ia` solo 2.
-6. **21 facts de perfil sin `codigo_canonico`** — existen pero el motor no
-   los lee (solo lee skill/language/education/license).
+6. **Hechos de perfil sin `codigo_canonico`** — 21 (experience 9 /
+   certification 6 / contact 5 / summary 1): existen pero el motor no los lee
+   (solo lee skill/language/education/license; `area` se usa por `value_code`).
 
 ---
 
