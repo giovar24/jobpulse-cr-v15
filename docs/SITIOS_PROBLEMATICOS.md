@@ -266,7 +266,7 @@ Flujo del fetcher (`src/jobpulse_v15/linkedin.py`):
 1. `_listar_http`: pide el listado por HTTP y lo parsea con BeautifulSoup
    (`div.base-card`). El JSON-LD `ItemList` es el **respaldo** (si el DOM
    cambia, el JSON-LD todavía trae título, empresa y ubicación).
-2. `_listar_navegador`: si hay CDP, se conecta y fusiona lo que所带来的
+2. `_listar_navegador`: si hay CDP, se conecta y fusiona lo que trae
    (más resultados + cookies). Si el navegador recibe **authwall**, se marca
    `requires_login` (no es un error).
 3. `_fetch_details_guest`: descripción por el endpoint público `jobs-guest`.
@@ -274,6 +274,34 @@ Flujo del fetcher (`src/jobpulse_v15/linkedin.py`):
 
 **Medición en vivo (2026-11-05/06): 60 avisos** (antes 0), con título,
 empresa, ubicación, fecha y descripción.
+
+### Rediseño del listado público (medido 2026-11-29 · S2 pendiente)
+
+**Síntoma:** `scrape linkedin` devuelve **0 avisos** y el log no acusa error de
+red ni authwall: el listado **carga**, pero no hay tarjetas que parsear.
+
+**Lo que se midió:**
+
+| Comprobación | Resultado |
+|---|---|
+| `GET /jobs/search/?keywords=…&location=…` | **redirige** a `/jobs/search-results/?…` (antes respondía 999 / 0 tarjetas) |
+| `div.base-card` en la página renderizada | **0** |
+| Enlaces `/jobs/view/` | **0** (el DOM se hidrata por JS después) |
+| JSON-LD `ItemList` | **0** |
+| Nombres de clase del HTML | ofuscados y cambiantes (`ekfayq`, `ekfkdr`…) → los selectores por clase **ya no sirven** |
+| `GET` guest desde esta IP | **429 persistente** (rate-limit por IP, no por ráfaga: no se recupera esperando 24 s) |
+
+**Conclusión:** el listado público por HTTP simple **dejó de ser una fuente
+estable**: el HTML viene vacío (todo lo pinta JS) y el DOM usa clases
+generadas. Los selectores de tarjeta hay que re-ingenierizarlos contra el DOM
+renderizado (CDP + espera explícita de las tarjetas), y el respaldo JSON-LD
+también desapareció → hay que encontrar el nuevo contrato (¿payload embebido
+`__NEXT_DATA__`/`window.__*`? ¿endpoint interno `voyager`?).
+
+**Estado:** el barrido ya **no rompe** (reintenta 429 y no aborta el pipeline),
+pero **no aporta avisos**. Para recuperar LinkedIn hace falta una sesión
+manual en el Brave del perfil real (el login automático dispara CAPTCHA/2FA) y
+volver a medir selectores sobre la página con sesión.
 
 ### Rate limit del endpoint `jobs-guest` (medido 2026-11-05)
 
@@ -283,8 +311,12 @@ empresa, ubicación, fecha y descripción.
 | **1,5 s** | **19 OK / 0 429** |
 
 Por eso `request_delay` = **1,5 s** por defecto y, ante un 429, se espera y se
-reintenta (8 s, luego 16 s). Con un 429 **no** se prueba enseguida la otra
-URL: sería el doble de tráfico y otro 429.
+reintenta (8 s, luego 16 s, hasta 3 intentos: `_listar_http`). Con un 429 **no**
+se prueba enseguida la otra URL: sería el doble de tráfico y otro 429.
+
+**Medido 2026-11-29:** el 429 puede ser **por IP y persistente** (no se
+recupera esperando 24 s). En ese caso la caché no ayuda: la corrida debe
+seguir sin LinkedIn (el fetcher ya no aborta) o usar una sesión manual.
 
 ### Errores comunes y soluciones
 
@@ -295,6 +327,7 @@ URL: sería el doble de tráfico y otro 429.
 | 429 / "Too many requests" | Demasiados detalles seguidos | `request_delay` en `site_config` (0–10 s) o menos `pages` |
 | El listado devuelve 999 | Se usó `/jobs/search-results/` | Usar `/jobs/search/` (el que usa `_url_listado`) |
 | 0 avisos | Selectores desactualizados | `div.base-card` + `data-entity-urn` (ver arriba) |
+| 0 avisos sin error y el listado redirige a `/jobs/search-results/` | **Rediseño del listado (2026-11-29)**: DOM ofuscado y renderizado por JS, sin JSON-LD | Ver «Rediseño del listado público»; requiere re-ingeniería de selectores con sesión |
 
 ---
 
