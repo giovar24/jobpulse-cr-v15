@@ -32,6 +32,9 @@ TEXTO = (
     "We offer a competitive salary."
 )
 
+#: Cita LITERAL del texto de prueba (para las firmas de los tests).
+CITA = "Bachelor's degree in Computer Science is required."
+
 
 class TestUtilidades(unittest.TestCase):
     def test_fecha_de_corrida(self):
@@ -215,6 +218,60 @@ class TestVerificar(Base):
         )
         self.assertFalse(resultado["ok"])
         self.assertIn("corrida vigente", resultado["fallos"][0])
+
+    def _firmar(self, job_id, veredicto, corrida):
+        from jobpulse_v15 import decisiones
+        with self.database.connection() as connection:
+            decisiones.guardar_decision(
+                connection,
+                job_id=job_id,
+                dimension="educacion",
+                veredicto=veredicto,
+                criterio="el aviso exige «%s» (cita literal)" % CITA,
+                revisor="revisor-de-prueba",
+                fecha="2026-11-29",
+                text_hash=decisiones.hash_aviso(None, TEXTO),
+                corrida_id=corrida,
+            )
+
+    def test_bloqueo_real_fuera_de_area_no_es_fallo(self):
+        """El filtro por área saca el aviso de la evaluación: la firma no se
+        aplica y `fuera_de_area` NO contradice el veredicto firmado."""
+        job_id = self._job()
+        self._corrida("20261104_231932", job_id, estado="fuera_de_area",
+                      motivo="fuera_de_area_del_perfil")
+        self._firmar(job_id, "bloqueo_real", "20261104_231932")
+        generado = evidencia.generar_evidencia(
+            db_path=self.db_path, docs_dir=self.docs, log=lambda _t: None
+        )
+
+        resultado = evidencia.verificar_evidencia(
+            db_path=self.db_path, docs_dir=self.docs, doc=generado["ruta"],
+            log=lambda _t: None,
+        )
+
+        self.assertTrue(resultado["ok"], resultado["fallos"])
+
+    def test_bloqueo_real_sin_descartar_si_es_fallo(self):
+        """Control: si el aviso SÍ se evalúa, `bloqueo_real` debe descartarlo."""
+        job_id = self._job()
+        self._corrida("20261104_231932", job_id, estado="revisar_a_mano",
+                      motivo="educacion_no_cumple")
+        self._firmar(job_id, "bloqueo_real", "20261104_231932")
+        generado = evidencia.generar_evidencia(
+            db_path=self.db_path, docs_dir=self.docs, log=lambda _t: None
+        )
+
+        resultado = evidencia.verificar_evidencia(
+            db_path=self.db_path, docs_dir=self.docs, doc=generado["ruta"],
+            log=lambda _t: None,
+        )
+
+        self.assertFalse(resultado["ok"])
+        self.assertTrue(
+            any("bloqueo_real" in f for f in resultado["fallos"]),
+            resultado["fallos"],
+        )
 
 
 class TestEstado(Base):

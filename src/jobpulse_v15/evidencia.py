@@ -516,6 +516,11 @@ def _seccion_decisiones(
     L.append("aviso se vuelve a raspar y su texto cambia, la firma deja de aplicar y el")
     L.append("caso vuelve a `educacion_no_confirmada`.")
     L.append("")
+    L.append("> **`fuera_de_area`**: si el aviso queda fuera de las áreas marcadas en el")
+    L.append("> perfil, el filtro por área lo saca de la evaluación y la firma **no llega a")
+    L.append("> aplicarse**. Ese estado no contradice el veredicto firmado: dice que el")
+    L.append("> aviso no entra en el alcance de esta corrida.")
+    L.append("")
     L.append("| aviso | veredicto | efecto en la corrida | revisor | fecha |")
     L.append("|---|---|---|---|---|")
     for d in firmadas:
@@ -961,6 +966,16 @@ def verificar_evidencia(
             if fila is None:
                 fallos.append(
                     "%s: la decision firmada no esta en la corrida vigente" % job_id
+                )
+                continue
+            if fila["estado"] == "fuera_de_area":
+                # El filtro por AREA del perfil deja el aviso fuera de la
+                # evaluacion: la firma no llega a aplicarse (no hay veredicto
+                # que materializar) y el estado no dice nada del requisito
+                # educativo. Ver la nota de la seccion 6 del documento.
+                contador["ok"] += 1
+                log(
+                    "   %-64s %-14s %-24s" % (job_id[:64], veredicto, fila["estado"])
                 )
                 continue
             if veredicto == decisiones.VEREDICTO_BLOQUEO_REAL:
