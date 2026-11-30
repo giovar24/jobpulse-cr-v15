@@ -542,15 +542,33 @@ class LinkedInFetcher:
         location: str,
         pages: int,
     ) -> List[Dict[str, Any]]:
-        """Listado por HTTP simple (sin sesion)."""
+        """Listado por HTTP simple (sin sesion).
+
+        Ante un 429 (rate limit) se espera y se reintenta la MISMA pagina: es
+        lo que aguanta el endpoint publico (medido 2026-11-05). Sin esto, un
+        429 en la pagina 1 mataba el barrido entero con 0 avisos.
+        """
         tarjetas: List[Dict[str, Any]] = []
         vistos: set[str] = set()
         for numero in range(1, pages + 1):
             url = self._url_listado(search_term, location, numero)
-            try:
-                response = await client.get(url)
-            except Exception as exc:  # noqa: BLE001 - la red puede fallar
-                logger.warning("LinkedIn: fallo HTTP en %s: %s", url, exc)
+            response = None
+            for intento in range(3):
+                try:
+                    response = await client.get(url)
+                except Exception as exc:  # noqa: BLE001 - la red puede fallar
+                    logger.warning("LinkedIn: fallo HTTP en %s: %s", url, exc)
+                    response = None
+                    break
+                if response.status_code != 429:
+                    break
+                espera = 8.0 * (intento + 1)
+                logger.warning(
+                    "LinkedIn: 429 en el listado (pagina %d); esperando %.0fs.",
+                    numero, espera,
+                )
+                await asyncio.sleep(espera)
+            if response is None:
                 break
             if response.status_code != 200:
                 logger.warning(

@@ -171,6 +171,56 @@ class TestPaginacion(unittest.TestCase):
         self.assertNotIn("start=", url)
 
 
+class _Respuesta:
+    def __init__(self, status_code: int, text: str = "") -> None:
+        self.status_code = status_code
+        self.text = text
+
+
+class _ClienteSerie:
+    """Cliente httpx falso: devuelve una respuesta por llamada (en orden)."""
+
+    def __init__(self, respuestas) -> None:
+        self._respuestas = list(respuestas)
+        self.llamadas = 0
+
+    async def get(self, url: str):
+        self.llamadas += 1
+        if not self._respuestas:
+            raise AssertionError("llamada de mas al cliente falso")
+        return self._respuestas.pop(0)
+
+
+async def _noop_async(*_args, **_kwargs) -> None:
+    return None
+
+
+class TestListadoHttp(unittest.TestCase):
+    def setUp(self) -> None:
+        self.fetcher = LinkedInFetcher()
+
+    def test_un_429_en_el_listado_se_reintenta(self):
+        """Regresion 2026-11-27: el 429 mataba el barrido con 0 avisos."""
+        cliente = _ClienteSerie(
+            [_Respuesta(429), _Respuesta(200, HTML_LISTADO)]
+        )
+        with patch("jobpulse_v15.linkedin.asyncio.sleep", new=_noop_async):
+            tarjetas = asyncio.run(
+                self.fetcher._listar_http(cliente, "Soporte", "Costa Rica", 1)
+            )
+        self.assertEqual(cliente.llamadas, 2)
+        self.assertEqual(len(tarjetas), 2)
+
+    def test_un_429_que_no_cede_devuelve_lo_que_haya(self):
+        cliente = _ClienteSerie([_Respuesta(429), _Respuesta(429), _Respuesta(429)])
+        with patch("jobpulse_v15.linkedin.asyncio.sleep", new=_noop_async):
+            tarjetas = asyncio.run(
+                self.fetcher._listar_http(cliente, "Soporte", "Costa Rica", 1)
+            )
+        self.assertEqual(cliente.llamadas, 3)
+        self.assertEqual(tarjetas, [])
+
+
 class TestFetch(unittest.TestCase):
     """El fetch une listado + detalle y respeta lo descartado a mano."""
 
