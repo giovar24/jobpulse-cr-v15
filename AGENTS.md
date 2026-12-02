@@ -6,38 +6,38 @@ caro de descubrir**; lo puntual vive en los handoffs.
 
 ## Al iniciar sesión
 
-1. Lee el **handoff más reciente**: `docs/HANDOFF_SESION_*.md` (estado exacto,
-   tabla de objetivos O1–O14 + Ola 6, pendiente inmediato). Arquitectura:
-   `DESARROLLO_v15.md` (comparación histórica; sus conteos de tests/esquema
-   están viejos — manda el handoff).
-2. Lee **`docs/SCRAPING_ESTADO.md`** (qué funciona y qué no en el scraping,
-   correcciones medidas que NO revertir). Actualízala si tocas scrapers.
+1. Lee el **estado vivo**: `docs/ESTADO.md` (corpus, corrida vigente,
+   pendientes en orden, qué NO rehacer). La bitácora histórica vive en
+   `docs/bitacora/` — solo para arqueología, no se lee al inicio.
+2. Lee **`docs/SCRAPING.md`** si vas a tocar scrapers (qué funciona y qué no,
+   correcciones medidas que NO revertir). Actualízalo si cambias algo.
 3. Repo **propio e independiente**: el v1.x en `D:\Proyectos\jobpulse_cr` está
    **congelado** (solo lectura) y sus comandos (`main.py`, `unittest`,
    `tools/auditar.py`) NO aplican aquí. La rama `fork-v15` del repo viejo
    conserva una password de ANE: jamás la pushees.
 4. **No pushear sin confirmación del usuario.**
-5. Al cerrar sesión ("vamos a otra sesión"): escribir
-   `docs/HANDOFF_SESION_YYYY-MM-DD[_turno].md` (TL;DR, lo hecho, decisiones,
-   tabla de objetivos, cómo retomar, archivos clave, contexto, pendiente
-   inmediato) y **commitear**.
+5. Al cerrar sesión ("vamos a otra sesión"): **reescribir `docs/ESTADO.md`
+   completo** (es el único estado vivo; NO crear handoffs nuevos) y
+   **commitear**.
 
-### Mapa de docs
+### Mapa de docs (estructura plana: lo vivo arriba, la historia abajo)
 
-| Documento | Qué es |
-|---|---|
-| `docs/HANDOFF_SESION_*.md` | Bitácora por sesión (empieza por el más nuevo) |
-| `docs/SCRAPING_ESTADO.md` | **Leer al iniciar sesión**: qué funciona y qué no en el scraping |
-| `docs/SITIOS_PROBLEMATICOS.md` | ANE / Indeed / LinkedIn / Elempleo: login-wall, CDP |
-| `docs/IA_ENRIQUECIMIENTO.md` | Pase IA: modelo local, caché, depuración |
-| `docs/MOTOR_VIABILIDAD.md` | Viabilidad = **ajuste técnico**, no probabilidad |
-| `docs/UI_V2_ARQUITECTURA.md` | UI v2 (capas, pestañas, patrones Tk) |
-| `docs/FLUJO_CLI_VS_UI.md` | Qué comparten CLI y UI y qué hace cada uno |
-| `docs/PASO5_EVIDENCIA_*.md` | Evidencia literal del matching (GENERADO, no editar) |
-| `docs/PASO5_REVISION_PENDIENTES.md` | Hoja de firma de `educacion_no_confirmada` |
-| `docs/REGLAS_NEGOCIO_EDUCACION.md` | Regla de negocio del nivel educativo + **todas las fuentes** |
-| `docs/PASO5_FIRMA_EDUCACION.json` | Hoja de firma **aplicada** (29 decisiones, Paso 7) |
-| `docs/PLAN_MEJORAS.md` | Backlog por olas (§5 hechos, §6 Ola 6 diferida) |
+| Documento | Qué es | Cuándo leerlo |
+|---|---|---|
+| `docs/ESTADO.md` | **Estado vivo** del proyecto (corpus, corrida vigente, pendientes, qué NO rehacer) | SIEMPRE al iniciar |
+| `docs/SCRAPING.md` | Por plataforma: cómo funciona, soluciones medidas, qué NO revertir | Antes de tocar scrapers |
+| `docs/PIPELINE.md` | Runbook: comandos en orden, comprobaciones, consultas | Antes de correr el pipeline |
+| `docs/REGLAS_NEGOCIO_EDUCACION.md` | Regla del nivel educativo + **todas las fuentes** | Antes de tocar educación/matching |
+| `docs/IA_ENRIQUECIMIENTO.md` | Pase IA: modelo local/externo, caché, depuración | Antes de tocar la IA |
+| `docs/MOTOR_VIABILIDAD.md` | Viabilidad = ajuste técnico, no probabilidad | Antes de tocar viabilidad |
+| `docs/UI_V2_ARQUITECTURA.md` | UI v2 (capas, pestañas, patrones Tk) | Antes de tocar la UI |
+| `docs/FLUJO_CLI_VS_UI.md` | Qué comparten CLI y UI y qué hace cada uno | Antes de duplicar un flujo |
+| `docs/ESTRUCTURA_BD.md` | Mapa del esquema (actualizar con cada migración) | Antes de tocar la BD |
+| `docs/PLAN_MEJORAS.md` | Backlog por olas (§5 hechos, §6 Ola 6 diferida) | Al planear una sesión |
+| `docs/PASO5_FIRMA_EDUCACION.json` | Hoja de firma canónica (29 decisiones de la 2a persona) | Al restaurar/firmar educación |
+| `docs/PASO5_EVIDENCIA_<fecha>.md` | Evidencia de la corrida vigente (GENERADO, no editar; se borra la vieja) | Al verificar el Paso 5 |
+| `docs/PASO5_REVISION_PENDIENTES.md` | Casos `educacion_no_confirmada` abiertos (GENERADO) | Al firmar educación |
+| `docs/bitacora/` | Handoffs históricos y reportes puntuales (arqueología) | Solo si algo no cuadra |
 
 ## Estructura (dónde está cada cosa)
 
@@ -117,35 +117,18 @@ caro de descubrir**; lo puntual vive en los handoffs.
   (`D:\Proyectos\jobpulse_cr\v1_5\data\...`, repo congelado): no lo uses. Para
   el estado usa `tools/estado_bd.py` (o `db check`).
 
-## Pipeline completo (el orden NO es negociable)
+## Pipeline (el orden NO es negociable)
 
-```powershell
-$py = ".\.venv\Scripts\python.exe"
-# 1. Scrape (solo con red; los tableros API no necesitan browser)
-& $py -X utf8 run_full_flow.py --only-scrape --pages 1     # o: -m jobpulse_v15 scrape <plataforma> --site <id>
-# 2. Análisis por reglas (idempotente: solo lo que falta)
-& $py -X utf8 -m jobpulse_v15 analysis extract-pending --limit 500
-# 3. ENRIQUECIMIENTO IA  ← rellena jobs.skills / jobs.languages
-& $py -X utf8 run_enriquecimiento.py          # con IA externa: --confirmar-externo
-# 4. Re-análisis integrando los CAMPOS ESTRUCTURADOS del aviso
-& $py -X utf8 -m jobpulse_v15 enrich requirements-source --apply
-# 5. Backfill del código canónico de los requisitos ya guardados
-& $py -X utf8 -m jobpulse_v15 enrich requirements-canonico --apply
-# 6. Matching: CORRIDA NUEVA (nunca UPDATE de la anterior)
-#    OJO: por defecto solo evalúa las áreas marcadas en el perfil;
-#    --evaluar-todo ignora ese filtro. --dry no escribe.
-& $py -X utf8 run_paso5.py [--dry] [--evaluar-todo]
-# 7. Evidencia (exit 0 = TODO CUADRA) + hoja de firma
-& $py -X utf8 generar_evidencia_paso5.py
-& $py -X utf8 verificar_evidencia.py
-& $py -X utf8 generar_revision_pendientes.py
-```
+Los comandos exactos, las comprobaciones por etapa y las consultas rápidas
+viven en **`docs/PIPELINE.md`** (runbook). Invariantes que NO ceden:
 
-**Por qué el orden**: los scrapers **no** rellenan `jobs.skills`/`jobs.languages`;
-los produce el pase **IA** (paso 3). Sin el paso 3, el paso 4 no integra nada y
-la taxonomía queda sin cubrir. `analysis_flow.extract_job_analysis` es la
-**implementación única** del análisis (la usan CLI, UI v2 y
-`run_full_flow`): no dupliques la lógica.
+- Orden: scrape → análisis → **IA** (rellena `skills`/`languages`) →
+  re-análisis → backfill canónico → **Paso 5 (corrida nueva, nunca UPDATE)**
+  → evidencia + verificación.
+- `analysis_flow.extract_job_analysis` es la **implementación única** del
+  análisis (la usan CLI, UI v2 y `run_full_flow`): no dupliques la lógica.
+- El Paso 5 evalúa por defecto solo las áreas marcadas en el perfil
+  (`--evaluar-todo` las ignora). Umbrales congelados 0.60/0.80.
 
 ### Orquestador único (O12 · Ola 2)
 
@@ -189,19 +172,10 @@ del `corrida_id` de `job_match`), `etapa`, `ok`, `duracion_ms`, `avisos`,
 
 ### Comprobar que el scrape llegó bien
 
-| Comprobación | Dónde | Señal de problema |
-|---|---|---|
-| La vacante existe | `jobs` + `job_source_records` + `source_job_memory` | `jobs_new>0` pero no aparece |
-| Tiene área | `job_area` (se clasifica **al guardar**) | sin fila → clasificación rota |
-| Tiene análisis | `job_analysis` (`is_current=1`) + `job_requirements` | sigue en `extract-pending` |
-| El matching la ve | `job_match` de la corrida vigente: `total_req>0` | `total_req=0` → requisitos **sin `codigo_canonico`** |
-| El estado cuadra | `GROUP BY estado` = nº de jobs | no cuadra → corrida a medias |
-| BD sana | `db check` | `integrity_check != ok` o FK violadas |
-
-Un requisito sin concepto queda `codigo_canonico = NULL` **a propósito** y se
-encola en `concepto_no_normalizado`: esa vacante se evalúa con menos
-requisitos de los que tiene. Mira la cola para decidir si es bug o taxonomía
-incompleta.
+La tabla de comprobaciones (vacante existe, área, análisis, matching, estados,
+BD sana) vive en `docs/PIPELINE.md`. Señal clave: un requisito sin concepto
+queda `codigo_canonico = NULL` **a propósito** en la cola
+`concepto_no_normalizado` (taxonomía, no bug).
 
 ## Scraping y sitios
 
@@ -426,12 +400,10 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
    Curar la taxonomía = **migración de datos** nueva (`02x_taxonomia_*`),
    nunca `UPDATE` a mano. **Para medir la demanda usa
    `taxonomia.demanda_corpus`**, no el `veces` de la cola (se reescribe en
-   cada curación). Estado verificado 2026-11-10 (handoff): cola **1150**
-   (tanda 3 = migración `026`; la `028` la usa la escalera educativa y la
-   `029` los huecos descartados del perfil → la siguiente sería `030`),
-   conceptos **775** (336 códigos), 2956 requisitos
-   (0 sin código), 29 decisiones firmadas (0 casos abiertos de
-   `educacion_no_confirmada`), corrida vigente `20261111_074200`.
+   cada curación). Estado verificado **2026-12-02** (`docs/ESTADO.md` manda):
+   corpus **558 avisos**, 2.343 requisitos (1 sin código), cola **1.818**,
+   **14 casos abiertos** de `educacion_no_confirmada`, 13 firmas restauradas
+   de la hoja canónica de 29, corrida vigente `20261202_115023`.
 3. **Nunca insertar requisitos por SQL directo**: `job_requirements` tiene
    `analysis_id` (FK a `job_analysis`), no `job_id`. Usa `Repository.save_analysis`.
 4. `jobs.posting_language` es NOT NULL (tests: `undetermined`); `mixed` es
@@ -571,24 +543,5 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
 
 ## Comandos de consulta
 
-```powershell
-$py = ".\.venv\Scripts\python.exe"
-& $py -X utf8 -m jobpulse_v15 --help
-& $py -X utf8 -m jobpulse_v15 site list --needs-review
-& $py -X utf8 -m jobpulse_v15 site mark-reviewed --id <site_id> | --all-needs-review
-& $py -X utf8 -m jobpulse_v15 init-areas [--classify]
-& $py -X utf8 -m jobpulse_v15 areas list | areas classify [--dry-run]
-& $py -X utf8 -m jobpulse_v15 enrich posting-language [--apply]
-& $py -X utf8 -m jobpulse_v15 enrich profile-canonico [--apply]
-& $py -X utf8 -m jobpulse_v15 taxonomy curate [--apply] [--limit N]
-& $py -X utf8 -m jobpulse_v15 pipeline etapas [--limite N] [--corrida ID] [--json]
-& $py -X utf8 -m jobpulse_v15 viabilidad list [--banda aplicar] | top [--limit N]  # --limit por defecto: 50
-& $py -X utf8 -m jobpulse_v15 postulaciones correo --dias 90 [--apply]
-& $py -X utf8 -m jobpulse_v15 postulaciones workday --apply
-& $py -X utf8 -m jobpulse_v15 db check
-& $py -X utf8 tools\estado_bd.py | tools\progreso_enriquecimiento.py | tools\huecos_restantes.py
-& $py -X utf8 tools\corrida_medicion.py [--sin-ia] [--db RUTA]  # corre el pipeline SOBRE el corpus actual (sin scrape) para medir una etapa; ESCRIBE en la BD → respalda antes
-# Medir el efecto de una corrida (ANTES -> corrida -> DESPUES -> comparar)
-& $py -X utf8 tools\estado_extraccion.py antes antes.json [--db RUTA]
-& $py -X utf8 tools\comparar_extraccion.py antes.json despues.json
-```
+Todos los comandos (pipeline, consultas, herramientas de medición) viven en
+**`docs/PIPELINE.md`** — fuente única, no duplicar aquí.

@@ -1,8 +1,10 @@
-# Sitios problemáticos: ANE, Indeed, LinkedIn y Elempleo
+# Scraping: cómo funciona cada fuente y qué hacer cuando falla
 
-> Guía técnica de los 4 scrapers de navegador (CDP) que suelen dar problemas.
-> Incluye: cómo funciona cada sitio, errores comunes con su solución exacta y
-> procedimientos de recuperación. Actualizado: 2026-11-06 (O13 · Ola 3).
+> Guía técnica de las fuentes: cómo funciona cada una, errores comunes con su
+> solución exacta y procedimientos de recuperación. Fusiona la antigua
+> `SITIOS_PROBLEMATICOS.md` y `SCRAPING_ESTADO.md`.
+> **Última medición real: 2026-12-02** (barrido limpio completo:
+> 558 avisos, 121/129 sitios sin error). Si tocas un scraper, actualiza aquí.
 
 ---
 
@@ -275,33 +277,33 @@ Flujo del fetcher (`src/jobpulse_v15/linkedin.py`):
 **Medición en vivo (2026-11-05/06): 60 avisos** (antes 0), con título,
 empresa, ubicación, fecha y descripción.
 
-### Rediseño del listado público (medido 2026-11-29 · S2 pendiente)
+### S2 RESUELTA (2026-12-01): la causa de los 0 avisos era `location=CR`
 
-**Síntoma:** `scrape linkedin` devuelve **0 avisos** y el log no acusa error de
-red ni authwall: el listado **carga**, pero no hay tarjetas que parsear.
+**Historia:** el 2026-11-29 se midió "0 tarjetas, DOM ofuscado, JSON-LD
+desaparecido" y se concluyó que el listado público había dejado de ser fuente
+estable (S2). **Esa conclusión era incorrecta**: la sonda de 2026-12-01 volvió
+a medir y el listado `/jobs/search/` responde **200 con `div.base-card`
+normales**. La diferencia: la sesión de 2026-11-29 buscaba con
+`location=CR` (el **código ISO** que guarda `source_sites.country`), y
+`location=CR` **no devuelve ningún resultado** (la página carga vacía, sin
+tarjetas que parsear — de ahí el falso "DOM roto").
 
-**Lo que se midió:**
+**Arreglo (en `linkedin.py`):** la búsqueda usa
+`site_config["country_query"]` (nombre del país, igual que los demás
+fetchers) con respaldo `"Costa Rica"`. Medido: `location=CR` → 0 tarjetas;
+`location=Costa Rica` → 60 avisos. **S2 cerrada el 2026-12-02.**
 
-| Comprobación | Resultado |
-|---|---|
-| `GET /jobs/search/?keywords=…&location=…` | **redirige** a `/jobs/search-results/?…` (antes respondía 999 / 0 tarjetas) |
-| `div.base-card` en la página renderizada | **0** |
-| Enlaces `/jobs/view/` | **0** (el DOM se hidrata por JS después) |
-| JSON-LD `ItemList` | **0** |
-| Nombres de clase del HTML | ofuscados y cambiantes (`ekfayq`, `ekfkdr`…) → los selectores por clase **ya no sirven** |
-| `GET` guest desde esta IP | **429 persistente** (rate-limit por IP, no por ráfaga: no se recupera esperando 24 s) |
+**Además, respaldo por fragmentos (2026-12-01):** si el listado viene vacío
+(429 que no cede), el fetcher pide el MISMO listado al endpoint de
+fragmentos `jobs-guest/jobs/api/seeMoreJobPostings/search` (10 avisos por
+petición, `start` de 10 en 10, mismo parser de tarjetas). Con el bloqueo por
+IP de verdad también cae: es respaldo, no magia.
 
-**Conclusión:** el listado público por HTTP simple **dejó de ser una fuente
-estable**: el HTML viene vacío (todo lo pinta JS) y el DOM usa clases
-generadas. Los selectores de tarjeta hay que re-ingenierizarlos contra el DOM
-renderizado (CDP + espera explícita de las tarjetas), y el respaldo JSON-LD
-también desapareció → hay que encontrar el nuevo contrato (¿payload embebido
-`__NEXT_DATA__`/`window.__*`? ¿endpoint interno `voyager`?).
-
-**Estado:** el barrido ya **no rompe** (reintenta 429 y no aborta el pipeline),
-pero **no aporta avisos**. Para recuperar LinkedIn hace falta una sesión
-manual en el Brave del perfil real (el login automático dispara CAPTCHA/2FA) y
-volver a medir selectores sobre la página con sesión.
+**Advertencia vigente:** el navegador **con sesión** recibe la SPA nueva
+(`/jobs/search-results/`, clases ofuscadas tipo `gbakvb`) y ahí
+`div.base-card` no existe → el refuerzo por navegador devuelve 0 tarjetas
+aunque haya 99+ resultados. El camino bueno sigue siendo el listado público
+por HTTP; la sesión solo aporta cookies para los detalles.
 
 ### Rate limit del endpoint `jobs-guest` (medido 2026-11-05)
 
@@ -327,7 +329,7 @@ seguir sin LinkedIn (el fetcher ya no aborta) o usar una sesión manual.
 | 429 / "Too many requests" | Demasiados detalles seguidos | `request_delay` en `site_config` (0–10 s) o menos `pages` |
 | El listado devuelve 999 | Se usó `/jobs/search-results/` | Usar `/jobs/search/` (el que usa `_url_listado`) |
 | 0 avisos | Selectores desactualizados | `div.base-card` + `data-entity-urn` (ver arriba) |
-| 0 avisos sin error y el listado redirige a `/jobs/search-results/` | **Rediseño del listado (2026-11-29)**: DOM ofuscado y renderizado por JS, sin JSON-LD | Ver «Rediseño del listado público»; requiere re-ingeniería de selectores con sesión |
+| 0 avisos sin error y el listado redirige a `/jobs/search-results/` | **Rediseño del listado (2026-11-29)**: DOM ofuscado y renderizado por JS, sin JSON-LD | Ver «Rediseño del listado público»; RESUELTO (2026-12-01): era `location=CR` (código ISO, 0 resultados), no un cambio de DOM → ya corregido con `country_query`; ver §S2 RESUELTA |
 
 ---
 
@@ -389,16 +391,45 @@ empresa, ubicación y fecha.
 5. **¿El sitio cambió su DOM?** → abrir el sitio con "Inspeccionar" y comparar
    los selectores del fetcher.
 
-## Estado del barrido de referencia (2026-11-06, O13 - Ola 3)
+## Rate limit de Workday (medido 2026-12-01/02) — el 429 es GLOBAL por IP
 
-| Fuente | Resultado | Notas |
+| Prueba | Resultado |
+|---|---|
+| Mismo endpoint a 1 s | ráfagas de **10-16 OK** y luego bloques sostenidos de 429 (minutos) |
+| 15 detalles distintos a 2 s | 10/15 OK |
+| Cambiar el User-Agent (JobPulse vs navegador) | **sin diferencia** — el límite mira el ritmo, no el cliente |
+| Golpear solo `hpe` | `synnex` (otro tenant) también responde 429 → **el cupo es por IP** |
+| El listing `POST /jobs` | NO trae descripción → los detalles son obligatorios |
+
+**Arreglo (2026-12-01, NO revertir):** `request_delay=8.0` entre detalles,
+5 reintentos con `Retry-After` y retroceso 20·2^n (tope 120 s), pausa entre
+páginas del listing, `PAUSA_MISMA_PLATAFORMA=15 s` en `scraper.py` entre
+sitios seguidos de la misma plataforma, y `pages: 1` en el site_config de los
+51 sitios Workday. Coste: un barrido completo tarda ~2 h, pero sacó
+**204 avisos de 51 sitios** (antes: 14 avisos y 35 sitios en error).
+
+**Recruitee:** falla a ratos con `SSL: CERTIFICATE_VERIFY_FAILED` (cadena
+incompleta del balanceador); al reintentar responde 200. Tiene reintentos
+(3 intentos, retroceso 3·2^n) y 429 honra `Retry-After`. **No marcar el sitio
+como roto por un fallo SSL aislado.**
+
+## Estado del barrido de referencia (2026-12-02, barrido limpio completo)
+
+129 sitios desde la UI v2: **121/129 sin error, 558 avisos, 7 errores** (todos
+Workday: abb, accenture, astrazeneca, gsknch, ing, roche, safeguardglobal) +
+ANE en `requires_login`.
+
+| Fuente | Avisos | Notas |
 |---|---|---|
-| CINDE | 17 nuevas | API, sin navegador |
-| Procomer | 1 nueva | API; antes devolvía 17 — la fuente expuso menos |
-| ANE | **24 avisos** (2 barridos seguidos) | Con login + sesión restaurada; sin login → `requires_login` |
-| Indeed | 30 nuevas | Requirió fix del popup de alertas |
-| LinkedIn | **60 avisos** | Antes 0: selectores nuevos + listado por HTTP |
-| Elempleo | **3 avisos** | Antes 0: falso muro de login + filtro de país |
+| Workday | **204** | 51 sitios; 7 en error por 429 tras agotar reintentos |
+| Harvie | 154 | API |
+| LinkedIn | **60** | S2 resuelta (ver arriba) |
+| Elempleo | 50 | CDP |
+| Indeed | 30 | CDP + popup de alertas resuelto |
+| Greenhouse | 15 | ATS |
+| Recruitee | **14** | con reintentos SSL |
+| Cinde / Workable / Ashby / SuccessFactors / Procomer | 13 / 7 / 6 / 4 / 1 | API/ATS |
+| ANE | 0 (`requires_login`) | NO está roto: `login_ane.py --mantener-abierto` y barrer de inmediato |
 
 ## Bugs sistémicos corregidos en este ciclo (memoria)
 

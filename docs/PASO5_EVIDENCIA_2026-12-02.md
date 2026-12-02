@@ -1,4 +1,4 @@
-# Paso 5 — Evidencia del bloqueante educativo (corrida `20261202_110516`)
+# Paso 5 — Evidencia del bloqueante educativo (corrida `20261202_115023`)
 
 > Documento GENERADO por `generar_evidencia_paso5.py` (no editado a mano).
 > Todo el texto citado es **literal** de `jobs.requirements_raw` +
@@ -94,10 +94,11 @@ resultados sin tocar el código.
 
 ```
 corrida          filas  valida=1
-20261202_110516  558    558
+20261202_110516  558    0
+20261202_115023  558    558
 ```
 
-## 3. Conteo por estado y motivo (corrida vigente `20261202_110516`)
+## 3. Conteo por estado y motivo (corrida vigente `20261202_115023`)
 
 ```
 calificada             | cumple_umbral                          | 18
@@ -107,8 +108,8 @@ datos_insuficientes    | skill_faltante                         | 18
 descartada             | titulo_universitario_en_curso_requerido | 16
 descartada             | titulo_universitario_requerido         | 30
 fuera_de_area          | fuera_de_area_del_perfil               | 276
-revisar_a_mano         | educacion_no_confirmada                | 20
-revisar_a_mano         | educacion_no_cumple                    | 29
+revisar_a_mano         | educacion_no_confirmada                | 14
+revisar_a_mano         | educacion_no_cumple                    | 35
 revisar_a_mano         | idioma_no_comparable                   | 2
 revisar_a_mano         | skill_faltante                         | 87
 ```
@@ -723,13 +724,16 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...up opportunities with HPE. Job Description: Job Family Definition: Students or recent graduates of college, university, or other accredited academic programs, pursuing diplomas or degrees (Associate, Bachelor’s, Master’s, or PhD) in any field. Assists in various tasks aligned with their field of study, including research, collaboration on team initiatives and projects, problem-solving, and creative thinking...
 
-## 5. Las 20 `revisar_a_mano / educacion_no_confirmada` — por qué el MOTOR no las descarta
+## 5. Las 14 `revisar_a_mano / educacion_no_confirmada` — por qué el MOTOR no las descarta
 
 Son requisitos universitarios **obligatorios** que el TEXTO no confirma
 (negación o alternativa). Van a revisión manual y a la HOJA DE REVISIÓN
 pendiente (`docs/PASO5_REVISION_PENDIENTES.md`): el estado es el del
 **motor**; el veredicto humano queda ABIERTO hasta que una segunda
 persona firme en esa hoja.
+
+> Los casos de esta lista **con firma "dudoso"** siguen ABIERTOS
+> (falta una decisión de negocio): ver la sección 6.
 
 ### 1. `greenhouse-smartsheet-8399859` — Manager, People Operations (Hybrid Eligible - Costa Rica)
 
@@ -808,18 +812,7 @@ persona firme en esa hoja.
 >
 > contexto: ...dently on moderately complex technical problems and contribute to continuous improvement initiatives. Collaborate with business and technical stakeholders across global teams. Required Qualifications Bachelor's degree in Computer Science, Information Technology, Engineering or a related field, or equivalent professional experience. 7–11 years of relevant professional experience. Strong experience supporting...
 
-### 8. `recruitee-transperfect-2770002` — Client Service Executive
-
-- detección textual: `alternativa` (término: `'Bachelor’s'`)
-- requisitos `education` extraídos:
-  - `value_text='Bachelor'` · `requirement_level='required'` · `education_status='unspecified'`
-    - evidencia literal del requisito: > Description: · Respond to client requests for new project initiatives through our centralized technology · Collaborate with various members of the production team to assess the scope of work and produce cost and timeline estimates for translation projects and requests · Initiate all project related work by providing detailed budget, schedule and instructions to the project team and by anticipating pitfalls or potential roadblocks to successful completion · Ensure that any pitfalls are addressed and resolved with the client before being submitted to the production team · Where applicable, initiate some project specifics to set the production team/individual project up for success · Take a proactive role in learning about clients’ industry, business needs and company culture, educating the project team, and providing a high level of service · Monitor and communicate project progress, ensure strict adherence to deadlines and budgets and ultimately produce high quality deliverables · Serve as the central point of contact for and liaison between external client contact and internal production staff · Set and fulfill client expectations · Comply with all ISO regulations, processes and procedures · Potentially troubleshoot problem projects · Understand and abide by individual project instructions and effectively communicate to the production team · Investigate client complaints where applicable · Discuss issues with clients and production staff and creatively problem solve to alleviate issues · Help with training of more junior team members · Run meetings with production to discuss client feedback, concerns or issues · Hold regular meetings with the client to discuss any concerns and overall satisfaction with TP · Participate in global client services meeting · Handle challenging, demanding and complex projects, taking anything high profile, urgent or critical · Complete any other tasks that are deemed appropriate for the role and assigned by a manager/supervisor Required Skills: · Effective time management and ability to multi-task in a fast-paced environment · Superior written and spoken communication skills in English · Ability to work well with people from a variety of different backgrounds and cultures, work independently and as part of a team · Strong MS Office/computer skills Required Experience and Qualifications: · Minimum Bachelor’s degree or its equivalent · Experience in customer service · Experience coordinating projects and assignment of resource
-
-> Minimum Bachelor’s degree or its equivalent
->
-> contexto: ...rk well with people from a variety of different backgrounds and cultures, work independently and as part of a team · Strong MS Office/computer skills Required Experience and Qualifications: · Minimum Bachelor’s degree or its equivalent · Experience in customer service · Experience coordinating projects and assignment of resource...
-
-### 9. `workday-Analyst--Business-Systems_Req-52014` — Analyst, Business Systems
+### 8. `workday-Analyst--Business-Systems_Req-52014` — Analyst, Business Systems
 
 - detección textual: `alternativa` (término: `"Bachelor's"`)
 - requisitos `education` extraídos:
@@ -830,7 +823,7 @@ persona firme en esa hoja.
 >
 > contexto: ...tion, and reporting •Develops functional specifications for system features and reports. •Documents technical design that will be used to implement features and reports. What you'll need (Required): •Bachelor's degree in computer science or related field, 4 years' experience Experience in a Business Systems Analyst role or related experience Required or •Master's Degree or equivalent in Computer science or...
 
-### 10. `workday-Associate-Manager--ERP-and-Manufacturing-Systems--Onsite-_R577039-1` — Associate Manager, ERP and Manufacturing Systems (Onsite)
+### 9. `workday-Associate-Manager--ERP-and-Manufacturing-Systems--Onsite-_R577039-1` — Associate Manager, ERP and Manufacturing Systems (Onsite)
 
 - detección textual: `alternativa` (término: `'Bachelor’s'`)
 - requisitos `education` extraídos:
@@ -841,7 +834,7 @@ persona firme en esa hoja.
 >
 > contexto: .... Partner with Accounting, Sales Operations, Inventory Management, Manufacturing, and other user departments to address system requirements and implement process improvements. What you nee d Required Bachelor’s degree or equivalent education in a relevant discipline, such as Computer Science, Engineering, or equivalent experience . Minimum 6 years of applicable professional experience . Professional experie...
 
-### 11. `workday-Cloud-Security-Engineer_R576329` — Cloud Security Engineer
+### 10. `workday-Cloud-Security-Engineer_R576329` — Cloud Security Engineer
 
 - detección textual: `alternativa` (término: `'Bachelor’s'`)
 - requisitos `education` extraídos:
@@ -852,7 +845,7 @@ persona firme en esa hoja.
 >
 > contexto: ..., and documentation. Collaborate with cross-functional teams to troubleshoot cloud security issues, address security findings, and improve the effectiveness of cloud security controls. What you need: Bachelor’s degree in Computer Science, Information Security, Engineering, or a related field, or equivalent relevant professional experience. Relevant cloud security certifications, such as AWS Certified Securi...
 
-### 12. `workday-Coordinator--Contract---Billing_R2619867` — Coordinator, Contract & Billing
+### 11. `workday-Coordinator--Contract---Billing_R2619867` — Coordinator, Contract & Billing
 
 - detección textual: `alternativa` (término: `"Bachelor's"`)
 - requisitos `education` extraídos:
@@ -863,7 +856,7 @@ persona firme en esa hoja.
 >
 > contexto: ...usiness requirements. Conduct daily system maintenance and troubleshooting to ensure data accuracy and integrity within production systems. Perform additional related duties as assigned. . Education: Bachelor's degree in Business Administration, Finance, Accounting, Management Information Systems (MIS), or a related field. Equivalent combination of education and relevant work experience may be considered. W...
 
-### 13. `workday-Microsoft-M365-AI-Engineer_R58495` — Microsoft M365 AI Engineer
+### 12. `workday-Microsoft-M365-AI-Engineer_R58495` — Microsoft M365 AI Engineer
 
 - detección textual: `alternativa` (término: `"Bachelor's"`)
 - requisitos `education` extraídos:
@@ -874,62 +867,7 @@ persona firme en esa hoja.
 >
 > contexto: ...akers. Collaborate with business stakeholders, architects and vendors to identify use cases, deliver proofs of concept and scale successful solutions. What We’re Looking For: Education and Experience Bachelor's degree in Computer Science, Information Technology or a related field, or equivalent practical experience. 4+ years of experience in Microsoft 365 engineering or administration, including at least 2...
 
-### 14. `workday-Network-Support-Engineer_1211197` — Network Support Engineer
-
-- detección textual: `alternativa` (término: `'Bachelor'`)
-- requisitos `education` extraídos:
-  - `value_text='Bachelor'` · `requirement_level='inferred'` · `education_status='unspecified'`
-    - evidencia literal del requisito: > Work with various technical teams within Juniper Networks and provide input on new products and feature improvements for reliability, availability, and serviceability Work closely with the Service Managers to support them in gaining a good understanding of the technical issues and their resolution, and support them in driving high profile technical escalations Participate in customer conference calls and/or face to face customer meetings to discuss technical issues Develop and maintain skills in his/her core products and technologies, and highlight any need for training as the customers networks evolve Contribute to technical documentation (White Papers, KB, Troubleshooting Guides, ) for internal and external use Sound documentation of technical support issues using the available tools is an essential element of the role Develop a "Can-Do" attitude and suggest ways to improve the team performance and increase customer's satisfaction Basic Qualifications Higher education (Bachelor or Master degree in electrical engineering or computer science or equivalent ) 3+ years of working experience in a network support role, 2-3 of these years would be spent supporting large IP networks 3+ years supporting customers on site and via phone.
-
-> ...able tools is an essential element of the role Develop a "Can-Do" attitude and suggest ways to improve the team performance and increase customer's satisfaction Basic Qualifications Higher education (Bachelor or Master degree in electrical engineering or computer science or equivalent ) 3+ years of working experience in a network support role, 2-3 of these years would be spent supporting large IP ...
->
-> contexto: ...able tools is an essential element of the role Develop a "Can-Do" attitude and suggest ways to improve the team performance and increase customer's satisfaction Basic Qualifications Higher education (Bachelor or Master degree in electrical engineering or computer science or equivalent ) 3+ years of working experience in a network support role, 2-3 of these years would be spent supporting large IP networks...
-
-### 15. `workday-Security-Governance---Compliance-Specialist_2022361-1` — Security Governance & Compliance Specialist
-
-- detección textual: `alternativa` (término: `'Bachelor’s'`)
-- requisitos `education` extraídos:
-  - `value_text='Bachelor'` · `requirement_level='required'` · `education_status='unspecified'`
-    - evidencia literal del requisito: > Minimum Qualifications Bachelor’s degree plus 5+ years of experience in technical compliance, security, risk, audit, or a related field;
-
-> Minimum Qualifications Bachelor’s degree plus 5+ years of experience in technical compliance, security, risk, audit, or a related field
->
-> contexto: ...AI/ML systems, including their secure use, configuration, and governance. Contribute to the ongoing evolution of scalable, AI centric, automation-forward compliance processes. Minimum Qualifications Bachelor’s degree plus 5+ years of experience in technical compliance, security, risk, audit, or a related field; equivalent practical experience may be considered. Direct experience supporting or leading audit...
-
-### 16. `workday-Security-Governance---Compliance-Specialist_2023168-1` — Security Governance & Compliance Specialist
-
-- detección textual: `alternativa` (término: `"Bachelor's"`)
-- requisitos `education` extraídos:
-  - `value_text="Bachelor's degree"` · `requirement_level='required'` · `education_status='unspecified'`
-    - evidencia literal del requisito: > Must-have Qualifications Bachelor's degree or equivalent work experience required.
-
-> Must-have Qualifications Bachelor's degree or equivalent work experience required.
->
-> contexto: ...organizational objectives. Lead difficult conversations professionally and apply judgment to assess criticality and prioritize efforts in alignment with organizational goals. Must-have Qualifications Bachelor's degree or equivalent work experience required. Professional certification(s) such as GIAC, CISSP, CRISC, CISM, CISA, ISO 27001 Lead Implementer/Auditor, CCSK, CCSP, etc. 3-5 + years performing hands-...
-
-### 17. `workday-Senior-Client-Services-Executive_R2025-244318` — Senior Client Services Executive
-
-- detección textual: `alternativa` (término: `'Bachelor’s'`)
-- requisitos `education` extraídos:
-  - `value_text='Bachelor'` · `requirement_level='required'` · `education_status='unspecified'`
-    - evidencia literal del requisito: > must be able to take active measures to solve problems and commit to a high level of service · Effective time management and ability to multi-task in a fast-paced environment · Superior written and spoken communication skills in English Required Experience and Qualifications: · Experience in customer service · Minimum Bachelor’s degree or its equivalent · Strong MS Office/computer skills
-
-> Minimum Bachelor’s degree or its equivalent
->
-> contexto: ...and ability to multi-task in a fast-paced environment · Superior written and spoken communication skills in English Required Experience and Qualifications: · Experience in customer service · Minimum Bachelor’s degree or its equivalent · Strong MS Office/computer skills...
-
-### 18. `workday-Senior-Project-Manager_R13442` — Senior Project Manager
-
-- detección textual: `alternativa` (término: `"Bachelor's"`)
-- requisitos `education` extraídos:
-  - `value_text="Bachelor's degree"` · `requirement_level='required'` · `education_status='unspecified'`
-    - evidencia literal del requisito: > Appropriate Education and Experience: A minimum of a Bachelor's degree or equivalent experience.
-
-> Appropriate Education and Experience: A minimum of a Bachelor's degree or equivalent experience.
->
-> contexto: ...kills, and ability to multi-task. Excellent oral and written communication skills. Excellent interpersonal skills. Foreign language skills a plus. Appropriate Education and Experience: A minimum of a Bachelor's degree or equivalent experience. Hands-on knowledge of database functions and concepts. Must be very resourceful, with the ability to work independently. Must have proven organizational and communica...
-
-### 19. `workday-TnF-Manager-Systems---Software_1214477-2` — TnF Manager Systems / Software
+### 13. `workday-TnF-Manager-Systems---Software_1214477-2` — TnF Manager Systems / Software
 
 - detección textual: `alternativa` (término: `"Bachelor's"`)
 - requisitos `education` extraídos:
@@ -940,7 +878,7 @@ persona firme en esa hoja.
 >
 > contexto: ...t and stakeholders. Encourages continuous improvement, innovation, and cost savings through in-house solutions that reduce reliance on external tools and equipment. Education and Experience Required: Bachelor's or Master's degree in Computer Science, Computer/Electronics Engineering, Information Systems, or equivalent. Typically 8+ years of software engineering experience, including at least 2–3 years leadi...
 
-### 20. `workday-US-FPCRA-Lead_550288` — US FPCRA Lead
+### 14. `workday-US-FPCRA-Lead_550288` — US FPCRA Lead
 
 - detección textual: `alternativa` (término: `"Bachelor's"`)
 - requisitos `education` extraídos:
@@ -951,10 +889,55 @@ persona firme en esa hoja.
 >
 > contexto: ...iness growth. Lead major finance transformation initiatives. Develop high-performing teams. Leverage emerging technologies, automation, and AI to modernize finance operations. Qualifications Required Bachelor's degree in Accounting, Finance, or a related field. CPA, CA, ACCA, CMA, or equivalent professional accounting qualification. 15+ years of progressive finance experience within multinational or global...
 
-## 6. Las 0 decisiones FIRMADAS (2ª persona) y su efecto
+## 6. Las 13 decisiones FIRMADAS (2ª persona) y su efecto
 
-No hay decisiones firmadas en la base (tabla `job_match_decision`):
-los casos `educacion_no_confirmada` siguen ABIERTOS.
+El motor NO puede decidir, por sí solo, si un título universitario
+**bloquea** o no (la regla es conservadora: `descartada` solo si el texto
+confirma el título obligatorio SIN negación y SIN alternativa). Cuando el
+texto deja una vía alternativa, el caso queda en `revisar_a_mano /
+educacion_no_confirmada` y espera el veredicto de una **segunda persona**
+(la revisión previa la hizo el autor de la regla → se descarta por sesgo).
+
+Cada decisión está anclada al **sha256 del texto exacto que se leyó**: si el
+aviso se vuelve a raspar y su texto cambia, la firma deja de aplicar y el
+caso vuelve a `educacion_no_confirmada`.
+
+> **`fuera_de_area`**: si el aviso queda fuera de las áreas marcadas en el
+> perfil, el filtro por área lo saca de la evaluación y la firma **no llega a
+> aplicarse**. Ese estado no contradice el veredicto firmado: dice que el
+> aviso no entra en el alcance de esta corrida.
+
+| aviso | veredicto | efecto en la corrida | revisor | fecha |
+|---|---|---|---|---|
+| `recruitee-transperfect-2770002` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-11-11 |
+| `workday-Accounts-Payable-Representative_J-020440` | `no_bloqueo` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-11-11 |
+| `workday-Audience-Management_26999789` | `no_bloqueo` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-11-11 |
+| `workday-Buyer-Planner-Sr_31163601` | `no_bloqueo` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-11-11 |
+| `workday-Credit---Collections-Specialist--2_R232432` | `bloqueo_real` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-11-11 |
+| `workday-HR-Operations-Support-Lead-Analyst_25848722` | `no_bloqueo` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-11-11 |
+| `workday-Network-Support-Engineer_1211197` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-11-11 |
+| `workday-Operations-Engineer_R0007464` | `no_bloqueo` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-11-11 |
+| `workday-Security-Governance---Compliance-Specialist_2022361-1` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-11-11 |
+| `workday-Security-Governance---Compliance-Specialist_2023168-1` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-11-11 |
+| `workday-Senior-Client-Services-Executive_R2025-244318` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-11-11 |
+| `workday-Senior-Project-Manager_R13442` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-11-11 |
+| `workday-Senior-Specialist--Technical-Training_R576356` | `no_bloqueo` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-11-11 |
+
+### Criterio firmado (cita literal del aviso)
+
+- `recruitee-transperfect-2770002` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Minimum Bachelor’s degree or its equivalent». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Accounts-Payable-Representative_J-020440` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «alternatively, 3+ years of relevant professional experience in Accounts Payable or Accounting may be considered in lieu of a degree». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Audience-Management_26999789` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Education: Bachelors/University degree or equivalent experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Buyer-Planner-Sr_31163601` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Bachelor Degree, engineering, science or closely related discipline is desired, or equivalent technical». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Credit---Collections-Specialist--2_R232432` (bloqueo_real): El aviso pide «Required Associate’s or bachelor’s degree in business, Finance, or a related field». REGLA DE NEGOCIO (decidida el 2026-11-08; escalera de niveles y fuentes en docs/REGLAS_NEGOCIO_EDUCACION.md): el aviso ofrece DOS vias alternativas y la permisiva es «Associate’s» = titulo academico superior de ciclo corto (escalera: posgrado > titulo universitario > estudiante sin graduar con 80% o mas de creditos > diploma tecnico > bachillerato de secundaria; fuente: U.S. Department of State - InfoUSA, Structure of U.S. Education, usinfo.state.gov/infousa/education/overview/edlite-structure-us.html). El perfil SI tiene ese nivel (Diplomado en Electronica, INTEC) pero NO en el campo que pide el aviso (Electronica, no business/Finance): el NIVEL se cumple, el CAMPO no -> el requisito no se cumple -> BLOQUEO REAL -> la vacante se descarta.
+- `workday-HR-Operations-Support-Lead-Analyst_25848722` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Education: Bachelor’s degree/University degree or equivalent experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Network-Support-Engineer_1211197` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Higher education (Bachelor or Master degree in electrical engineering or computer science or equivalent )». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Operations-Engineer_R0007464` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Bachelor’s degree in computer science, electronics, telecommunication, or equivalent work experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Security-Governance---Compliance-Specialist_2022361-1` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Bachelor’s degree plus 5+ years of experience in technical compliance, security, risk, audit, or a related field; equivalent practical experience may be considered.». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Security-Governance---Compliance-Specialist_2023168-1` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Must-have Qualifications Bachelor's degree or equivalent work experience required». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Senior-Client-Services-Executive_R2025-244318` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Minimum Bachelor’s degree or its equivalent». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Senior-Project-Manager_R13442` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Appropriate Education and Experience: A minimum of a Bachelor's degree or equivalent experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Senior-Specialist--Technical-Training_R576356` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Bachelor’s degree in Business, Education, Human Resources, or related field (or equivalent experience)». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 
 ## 7. Medición AMPLIADA de `educacion_no_cumple` (43 casos)
 
@@ -968,7 +951,7 @@ corrida `20261029_171039` (106 vacantes en total):
   tres, ordenadas por `job_id`).
 
 Cada caso se revisó a mano contra la frase literal del aviso.
-`Estado final` es el de la corrida vigente `20261202_110516`.
+`Estado final` es el de la corrida vigente `20261202_115023`.
 
 | # | job_id | veredicto manual | por qué | estado final | motivo final |
 |---|---|---|---|---|---|
@@ -1004,7 +987,7 @@ Cada caso se revisó a mano contra la frase literal del aviso.
 | B17 | `workday-Ingeniero-Principal-de-OpEx_20188241` | NO BLOQUEO | preferred Bachelor's degree / or equivalent work experience | purgado | purgado |
 | B18 | `workday-Intern---Bachelors-Tech_1214077` | BLOQUEO | estudiante activo: 'actively enrolled ... pursuing a Bachelor's degree' | purgado | purgado |
 | B19 | `workday-Lead-Mobile-Application-Engineer--NET-MAUI-_R18405` | NO BLOQUEO | or equivalent practical experience | fuera_de_area | `fuera_de_area_del_perfil` |
-| B20 | `workday-Network-Support-Engineer_1211197` | NO BLOQUEO | or equivalent | revisar_a_mano | `educacion_no_confirmada` |
+| B20 | `workday-Network-Support-Engineer_1211197` | NO BLOQUEO | or equivalent | revisar_a_mano | `educacion_no_cumple` |
 | B21 | `workday-Principal-Engineer--Quality_Req-51750` | NO BLOQUEO | or equivalent | purgado | purgado |
 | B22 | `workday-Programmatic-Media-Associate---Citi-Commerce_261002988` | NO BLOQUEO | or equivalent experience | fuera_de_area | `fuera_de_area_del_perfil` |
 | B23 | `workday-Regulatory-Specialist-Diagnostics_202610-126607` | NO BLOQUEO | or equivalent experience | purgado | purgado |
@@ -1121,3 +1104,33 @@ Cada caso se revisó a mano contra la frase literal del aviso.
   > (purgado en la limpieza 2026-10-31: sin frase verificable)
 - **B30 `workday-Technical-Project-Manager---HiredScore_JR-0108592-1`** — Preferred Qualifications + Bachelor's degree
   > (purgado en la limpieza 2026-10-31: sin frase verificable)
+
+## 8. DELTA vs. la corrida anterior `20261202_110516` (6 avisos cambian)
+
+Cada cambio se midió ANTES de escribir la corrida nueva (evaluación en
+seco contra la BD) y aquí queda documentado con la frase literal del
+aviso.
+
+| # | job_id | antes | ahora | por qué |
+|---|---|---|---|---|
+| 1 | `recruitee-transperfect-2770002` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
+| 2 | `workday-Network-Support-Engineer_1211197` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
+| 3 | `workday-Security-Governance---Compliance-Specialist_2022361-1` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
+| 4 | `workday-Security-Governance---Compliance-Specialist_2023168-1` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
+| 5 | `workday-Senior-Client-Services-Executive_R2025-244318` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
+| 6 | `workday-Senior-Project-Manager_R13442` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
+
+### 7.1. Frase literal de cada cambio
+
+- **1. `recruitee-transperfect-2770002`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
+  > Minimum Bachelor’s degree or its equivalent
+- **2. `workday-Network-Support-Engineer_1211197`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
+  > Work with various technical teams within Juniper Networks and provide input on new products and feature improvements for reliability, availability, and serviceability Work closely with the Service Managers to support them in gaining a good understanding of the technical issues and their resolution, and support them in driving high profile technical escalations Participate in customer conference ca
+- **3. `workday-Security-Governance---Compliance-Specialist_2022361-1`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
+  > Minimum Qualifications Bachelor’s degree plus 5+ years of experience in technical compliance, security, risk, audit, or a related field
+- **4. `workday-Security-Governance---Compliance-Specialist_2023168-1`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
+  > Must-have Qualifications Bachelor's degree or equivalent work experience required.
+- **5. `workday-Senior-Client-Services-Executive_R2025-244318`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
+  > Minimum Bachelor’s degree or its equivalent
+- **6. `workday-Senior-Project-Manager_R13442`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
+  > Appropriate Education and Experience: A minimum of a Bachelor's degree or equivalent experience.
