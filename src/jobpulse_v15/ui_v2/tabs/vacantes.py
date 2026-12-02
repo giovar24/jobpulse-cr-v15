@@ -373,6 +373,11 @@ class VacantesTab(BaseTab):
             command=self._abrir_navegador, variant="flat",
         )
         self._widgets["abrir"].pack(side="left")
+        self._widgets["postular"] = FlatButton(
+            acciones, theme, "Marcar como postulada",
+            command=self.marcar_postulada, variant="accent",
+        )
+        self._widgets["postular"].pack(side="left", padx=(8, 0))
 
     def _build_estado(self, parent: tk.Misc) -> None:
         theme = self.theme
@@ -656,6 +661,32 @@ class VacantesTab(BaseTab):
     def _abrir_navegador(self) -> None:
         if self.detalle and self.detalle.source_url:
             webbrowser.open(self.detalle.source_url)
+
+    def marcar_postulada(self) -> None:
+        """Registra la vacante seleccionada como postulada (Fase D · D2).
+
+        Solo lleva la bitácora del proceso: no cambia el veredicto del Paso 5 ni
+        el score. El estado se ve en la pestaña «Postulaciones».
+        """
+        if self.detalle is None:
+            return
+        try:
+            resultado = self.context.repository.registrar_postulacion(
+                self.detalle.job_id, "applied"
+            )
+        except Exception as error:  # noqa: BLE001 - el error va al diálogo
+            messagebox.showerror(
+                t("Postulaciones"),
+                t("No se pudo registrar la postulación:\n{}").format(error),
+            )
+            return
+        messagebox.showinfo(
+            t("Postulaciones"),
+            t(
+                "Registrada como postulada: {}\n\n"
+                "Está en la pestaña «Postulaciones» ({} señal(es) guardada(s))."
+            ).format(self.detalle.title, resultado.get("guardadas", 0)),
+        )
 
     # -- Paso 5 (matching persistido) --
     def ejecutar_paso5(self) -> None:

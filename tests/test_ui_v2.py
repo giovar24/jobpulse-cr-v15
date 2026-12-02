@@ -46,12 +46,14 @@ from jobpulse_v15.ui_v2.data.profile import (
     fact_desde_sugerencia,
 )
 from jobpulse_v15.ui_v2.data.profile import exportar_csv as exportar_perfil_csv
+from jobpulse_v15.ui_v2.data.postulaciones import PostulacionesStore
 from jobpulse_v15.ui_v2.data.vacantes import AtsStore
 from jobpulse_v15.ui_v2.tabs import configuracion as config_mod
 from jobpulse_v15.ui_v2.tabs import perfil as perfil_mod
 from jobpulse_v15.ui_v2.tabs import scraping as scraping_mod
 from jobpulse_v15.ui_v2.tabs import vacantes as vacantes_mod
 from jobpulse_v15.ui_v2.tabs.base import TabContext
+from jobpulse_v15.ui_v2.tabs.postulaciones import PostulacionesTab
 from jobpulse_v15.ui_v2.tabs.vacantes import VacantesTab
 from jobpulse_v15.ui_v2.theme import (
     DENSIDADES,
@@ -898,6 +900,115 @@ class TestVacantesTab(unittest.TestCase):
         self.assertTrue(info.called)
 
 
+class TestPostulacionesTab(unittest.TestCase):
+    """La pestaña del registro de postulaciones (estado + bitácora)."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.database = Database(Path(self.temp_dir.name) / "ui-v2-postulaciones.db")
+        self.database.initialize()
+        self.repository = Repository(self.database)
+        self.root = _tkroot_reintentos()
+        self.theme = apply_theme(self.root)
+        self.repository.register_platform("workday", "Workday", "api")
+        self.repository.register_site(
+            "workday-demo", "workday", "Demo", "https://demo.example.test",
+            company_name="Demo", country="CR",
+        )
+        self.repository.save_job(
+            {
+                "job_id": "workday-REQ-1",
+                "title": "IT Support Specialist",
+                "company": "Demo",
+                "country": "CR",
+                "posting_language": "en",
+                "description_raw": "Soporte TI con ServiceNow.",
+            },
+            site_id="workday-demo",
+            source_job_id="REQ-1",
+            source_url="https://demo.example.test/jobs/REQ-1",
+        )
+
+    def tearDown(self):
+        self.root.update_idletasks()
+        self.root.destroy()
+        gc.collect()
+        self.temp_dir.cleanup()
+
+    def _pestana(self) -> PostulacionesTab:
+        contexto = TabContext(
+            repository=self.repository,
+            theme=self.theme,
+            services={},
+        )
+        pestana = PostulacionesTab(contexto)
+        marco = pestana.build(self.root)
+        marco.grid(row=0, column=0, sticky="nsew")
+        self.root.update()
+        return pestana
+
+    def test_la_pestana_esta_registrada_despues_de_vacantes(self):
+        claves = [clase.key for clase in PESTANIAS]
+        self.assertIn("postulaciones", claves)
+        self.assertEqual(
+            claves.index("postulaciones"), claves.index("vacantes") + 1
+        )
+
+    def test_se_monta_vacia(self):
+        pestana = self._pestana()
+        pestana.refresh()
+        self.root.update()
+
+        self.assertEqual(pestana._widgets["tabla"].get_children(), ())
+        self.assertEqual(pestana._widgets["vacio"].winfo_manager(), "grid")
+        self.assertIn(
+            "Sin postulaciones", pestana._widgets["estado"].cget("text")
+        )
+
+    def test_muestra_la_postulacion_registrada_y_su_bitacora(self):
+        self.repository.registrar_postulacion(
+            "workday-REQ-1", "interview", fecha="2026-12-01 09:00:00"
+        )
+        pestana = self._pestana()
+        pestana.refresh()
+        self.root.update()
+
+        self.assertEqual(
+            pestana._widgets["tabla"].get_children(), ("workday-REQ-1",)
+        )
+        valores = pestana._widgets["tabla"].item("workday-REQ-1", "values")
+        self.assertEqual(valores[0], "Entrevista")
+        self.assertEqual(valores[1], "IT Support Specialist")
+
+        pestana._widgets["tabla"].selection_set("workday-REQ-1")
+        pestana._on_seleccion()
+        self.root.update()
+
+        self.assertEqual(
+            pestana._widgets["detalle_kv"]["titulo"].cget("text"),
+            "IT Support Specialist",
+        )
+        self.assertEqual(
+            pestana._widgets["detalle_kv"]["estado"].cget("text"), "Entrevista"
+        )
+        self.assertGreater(
+            len(pestana._widgets["bitacora"].winfo_children()), 0
+        )
+
+    def test_el_resumen_cuenta_los_estados(self):
+        self.repository.registrar_postulacion(
+            "workday-REQ-1", "interview", fecha="2026-12-01 09:00:00"
+        )
+        store = PostulacionesStore(self.repository)
+
+        datos = store.resumen()
+
+        self.assertEqual(datos["total"], 1)
+        self.assertEqual(datos["interview"], 1)
+        self.assertEqual(datos["applied"], 0)
+        self.assertEqual(datos["sin_respuesta"], 0)
+
+
 class TestConfiguracionPersistencia(unittest.TestCase):
     """ui_config.json (merge con claves ajenas) y .env (update selectivo). SIN Tk."""
 
@@ -1172,7 +1283,7 @@ class TestConfiguracionTab(unittest.TestCase):
         self.root = _tkroot_reintentos()
         self.theme = apply_theme(self.root)
         self.shell = AppShell(self.root, self.repository, theme=self.theme)
-        self.shell.mostrar(5)  # pestaña "configuracion"
+        self.shell.mostrar(6)  # pestaña "configuracion"
         self.pestana = self.shell.pestana_activa()
         self.assertEqual(self.pestana.key, "configuracion")
 
@@ -1204,8 +1315,8 @@ class TestConfiguracionTab(unittest.TestCase):
     def test_la_pestana_esta_registrada(self):
         claves = [clase.key for clase in PESTANIAS]
         self.assertIn("configuracion", claves)
-        self.assertEqual(claves, ["crudos", "perfil", "vacantes", "scraping",
-                                  "cuentas", "configuracion"])
+        self.assertEqual(claves, ["crudos", "perfil", "vacantes", "postulaciones",
+                                  "scraping", "cuentas", "configuracion"])
 
     def test_monta_las_seis_tarjetas_y_lista_las_sondas(self):
         self.root.update()
@@ -1646,7 +1757,7 @@ class TestScrapingTab(unittest.TestCase):
         self.root = _tkroot_reintentos()
         self.theme = apply_theme(self.root)
         self.shell = AppShell(self.root, self.repository, theme=self.theme)
-        self.shell.mostrar(3)  # pestaña "scraping"
+        self.shell.mostrar(4)  # pestaña "scraping"
         self.pestana = self.shell.pestana_activa()
         self.assertEqual(self.pestana.key, "scraping")
 
@@ -1810,7 +1921,7 @@ class TestScrapingTab(unittest.TestCase):
                 try:
                     theme = apply_theme(root)
                     shell = AppShell(root, self.repository, theme=theme)
-                    shell.mostrar(3)
+                    shell.mostrar(4)
                     pestana = shell.pestana_activa()
                     root.update()
                     self.assertEqual(pestana._widgets["puerto"].get(), "9555")
@@ -1871,7 +1982,7 @@ class TestCuentasTab(unittest.TestCase):
         self.root = _tkroot_reintentos()
         self.theme = apply_theme(self.root)
         self.shell = AppShell(self.root, self.repository, theme=self.theme)
-        self.shell.mostrar(4)  # pestaña "cuentas"
+        self.shell.mostrar(5)  # pestaña "cuentas"
         self.pestana = self.shell.pestana_activa()
         self.assertEqual(self.pestana.key, "cuentas")
 

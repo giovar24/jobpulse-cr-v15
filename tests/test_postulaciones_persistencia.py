@@ -189,6 +189,84 @@ class TestPersistenciaPostulaciones(unittest.TestCase):
                 [{"estado": "contratado", "portal": "workday"}]
             )
 
+    # ------------------------------------------------ registro manual (UI)
+    def test_registro_manual_crea_la_senal_y_el_estado(self):
+        resultado = self.repository.registrar_postulacion(
+            "workday-Analyst_1212000",
+            "applied",
+            portal="manual",
+            fecha="2026-12-01 09:00:00",
+        )
+
+        self.assertEqual(resultado["casadas"], 1)
+        senales = self.repository.listar_senales_postulacion(
+            job_id="workday-Analyst_1212000"
+        )
+        self.assertEqual(len(senales), 1)
+        self.assertEqual(senales[0]["asunto"], "Registro manual")
+        self.assertEqual(senales[0]["estado"], "applied")
+        estado = self.repository.listar_postulaciones()
+        self.assertEqual(len(estado), 1)
+        self.assertEqual(estado[0]["job_id"], "workday-Analyst_1212000")
+        self.assertEqual(estado[0]["estado"], "applied")
+
+    def test_registro_manual_usa_la_plataforma_si_no_se_indica_portal(self):
+        self.repository.registrar_postulacion(
+            "workday-Analyst_1212000", "applied", fecha="2026-12-01 09:00:00"
+        )
+
+        senales = self.repository.listar_senales_postulacion(
+            job_id="workday-Analyst_1212000"
+        )
+
+        self.assertEqual(senales[0]["portal"], "workday")
+
+    def test_registro_manual_no_degrada_el_avance(self):
+        self.repository.registrar_postulacion(
+            "workday-Analyst_1212000", "interview", fecha="2026-12-01 09:00:00"
+        )
+        self.repository.registrar_postulacion(
+            "workday-Analyst_1212000", "applied", fecha="2026-12-01 10:00:00"
+        )
+
+        mapa = self.repository.estado_postulacion_por_job()
+
+        self.assertEqual(mapa["workday-Analyst_1212000"], "interview")
+
+    def test_registro_manual_rechaza_vacante_inexistente(self):
+        with self.assertRaises(ValueError):
+            self.repository.registrar_postulacion("no-existe", "applied")
+
+    def test_registro_manual_rechaza_estado_invalido(self):
+        with self.assertRaises(ValueError):
+            self.repository.registrar_postulacion(
+                "workday-Analyst_1212000", "contratado"
+            )
+
+    def test_la_senal_respeta_el_job_id_explicito(self):
+        """La UI ya sabe qué vacante marcó: no se vuelve a casar por REQID."""
+        resultado = self.repository.registrar_senales_postulacion(
+            [
+                self._senal(
+                    job_id="workday-Analyst_1212000",
+                    source_job_id="REQID-QUE-NO-EXISTE",
+                    asunto="Marcada desde Vacantes",
+                )
+            ]
+        )
+
+        self.assertEqual(resultado["casadas"], 1)
+        senales = self.repository.listar_senales_postulacion(
+            job_id="workday-Analyst_1212000"
+        )
+        self.assertEqual(len(senales), 1)
+        self.assertEqual(
+            self.repository.listar_senales_postulacion(
+                job_id="workday-Support-Engineer_1211038"
+            ),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

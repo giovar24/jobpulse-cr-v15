@@ -4,7 +4,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, datetime
 import math
 import unicodedata
 from typing import Any
@@ -17,6 +17,7 @@ from jobpulse_v15 import idiomas
 from jobpulse_v15.db import Database
 from jobpulse_v15.postulaciones import (
     ESTADOS_POSTULACION,
+    Senal,
     estado_mas_avanzado,
     etiqueta_estado,
     sin_respuesta,
@@ -1512,7 +1513,9 @@ class Repository:
         with self.database.connection() as connection:
             for senal in senales:
                 datos = self._datos_senal_postulacion(senal)
-                job_id = self._casar_senal_postulacion(connection, datos)
+                job_id = datos.get("job_id") or self._casar_senal_postulacion(
+                    connection, datos
+                )
                 if job_id:
                     casadas += 1
                 cursor = connection.execute(
@@ -1545,6 +1548,57 @@ class Repository:
                     self._actualizar_estado_postulacion(connection, job_id, datos)
         return {"guardadas": guardadas, "nuevas": nuevas, "casadas": casadas}
 
+    def registrar_postulacion(
+        self,
+        job_id: str,
+        estado: str,
+        *,
+        portal: str = "",
+        fecha: str | None = None,
+    ) -> dict[str, int]:
+        """Registra una postulación MANUAL sobre una vacante del corpus.
+
+        Es la vía de la UI («Marcar como postulada»): el estado se guarda como
+        una señal más (bitácora) y el estado actual por vacante se recalcula
+        con la MISMA regla que las señales de correo/Workday (el avance no se
+        degrada). No duplica la lógica: delega en
+        `registrar_senales_postulacion` con el `job_id` ya identificado.
+        """
+        job_id = self._required_text(job_id, "job_id")
+        if estado not in ESTADOS_POSTULACION:
+            raise ValueError(f"Estado de postulación no válido: {estado!r}.")
+        fecha = (fecha or datetime.now().strftime("%Y-%m-%d %H:%M:%S")).strip()
+        with self.database.connection() as connection:
+            fila = connection.execute(
+                "SELECT title, company FROM jobs WHERE job_id = ?", (job_id,)
+            ).fetchone()
+            if fila is None:
+                raise ValueError(f"La vacante {job_id!r} no existe.")
+            fuente = connection.execute(
+                """
+                SELECT r.source_job_id, r.source_url, s.platform_id
+                FROM job_source_records AS r
+                LEFT JOIN source_sites AS s ON s.site_id = r.site_id
+                WHERE r.job_id = ?
+                ORDER BY r.site_id, r.source_job_id
+                LIMIT 1
+                """,
+                (job_id,),
+            ).fetchone()
+        plataforma = str(fuente["platform_id"] or "") if fuente else ""
+        senal = Senal(
+            estado=estado,
+            portal=(portal or "").strip() or plataforma or "manual",
+            url=str(fuente["source_url"] or "") if fuente else "",
+            source_job_id=str(fuente["source_job_id"] or "") if fuente else "",
+            titulo=str(fila["title"] or ""),
+            empresa=str(fila["company"] or ""),
+            fecha=fecha,
+            asunto="Registro manual",
+            job_id=job_id,
+        )
+        return self.registrar_senales_postulacion([senal])
+
     @staticmethod
     def _datos_senal_postulacion(senal: Any) -> dict[str, str]:
         """Normaliza una señal (objeto o dict) a los campos que se guardan."""
@@ -1556,6 +1610,7 @@ class Repository:
         if estado not in ESTADOS_POSTULACION:
             raise ValueError(f"Estado de postulación no válido: {estado!r}.")
         return {
+            "job_id": str(get("job_id", "") or "").strip(),
             "portal": str(get("portal", "") or "otro").strip() or "otro",
             "source_job_id": str(get("source_job_id", "") or "").strip(),
             "source_url": str(get("url", "") or get("source_url", "") or "").strip(),
@@ -1665,12 +1720,16 @@ class Repository:
         *,
         portal: str | None = None,
         estado: str | None = None,
+        job_id: str | None = None,
         limite: int = 200,
     ) -> list[dict[str, Any]]:
         """Bitácora de señales (la más reciente primero)."""
         limite = self._positive_int(limite, "limite")
         condiciones: list[str] = []
         parametros: list[Any] = []
+        if job_id:
+            condiciones.append("s.job_id = ?")
+            parametros.append(job_id.strip())
         if portal:
             condiciones.append("s.portal = ?")
             parametros.append(portal.strip())

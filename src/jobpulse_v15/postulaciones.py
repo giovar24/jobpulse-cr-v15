@@ -169,6 +169,9 @@ class Senal:
     asunto: str = ""
     fecha: str = ""
     detalles: Mapping[str, Any] = field(default_factory=dict)
+    #: Vacante del corpus ya identificada (registro manual desde la UI).
+    #: Cuando viene, el repositorio NO la re-casa por `source_job_id`/URL.
+    job_id: str = ""
 
     def __post_init__(self) -> None:
         if self.estado not in ESTADOS_POSTULACION:

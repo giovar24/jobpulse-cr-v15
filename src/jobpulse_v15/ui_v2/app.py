@@ -24,6 +24,7 @@ from jobpulse_v15.ui_v2.tabs.configuracion import ConfiguracionTab
 from jobpulse_v15.ui_v2.tabs.crudos import DatosCrudosTab
 from jobpulse_v15.ui_v2.tabs.cuentas import CuentasTab
 from jobpulse_v15.ui_v2.tabs.perfil import PerfilTab
+from jobpulse_v15.ui_v2.tabs.postulaciones import PostulacionesTab
 from jobpulse_v15.ui_v2.tabs.scraping import ScrapingTab
 from jobpulse_v15.ui_v2.tabs.vacantes import VacantesTab
 from jobpulse_v15.ui_v2.theme import (
@@ -40,6 +41,7 @@ PESTANIAS: tuple[Type[BaseTab], ...] = (
     DatosCrudosTab,
     PerfilTab,
     VacantesTab,
+    PostulacionesTab,
     ScrapingTab,
     CuentasTab,
     ConfiguracionTab,

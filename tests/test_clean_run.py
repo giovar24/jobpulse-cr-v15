@@ -66,6 +66,20 @@ class TestCleanRun(unittest.TestCase):
             "INSERT INTO job_area (job_id, area_codigo, confianza, clasificado_at)"
             " VALUES ('demo-1', 'informatica', 'titulo', '2026-01-01')"
         )
+        # Firma de la segunda persona y metrica por etapa: tambien cuelgan
+        # del corpus (la firma, de `jobs` por FK) y deben irse con el.
+        self.con.execute(
+            "INSERT INTO job_match_decision (job_id, dimension, veredicto,"
+            " criterio, revisor, fecha, text_hash)"
+            " VALUES ('demo-1', 'educacion', 'no_bloqueo', 'prueba',"
+            " 'revisor-test', '2026-01-01', 'hash')"
+        )
+        self.con.execute(
+            "INSERT INTO pipeline_etapa (corrida_id, etapa, ok, duracion_ms,"
+            " avisos, requisitos, errores, iniciado_en, terminado_en)"
+            " VALUES ('pipe_test', 'analisis', 1, 1, 0, 0, 0,"
+            " '2026-01-01', '2026-01-01')"
+        )
         self.con.commit()
         self.con.close()
 
@@ -89,7 +103,8 @@ class TestCleanRun(unittest.TestCase):
         con = sqlite3.connect(self.db_path)
         for tabla in ("jobs", "job_analysis", "job_requirements",
                       "job_source_records", "source_runs", "source_job_memory",
-                      "job_match", "job_area"):
+                      "job_match", "job_area", "job_match_decision",
+                      "postulacion", "postulacion_senal", "pipeline_etapa"):
             with self.subTest(tabla=tabla):
                 self.assertEqual(
                     con.execute(f"SELECT COUNT(*) FROM {tabla}").fetchone()[0], 0

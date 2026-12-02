@@ -25,6 +25,15 @@ TABLES_TO_CLEAR = [
     # se quedan sirven de huerfanos (y `db check` reportaria violaciones FK).
     "job_match",
     "job_area",
+    # Derivados de la corrida (FK a jobs): firmas de la segunda persona de
+    # `educacion_no_confirmada`, postulaciones y su bitacora. Se limpian
+    # tambien porque cuelgan de `jobs`: conservarlas dejaria FK violadas y,
+    # como la firma va anclada al texto, con el corpus nuevo quedarian mudas.
+    "job_match_decision",
+    "postulacion_senal",
+    "postulacion",
+    # Metricas por etapa: describen corridas que se acaban de borrar.
+    "pipeline_etapa",
     # IA/enriquecimiento
     "candidate_profile_import_snapshots",
 ]
