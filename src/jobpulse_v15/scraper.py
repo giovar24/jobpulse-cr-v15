@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import time
 from typing import Any, Callable, Iterable, Sequence
 
 # platform_id -> "módulo:Clase" (import perezoso).
@@ -49,6 +50,12 @@ ESTADO_NO_EXISTE = "no_existe"
 ESTADO_CANCELADO = "cancelado"
 # O13 · Ola 3.3: el sitio pide iniciar sesion (NO esta roto).
 ESTADO_REQUIERE_LOGIN = "requiere_login"
+
+# Segundos de espera entre dos sitios SEGUIDOS de la misma plataforma.
+# Medido 2026-12-01: un barrido de 129 sitios encadena los tenants de Workday y
+# 35 de 49 acababan en 429. La pausa reparte esas peticiones; cada fetcher
+# ademas honra `Retry-After` (Workday) y su propio `request_delay`.
+PAUSA_MISMA_PLATAFORMA = 15.0
 
 
 @dataclass(frozen=True)
@@ -138,6 +145,7 @@ def ejecutar_barrido(
     database_path: str | Path | None = None,
     on_progress: Callable[[Progreso], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    pausa_entre_sitios: float = PAUSA_MISMA_PLATAFORMA,
 ) -> ResumenBarrido:
     """Barre los sitios indicados y devuelve el resumen de la corrida.
 
@@ -148,6 +156,10 @@ def ejecutar_barrido(
       debe encolarlo, nunca tocar Tk aquí).
     - ``should_stop``: si devuelve True, el barrido termina **después** del
       sitio en curso (no se corta un fetch a medias).
+    - ``pausa_entre_sitios``: segundos de espera entre dos sitios SEGUIDOS de la
+      misma plataforma. Un barrido completo encadena decenas de tenants de
+      Workday y dispara su 429 (medido 2026-12-01: 35 de 49 sitios); la pausa
+      reparte esas peticiones. 0 lo desactiva (tests).
     """
     from jobpulse_v15.db import Database
     from jobpulse_v15.ingestion import IngestionService
@@ -193,6 +205,7 @@ def ejecutar_barrido(
                                            f"Brave abierto por la UI (CDP {port})"))
 
     try:
+        plataforma_previa = ""
         for indice, (site_id, plataforma, estado) in enumerate(planes, start=1):
             if should_stop is not None and should_stop():
                 resumen.cancelado = True
@@ -205,6 +218,15 @@ def ejecutar_barrido(
                                                plataforma, "fin",
                                                _mensaje_estado(estado)))
                 continue
+
+            # Pausa entre sitios de la MISMA plataforma: un barrido completo
+            # encadena decenas de tenants de Workday y dispara su 429.
+            if (
+                pausa_entre_sitios > 0
+                and plataforma == plataforma_previa
+            ):
+                time.sleep(pausa_entre_sitios)
+            plataforma_previa = plataforma
 
             sitio = repo.get_site(site_id) or {}
             fetcher = instanciar_fetcher(plataforma)

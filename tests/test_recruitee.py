@@ -104,9 +104,7 @@ class TestRecruiteeFetcher(unittest.TestCase):
             "https://www.recruitee.com/acme",
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
-                self.fetcher.fetch({**self.site, "base_url": url})
-
-        # Invalid responses are now handled gracefully (skipped with warning)
+                self.fetcher.fetch({**self.site, "base_url": url})        # Invalid responses are now handled gracefully (skipped with warning)
         # instead of raising RecruiteeFetchError
         invalid_responses = (
             {},
@@ -121,6 +119,76 @@ class TestRecruiteeFetcher(unittest.TestCase):
                 offers = self.fetcher.fetch(self.site)
                 # Should return empty offers without raising
                 self.assertEqual(len(offers), 0)
+
+    def test_un_fallo_transitorio_se_reintenta_y_no_derrumba_el_sitio(self):
+        """Regresion 2026-12-01: SSL transitorio (cadena incompleta) -> 200.
+
+        Recruitee fallo a ratos con `CERTIFICATE_VERIFY_FAILED` y al reintentar
+        respondia 200. Un fallo transitorio no puede marcar el sitio como roto.
+        """
+        import ssl
+        from urllib.error import URLError
+
+        class _Respuesta:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+            def read(self):
+                return json.dumps({"offers": []}).encode("utf-8")
+
+        intentos = {"n": 0}
+
+        def urlopen_falso(*_args, **_kwargs):
+            intentos["n"] += 1
+            if intentos["n"] == 1:
+                raise URLError(ssl.SSLError("certificate verify failed"))
+            return _Respuesta()
+
+        fetcher = RecruiteeFetcher(espera=0.01)
+        with patch("jobpulse_v15.recruitee.urlopen", urlopen_falso), patch(
+            "jobpulse_v15.recruitee.time.sleep"
+        ) as dormir:
+            payload = fetcher._request_json("https://acme.recruitee.com/api/offers/")
+        self.assertEqual(payload, {"offers": []})
+        self.assertEqual(intentos["n"], 2)
+        dormir.assert_called_once()
+
+    def test_un_429_se_espera_y_se_reintenta(self):
+        from urllib.error import HTTPError
+
+        class _Respuesta:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+            def read(self):
+                return json.dumps({"offers": []}).encode("utf-8")
+
+        intentos = {"n": 0}
+
+        def urlopen_falso(*_args, **_kwargs):
+            intentos["n"] += 1
+            if intentos["n"] == 1:
+                raise HTTPError(
+                    "https://acme.recruitee.com/api/offers/", 429, "Too Many",
+                    {"Retry-After": "2"}, None,
+                )
+            return _Respuesta()
+
+        fetcher = RecruiteeFetcher(espera=0.01)
+        with patch("jobpulse_v15.recruitee.urlopen", urlopen_falso), patch(
+            "jobpulse_v15.recruitee.time.sleep"
+        ) as dormir:
+            payload = fetcher._request_json("https://acme.recruitee.com/api/offers/")
+        self.assertEqual(payload, {"offers": []})
+        self.assertEqual(intentos["n"], 2)
+        # Se honra `Retry-After`.
+        self.assertEqual(dormir.call_args.args[0], 2.0)
 
     def test_recruitee_cli_imports_single_site(self):
         with tempfile.TemporaryDirectory() as temp_dir:

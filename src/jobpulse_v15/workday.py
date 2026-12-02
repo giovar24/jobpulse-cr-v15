@@ -82,13 +82,39 @@ class _HtmlTextParser(HTMLParser):
 class WorkdayFetcher:
     """Consulta solo el tablero Workday configurado en el registro del sitio."""
 
-    def __init__(self, *, timeout: float = 20.0, request_delay: float = 0.15) -> None:
+    def __init__(
+        self,
+        *,
+        timeout: float = 20.0,
+        request_delay: float = 8.0,
+        reintentos_429: int = 5,
+        espera_429: float = 20.0,
+    ) -> None:
         if timeout <= 0:
             raise ValueError("timeout debe ser mayor que cero.")
-        if request_delay < 0 or request_delay > 5:
-            raise ValueError("request_delay debe estar entre 0 y 5 segundos.")
+        if request_delay < 0 or request_delay > 30:
+            raise ValueError("request_delay debe estar entre 0 y 30 segundos.")
+        if reintentos_429 < 0 or reintentos_429 > 10:
+            raise ValueError("reintentos_429 debe estar entre 0 y 10.")
+        if espera_429 <= 0 or espera_429 > 120:
+            raise ValueError("espera_429 debe estar entre 0 y 120 segundos.")
         self.timeout = timeout
+        # MEDIDO 2026-12-01 (mismo host, mismo endpoint de detalle, 10-25
+        # peticiones seguidas):
+        #   UA "JobPulse-CR-v1.5" + 1,5 s -> 5/12 OK
+        #   UA "JobPulse-CR-v1.5" + 4,0 s -> 6/12 OK
+        #   UA de navegador     + 1,5 s -> 6/12 OK
+        #   UA de navegador     + 4,0 s -> 11/12 OK
+        #   UA de navegador     + 8,0 s -> 8/10 OK
+        #   UA de navegador    + 12,0 s -> 9/10 OK
+        # El limitador de Workday no depende del User-Agent: lo que cuenta es
+        # el ritmo. 8 s entre peticiones es lo que aguanta un barrido largo; con
+        # 0,15 s (antes) el barrido completo quemaba el cupo y 35 de 49
+        # tenants acababan en 429 con 0 avisos.
         self.request_delay = request_delay
+        # 5 reintentos con `Retry-After` (y retroceso 20 s, 40 s, 80 s...).
+        self.reintentos_429 = reintentos_429
+        self.espera_429 = espera_429
 
     def fetch(
         self,
@@ -280,7 +306,7 @@ class WorkdayFetcher:
                 break
             for index, posting in enumerate(postings):
                 if not isinstance(posting, dict):
-                    # Anuncio promocional u entrada malformada: se omite y no
+                    # Anuncio promocional o entrada malformada: se omite y no
                     # mata el barrido del tablero completo.
                     logger.warning(
                         "Workday: jobPostings[%d] no es objeto; omitido.", index
@@ -297,6 +323,10 @@ class WorkdayFetcher:
                 postings_by_path[external_path] = posting
             if len(postings) < PAGE_SIZE:
                 break
+            # El listing tambien cuenta para el cupo del limitador: se espera
+            # antes de pedir la pagina siguiente.
+            if self.request_delay and page + 1 < pages:
+                time.sleep(self.request_delay)
         return list(postings_by_path.values())
 
     def _fetch_detail(self, api_url: str, external_path: str) -> dict[str, Any]:
@@ -340,9 +370,31 @@ class WorkdayFetcher:
             with urlopen(request, timeout=self.timeout) as response:
                 body = response.read()
         except HTTPError as exc:
-            raise WorkdayFetchError(
-                f"Workday devolvio HTTP {exc.code} para {url}."
-            ) from exc
+            # 429 = rate-limit de Workday. Medido 2026-12-01: al encadenar los
+            # tenants de un barrido completo, 35 de 49 acababan en 429 con 0
+            # avisos. Se honra `Retry-After` si viene y, si no, se espera con
+            # retroceso exponencial (6 s, 12 s, 24 s...) hasta `reintentos_429`.
+            intentos = 0
+            error = exc
+            while error.code == 429 and intentos < self.reintentos_429:
+                espera = self._espera_429(error, intentos)
+                logger.warning(
+                    "Workday: HTTP 429 en %s; esperando %.0fs (intento %d/%d).",
+                    url, espera, intentos + 1, self.reintentos_429,
+                )
+                time.sleep(espera)
+                intentos += 1
+                try:
+                    with urlopen(request, timeout=self.timeout) as response:
+                        body = response.read()
+                    error = None
+                    break
+                except HTTPError as reintento:
+                    error = reintento
+            if error is not None:
+                raise WorkdayFetchError(
+                    f"Workday devolvio HTTP {error.code} para {url}."
+                ) from error
         except (URLError, TimeoutError, OSError, HTTPException) as exc:
             raise WorkdayFetchError(
                 f"No se pudo conectar con Workday para {url}: {exc}"
@@ -359,6 +411,21 @@ class WorkdayFetcher:
                 f"Workday devolvio una respuesta no-objeto para {url}."
             )
         return decoded
+
+    @staticmethod
+    def _espera_429(error: HTTPError, intento: int) -> float:
+        """Segundos a esperar tras un 429: `Retry-After` si viene, si no 20·2^n."""
+        cabecera = None
+        try:
+            cabecera = error.headers.get("Retry-After") if error.headers else None
+        except Exception:  # noqa: BLE001 - la cabecera es opcional
+            cabecera = None
+        if cabecera:
+            try:
+                return min(float(str(cabecera).strip()), 120.0)
+            except ValueError:
+                pass
+        return min(20.0 * (2 ** intento), 120.0)
 
     @staticmethod
     def _parse_board_url(base_url: Any) -> tuple[str, str, str]:

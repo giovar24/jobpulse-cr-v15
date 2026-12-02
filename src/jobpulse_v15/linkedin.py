@@ -54,6 +54,14 @@ _MAX_PAGES = 10
 LISTADO_URL = "https://www.linkedin.com/jobs/search/"
 # Resultados por pagina en el listado publico.
 RESULTADOS_POR_PAGINA = 25
+# Endpoint de FRAGMENTOS que usa la web publica para paginar el listado. Sirve
+# de respaldo cuando `LISTADO_URL` responde 429: medido 2026-12-01, con el
+# listado en 429 este endpoint seguia devolviendo 200 con 10 tarjetas
+# (`base-card` + `base-search-card`, mismo HTML que parsea `_listado_desde_html`).
+# Si el bloqueo por IP es total, tambien responde 429: es respaldo, no magia.
+GUEST_API_URL = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
+# Avisos por fragmento (lo fija LinkedIn, no se configura).
+RESULTADOS_POR_FRAGMENTO = 10
 
 # Selectores de tarjeta, del mas estable al mas especifico. LinkedIn cambia
 # las clases de vez en cuando: por eso se aceptan varias.
@@ -457,8 +465,13 @@ class LinkedInFetcher:
         if pages < 1 or pages > _MAX_PAGES:
             raise ValueError(f"pages debe estar entre 1 y {_MAX_PAGES}.")
 
-        search_term = search_text or site.get("site_config", {}).get("search_text") or "Soporte Técnico"
-        location = site.get("country") or "Costa Rica"
+        config = site.get("site_config") or {}
+        search_term = search_text or config.get("search_text") or "Soporte Técnico"
+        # La BUSQUEDA va por nombre de pais, no por codigo ISO: el sitio guarda
+        # `country = "CR"` y `location=CR` no devuelve NADA (verificado
+        # 2026-12-01: 0 tarjetas con "CR" frente a 10 con "Costa Rica"). Los
+        # demas fetchers ya usan `country_query`; aqui se sigue el mismo patron.
+        location = config.get("country_query") or "Costa Rica"
         skipped_ids = skip_source_job_ids or set()
         site_id = str(site.get("site_id") or "linkedin")
 
@@ -467,8 +480,16 @@ class LinkedInFetcher:
             headers=self.headers, timeout=20.0, follow_redirects=True
         ) as client:
             # 1) Listado por HTTP (el que hoy funciona: `div.base-card` +
-            #    JSON-LD `ItemList`).
+            #    JSON-LD `ItemList`). Si viene vacio (429 del listado), se
+            #    pide el mismo listado por el endpoint de fragmentos.
             tarjetas = await self._listar_http(client, search_term, location, pages)
+            if not tarjetas:
+                logger.warning(
+                    "LinkedIn: listado vacio; se prueba el endpoint de fragmentos."
+                )
+                tarjetas = await self._listar_fragmentos(
+                    client, search_term, location, pages
+                )
 
             # 2) El navegador con la sesion de Brave suma lo que traiga
             #    encima (y es el unico que puede pasar un authwall). Si no
@@ -587,6 +608,73 @@ class LinkedInFetcher:
             if not filtradas:
                 break
             tarjetas.extend(filtradas)
+        return tarjetas
+
+    async def _listar_fragmentos(
+        self,
+        client: httpx.AsyncClient,
+        search_term: str,
+        location: str,
+        pages: int,
+    ) -> List[Dict[str, Any]]:
+        """Respaldo del listado con el endpoint de fragmentos de la web publica.
+
+        Devuelve 10 avisos por peticion (`start` de 10 en 10), asi que se piden
+        los tramos necesarios para cubrir ``pages * RESULTADOS_POR_PAGINA``.
+        Se usa cuando el listado normal no trajo NADA (tipicamente un 429):
+        mismo HTML de tarjetas, mismo parser.
+
+        Ante un 429 se espera y se reintenta el MISMO tramo; si no cede, se
+        corta y se devuelve lo que haya (mejor unos pocos avisos que ninguno).
+        """
+        objetivo = pages * RESULTADOS_POR_PAGINA
+        tarjetas: List[Dict[str, Any]] = []
+        vistos: set[str] = set()
+        inicio = 0
+        while inicio < objetivo:
+            url = (
+                f"{GUEST_API_URL}?keywords={quote_plus(search_term)}"
+                f"&location={quote_plus(location)}&start={inicio}"
+            )
+            response = None
+            for intento in range(3):
+                try:
+                    response = await client.get(url)
+                except Exception as exc:  # noqa: BLE001 - la red puede fallar
+                    logger.warning("LinkedIn: fallo HTTP en %s: %s", url, exc)
+                    response = None
+                    break
+                if response.status_code != 429:
+                    break
+                espera = 8.0 * (intento + 1)
+                logger.warning(
+                    "LinkedIn: 429 en los fragmentos (start=%d); esperando %.0fs.",
+                    inicio, espera,
+                )
+                await asyncio.sleep(espera)
+            if response is None:
+                break
+            if response.status_code != 200:
+                logger.warning(
+                    "LinkedIn: HTTP %s en los fragmentos (start=%d).",
+                    response.status_code, inicio,
+                )
+                break
+            nuevas = _listado_desde_html(response.text)
+            agregadas = 0
+            for item in nuevas:
+                clave = item.get("job_id") or item.get("link") or ""
+                if not clave or clave in vistos:
+                    continue
+                vistos.add(clave)
+                tarjetas.append(item)
+                agregadas += 1
+            # Un fragmento vacio o repetido significa que ya no hay mas.
+            if not agregadas:
+                break
+            inicio += RESULTADOS_POR_FRAGMENTO
+            if self.request_delay and inicio < objetivo:
+                await asyncio.sleep(self.request_delay)
         return tarjetas
 
     async def _listar_navegador(

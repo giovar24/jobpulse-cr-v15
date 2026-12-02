@@ -183,9 +183,11 @@ class _ClienteSerie:
     def __init__(self, respuestas) -> None:
         self._respuestas = list(respuestas)
         self.llamadas = 0
+        self.urls: list[str] = []
 
     async def get(self, url: str):
         self.llamadas += 1
+        self.urls.append(url)
         if not self._respuestas:
             raise AssertionError("llamada de mas al cliente falso")
         return self._respuestas.pop(0)
@@ -221,6 +223,62 @@ class TestListadoHttp(unittest.TestCase):
         self.assertEqual(tarjetas, [])
 
 
+class TestListadoFragmentos(unittest.TestCase):
+    """Respaldo del listado: endpoint de fragmentos (`seeMoreJobPostings`).
+
+    Regresion 2026-12-01: con el listado publico en 429 el barrido daba 0
+    avisos aunque este endpoint seguia respondiendo 200 con el mismo HTML.
+    """
+
+    def setUp(self) -> None:
+        self.fetcher = LinkedInFetcher(request_delay=0)
+
+    def test_pide_los_tramos_de_diez_en_diez(self):
+        cliente = _ClienteSerie(
+            [_Respuesta(200, HTML_LISTADO), _Respuesta(200, "")]
+        )
+        tarjetas = asyncio.run(
+            self.fetcher._listar_fragmentos(cliente, "Soporte", "Costa Rica", 1)
+        )
+
+        self.assertEqual(len(tarjetas), 2)
+        self.assertEqual(cliente.llamadas, 2)
+        self.assertIn("seeMoreJobPostings", cliente.urls[0])
+        self.assertIn("start=0", cliente.urls[0])
+        self.assertIn("start=10", cliente.urls[1])
+
+    def test_un_fragmento_repetido_corta_la_paginacion(self):
+        cliente = _ClienteSerie([_Respuesta(200, HTML_LISTADO)] * 3)
+        tarjetas = asyncio.run(
+            self.fetcher._listar_fragmentos(cliente, "Soporte", "Costa Rica", 3)
+        )
+
+        self.assertEqual(len(tarjetas), 2)
+        self.assertEqual(cliente.llamadas, 2)
+
+    def test_un_429_se_reintenta_el_mismo_tramo(self):
+        cliente = _ClienteSerie(
+            [_Respuesta(429), _Respuesta(200, HTML_LISTADO), _Respuesta(200, "")]
+        )
+        with patch("jobpulse_v15.linkedin.asyncio.sleep", new=_noop_async):
+            tarjetas = asyncio.run(
+                self.fetcher._listar_fragmentos(cliente, "Soporte", "Costa Rica", 1)
+            )
+
+        self.assertEqual(len(tarjetas), 2)
+        self.assertEqual(cliente.urls[0], cliente.urls[1])
+
+    def test_un_429_que_no_cede_corta_sin_romper(self):
+        cliente = _ClienteSerie([_Respuesta(429)] * 3)
+        with patch("jobpulse_v15.linkedin.asyncio.sleep", new=_noop_async):
+            tarjetas = asyncio.run(
+                self.fetcher._listar_fragmentos(cliente, "Soporte", "Costa Rica", 2)
+            )
+
+        self.assertEqual(tarjetas, [])
+        self.assertEqual(cliente.llamadas, 3)
+
+
 class TestFetch(unittest.TestCase):
     """El fetch une listado + detalle y respeta lo descartado a mano."""
 
@@ -232,9 +290,16 @@ class TestFetch(unittest.TestCase):
             "site_config": {"search_text": "Soporte Técnico"},
         }
 
-    def _patch(self, http_items, navegador_items=(), muro=False, cookies=None):
+    def _patch(self, http_items, navegador_items=(), muro=False, cookies=None,
+               fragmentos_items=None):
         return (
             patch.object(self.fetcher, "_listar_http", return_value=list(http_items)),
+            patch.object(
+                self.fetcher, "_listar_fragmentos",
+                return_value=list(
+                    http_items if fragmentos_items is None else fragmentos_items
+                ),
+            ),
             patch.object(
                 self.fetcher, "_listar_navegador",
                 return_value=(list(navegador_items), dict(cookies or {}), muro),
@@ -247,8 +312,8 @@ class TestFetch(unittest.TestCase):
 
     def test_el_fetch_devuelve_las_ofertas_del_listado(self):
         tarjetas = _listado_desde_html(HTML_LISTADO)
-        http_mock, nav_mock, det_mock = self._patch(tarjetas)
-        with http_mock, nav_mock, det_mock:
+        http_mock, frag_mock, nav_mock, det_mock = self._patch(tarjetas)
+        with http_mock, frag_mock, nav_mock, det_mock:
             ofertas = asyncio.run(self.fetcher.fetch(self.site, pages=1))
         self.assertEqual(len(ofertas), 2)
         self.assertEqual(ofertas[0]["source_job_id"], "4474290121")
@@ -257,10 +322,99 @@ class TestFetch(unittest.TestCase):
         self.assertEqual(ofertas[0]["job"]["date_published"], "2026-11-03")
         self.assertEqual(ofertas[0]["job"]["description_raw"], "Descripcion del aviso.")
 
+    def test_si_el_listado_vino_vacio_se_usa_el_respaldo_de_fragmentos(self):
+        """Regresion 2026-12-01: el 429 del listado dejaba el barrido en 0."""
+        tarjetas = _listado_desde_html(HTML_LISTADO)
+        with (
+            patch.object(self.fetcher, "_listar_http", return_value=[]),
+            patch.object(
+                self.fetcher, "_listar_fragmentos", return_value=tarjetas
+            ) as frag,
+            patch.object(
+                self.fetcher, "_listar_navegador", return_value=([], {}, False)
+            ),
+            patch.object(
+                self.fetcher, "_fetch_details_guest",
+                return_value=({"description": "Descripcion del aviso."}, False),
+            ),
+        ):
+            ofertas = asyncio.run(self.fetcher.fetch(self.site, pages=1))
+            # `with ... as x` borra el nombre al salir: se comprueba dentro.
+            self.assertTrue(frag.called)
+
+        self.assertEqual(len(ofertas), 2)
+        self.assertEqual(ofertas[0]["source_job_id"], "4474290121")
+
+    def test_con_listado_no_se_pide_el_respaldo(self):
+        tarjetas = _listado_desde_html(HTML_LISTADO)
+        with (
+            patch.object(self.fetcher, "_listar_http", return_value=tarjetas),
+            patch.object(
+                self.fetcher, "_listar_fragmentos", return_value=[]
+            ) as frag,
+            patch.object(
+                self.fetcher, "_listar_navegador", return_value=([], {}, False)
+            ),
+            patch.object(
+                self.fetcher, "_fetch_details_guest",
+                return_value=({"description": "Descripcion del aviso."}, False),
+            ),
+        ):
+            asyncio.run(self.fetcher.fetch(self.site, pages=1))
+            self.assertFalse(frag.called)
+
+    def test_la_busqueda_usa_el_nombre_del_pais_no_el_codigo_iso(self):
+        """Regresion 2026-12-01: con `country='CR'` la busqueda daba 0 avisos.
+
+        El sitio guarda el codigo ISO (`CR`); `location=CR` no devuelve
+        tarjetas, `location=Costa Rica` si. Los demas fetchers ya usan
+        `country_query`: aqui se sigue el mismo patron.
+        """
+        tarjetas = _listado_desde_html(HTML_LISTADO)
+        sitio = dict(self.site, country="CR")
+        with (
+            patch.object(
+                self.fetcher, "_listar_http", return_value=tarjetas
+            ) as http,
+            patch.object(self.fetcher, "_listar_fragmentos", return_value=[]),
+            patch.object(
+                self.fetcher, "_listar_navegador", return_value=([], {}, False)
+            ),
+            patch.object(
+                self.fetcher, "_fetch_details_guest",
+                return_value=({"description": "x"}, False),
+            ),
+        ):
+            asyncio.run(self.fetcher.fetch(sitio, pages=1))
+            self.assertEqual(http.call_args.args[1:4], ("Soporte Técnico", "Costa Rica", 1))
+
+    def test_country_query_del_sitio_manda_sobre_el_codigo(self):
+        tarjetas = _listado_desde_html(HTML_LISTADO)
+        sitio = dict(
+            self.site,
+            country="CR",
+            site_config={"search_text": "Soporte Técnico", "country_query": "Panamá"},
+        )
+        with (
+            patch.object(
+                self.fetcher, "_listar_http", return_value=tarjetas
+            ) as http,
+            patch.object(self.fetcher, "_listar_fragmentos", return_value=[]),
+            patch.object(
+                self.fetcher, "_listar_navegador", return_value=([], {}, False)
+            ),
+            patch.object(
+                self.fetcher, "_fetch_details_guest",
+                return_value=({"description": "x"}, False),
+            ),
+        ):
+            asyncio.run(self.fetcher.fetch(sitio, pages=1))
+            self.assertEqual(http.call_args.args[2], "Panamá")
+
     def test_lo_que_el_usuario_descarto_no_vuelve(self):
         tarjetas = _listado_desde_html(HTML_LISTADO)
-        http_mock, nav_mock, det_mock = self._patch(tarjetas)
-        with http_mock, nav_mock, det_mock:
+        http_mock, frag_mock, nav_mock, det_mock = self._patch(tarjetas)
+        with http_mock, frag_mock, nav_mock, det_mock:
             ofertas = asyncio.run(
                 self.fetcher.fetch(
                     self.site, pages=1, skip_source_job_ids={"4474290121"}
@@ -279,8 +433,8 @@ class TestFetch(unittest.TestCase):
             "fecha_publicacion": "2026-11-01",
             "link": "https://www.linkedin.com/jobs/view/puesto-9999999999",
         }
-        http_mock, nav_mock, det_mock = self._patch(tarjetas, [extra])
-        with http_mock, nav_mock, det_mock:
+        http_mock, frag_mock, nav_mock, det_mock = self._patch(tarjetas, [extra])
+        with http_mock, frag_mock, nav_mock, det_mock:
             ofertas = asyncio.run(self.fetcher.fetch(self.site, pages=1))
         self.assertEqual(len(ofertas), 3)
         ids = {o["source_job_id"] for o in ofertas}
@@ -313,14 +467,14 @@ class TestFetch(unittest.TestCase):
         self.assertEqual([o["source_job_id"] for o in ofertas], ["4474290121"])
 
     def test_sin_avisos_no_hay_ofertas(self):
-        http_mock, nav_mock, det_mock = self._patch([])
-        with http_mock, nav_mock, det_mock:
+        http_mock, frag_mock, nav_mock, det_mock = self._patch([])
+        with http_mock, frag_mock, nav_mock, det_mock:
             ofertas = asyncio.run(self.fetcher.fetch(self.site, pages=1))
         self.assertEqual(len(ofertas), 0)
 
     def test_un_muro_de_login_sin_avisos_es_el_estado_requiere_login(self):
-        http_mock, nav_mock, det_mock = self._patch([], muro=True)
-        with http_mock, nav_mock, det_mock:
+        http_mock, frag_mock, nav_mock, det_mock = self._patch([], muro=True)
+        with http_mock, frag_mock, nav_mock, det_mock:
             with self.assertRaises(RequiereLoginError):
                 asyncio.run(self.fetcher.fetch(self.site, pages=1))
 

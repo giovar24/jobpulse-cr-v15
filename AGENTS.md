@@ -10,12 +10,14 @@ caro de descubrir**; lo puntual vive en los handoffs.
    tabla de objetivos O1–O14 + Ola 6, pendiente inmediato). Arquitectura:
    `DESARROLLO_v15.md` (comparación histórica; sus conteos de tests/esquema
    están viejos — manda el handoff).
-2. Repo **propio e independiente**: el v1.x en `D:\Proyectos\jobpulse_cr` está
+2. Lee **`docs/SCRAPING_ESTADO.md`** (qué funciona y qué no en el scraping,
+   correcciones medidas que NO revertir). Actualízala si tocas scrapers.
+3. Repo **propio e independiente**: el v1.x en `D:\Proyectos\jobpulse_cr` está
    **congelado** (solo lectura) y sus comandos (`main.py`, `unittest`,
    `tools/auditar.py`) NO aplican aquí. La rama `fork-v15` del repo viejo
    conserva una password de ANE: jamás la pushees.
-3. **No pushear sin confirmación del usuario.**
-4. Al cerrar sesión ("vamos a otra sesión"): escribir
+4. **No pushear sin confirmación del usuario.**
+5. Al cerrar sesión ("vamos a otra sesión"): escribir
    `docs/HANDOFF_SESION_YYYY-MM-DD[_turno].md` (TL;DR, lo hecho, decisiones,
    tabla de objetivos, cómo retomar, archivos clave, contexto, pendiente
    inmediato) y **commitear**.
@@ -25,6 +27,7 @@ caro de descubrir**; lo puntual vive en los handoffs.
 | Documento | Qué es |
 |---|---|
 | `docs/HANDOFF_SESION_*.md` | Bitácora por sesión (empieza por el más nuevo) |
+| `docs/SCRAPING_ESTADO.md` | **Leer al iniciar sesión**: qué funciona y qué no en el scraping |
 | `docs/SITIOS_PROBLEMATICOS.md` | ANE / Indeed / LinkedIn / Elempleo: login-wall, CDP |
 | `docs/IA_ENRIQUECIMIENTO.md` | Pase IA: modelo local, caché, depuración |
 | `docs/MOTOR_VIABILIDAD.md` | Viabilidad = **ajuste técnico**, no probabilidad |
@@ -266,6 +269,14 @@ incompleta.
   / 0 429 → `request_delay` = 1,5 s por defecto y ante 429 se espera y se
   reintenta (sin probar la URL alternativa). Sesión: login **manual**
   (el auto-login dispara CAPTCHA/2FA).
+  **Si el listado viene vacío (429 que no cede), el fetcher pide el MISMO
+  listado al endpoint de fragmentos `jobs-guest/jobs/api/seeMoreJobPostings`
+  (10 avisos por petición, `start` de 10 en 10, mismo parser de tarjetas).
+  Medido 2026-12-01: con `/jobs/search/` en 429 el de fragmentos seguía en 200;
+  con el bloqueo por IP de verdad también cae, así que es respaldo, no magia.
+  Ojo: el navegador **con sesión** recibe la SPA nueva (`/jobs/search-results/`,
+  clases CSS generadas tipo `gbakvb`) y ahí `div.base-card` **no** existe → el
+  refuerzo por navegador devuelve 0 tarjetas aunque haya 99+ resultados.
 - **Indeed**: SSO Google; el popup de alertas intercepta clics (ya resuelto en
   `_cerrar_popups`; si aparece uno nuevo, añadir su selector).
 - **Selectores verificados en vivo (2026-11-05/06) —LinkedIn 60 avisos,

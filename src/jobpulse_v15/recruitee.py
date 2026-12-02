@@ -5,6 +5,7 @@ from html.parser import HTMLParser
 import json
 import logging
 import re
+import time
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -57,10 +58,18 @@ class _TextParser(HTMLParser):
 class RecruiteeFetcher:
     """Consulta un tablero Recruitee y adapta sus vacantes al formato v1.5."""
 
-    def __init__(self, *, timeout: float = 20.0) -> None:
+    def __init__(
+        self, *, timeout: float = 20.0, reintentos: int = 3, espera: float = 3.0
+    ) -> None:
         if timeout <= 0:
             raise ValueError("timeout debe ser mayor que cero.")
+        if reintentos < 0 or reintentos > 10:
+            raise ValueError("reintentos debe estar entre 0 y 10.")
+        if espera <= 0 or espera > 60:
+            raise ValueError("espera debe estar entre 0 y 60 segundos.")
         self.timeout = timeout
+        self.reintentos = reintentos
+        self.espera = espera
 
     def fetch(
         self,
@@ -202,26 +211,70 @@ class RecruiteeFetcher:
             url,
             headers={"Accept": "application/json", "User-Agent": "JobPulse-CR/1.5"},
         )
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except HTTPError as exc:
-            raise RecruiteeFetchError(
-                f"Recruitee respondio HTTP {exc.code}."
-            ) from exc
-        except (
-            URLError,
-            TimeoutError,
-            OSError,
-            UnicodeDecodeError,
-            json.JSONDecodeError,
-        ) as exc:
-            raise RecruiteeFetchError(
-                f"No se pudo consultar Recruitee: {exc}"
-            ) from exc
+        # Reintentos: medido 2026-12-01, Recruitee fallaba a ratos con
+        # `SSL: CERTIFICATE_VERIFY_FAILED` (cadena incompleta del balanceador)
+        # y al reintentar respondia 200. Un fallo transitorio no debe marcar
+        # el sitio como roto ni perder su barrido entero.
+        intento = 0
+        while True:
+            try:
+                with urlopen(request, timeout=self.timeout) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                break
+            except HTTPError as exc:
+                if exc.code == 429 and intento < self.reintentos:
+                    espera = self._espera_429(exc, intento)
+                    logger.warning(
+                        "Recruitee: HTTP 429; esperando %.0fs (intento %d/%d).",
+                        espera, intento + 1, self.reintentos,
+                    )
+                    time.sleep(espera)
+                    intento += 1
+                    continue
+                raise RecruiteeFetchError(
+                    f"Recruitee respondio HTTP {exc.code}."
+                ) from exc
+            except (
+                URLError,
+                TimeoutError,
+                OSError,
+                UnicodeDecodeError,
+            ) as exc:
+                if intento < self.reintentos:
+                    espera = self.espera * (2 ** intento)
+                    logger.warning(
+                        "Recruitee: fallo transitorio (%s); esperando %.0fs "
+                        "(intento %d/%d).",
+                        type(exc).__name__, espera, intento + 1, self.reintentos,
+                    )
+                    time.sleep(espera)
+                    intento += 1
+                    continue
+                raise RecruiteeFetchError(
+                    f"No se pudo consultar Recruitee: {exc}"
+                ) from exc
+            except json.JSONDecodeError as exc:
+                raise RecruiteeFetchError(
+                    f"Recruitee devolvio JSON no valido: {exc}"
+                ) from exc
         if not isinstance(payload, dict):
             raise RecruiteeFetchError("La respuesta Recruitee debe ser un objeto.")
         return payload
+
+    @staticmethod
+    def _espera_429(error: HTTPError, intento: int) -> float:
+        """Segundos a esperar tras un 429: `Retry-After` si viene, si no 3·2^n."""
+        cabecera = None
+        try:
+            cabecera = error.headers.get("Retry-After") if error.headers else None
+        except Exception:  # noqa: BLE001 - la cabecera es opcional
+            cabecera = None
+        if cabecera:
+            try:
+                return min(float(str(cabecera).strip()), 60.0)
+            except ValueError:
+                pass
+        return min(3.0 * (2 ** intento), 60.0)
 
     @classmethod
     def _html_to_text(cls, value: str) -> str:

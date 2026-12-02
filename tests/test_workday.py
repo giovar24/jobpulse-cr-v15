@@ -266,6 +266,66 @@ class TestWorkdayFetcher(unittest.TestCase):
             with self.assertRaisesRegex(WorkdayFetchError, "jobPostings"):
                 self.fetcher.fetch(self.site)
 
+    def test_un_429_se_espera_y_se_reintenta(self):
+        """Regresion 2026-12-01: Workday devolvia 429 y tumbaba el sitio.
+
+        Con 35 de 49 tenants en 429 el barrido perdia el multinacional. Ahora
+        se espera (honrando `Retry-After`) y se reintenta con retroceso.
+        """
+        from urllib.error import HTTPError
+
+        class _Respuesta:
+            def __init__(self, cuerpo: bytes):
+                self._cuerpo = cuerpo
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+            def read(self):
+                return self._cuerpo
+
+        cuerpo = json.dumps({"jobPostings": []}).encode("utf-8")
+        intentos = {"n": 0}
+
+        def urlopen_falso(*_args, **_kwargs):
+            intentos["n"] += 1
+            if intentos["n"] == 1:
+                raise HTTPError(
+                    "https://intel.example/job/1", 429, "Too Many",
+                    {"Retry-After": "3"}, None,
+                )
+            return _Respuesta(cuerpo)
+
+        fetcher = WorkdayFetcher(request_delay=0)
+        with patch("jobpulse_v15.workday.urlopen", urlopen_falso), patch(
+            "jobpulse_v15.workday.time.sleep"
+        ) as dormir:
+            payload = fetcher._request_json(
+                "https://intel.example/job/1", method="GET"
+            )
+        self.assertEqual(payload, {"jobPostings": []})
+        self.assertEqual(intentos["n"], 2)
+        # Se honra `Retry-After` (3 s), no el retroceso por defecto.
+        self.assertEqual(dormir.call_args.args[0], 3.0)
+
+    def test_si_el_429_no_cede_es_error_del_sitio(self):
+        from urllib.error import HTTPError
+
+        def urlopen_falso(*_args, **_kwargs):
+            raise HTTPError(
+                "https://intel.example/job/1", 429, "Too Many", {}, None
+            )
+
+        fetcher = WorkdayFetcher(request_delay=0, reintentos_429=2, espera_429=0.01)
+        with patch("jobpulse_v15.workday.urlopen", urlopen_falso), patch(
+            "jobpulse_v15.workday.time.sleep"
+        ):
+            with self.assertRaisesRegex(WorkdayFetchError, "429"):
+                fetcher._request_json("https://intel.example/job/1", method="GET")
+
     def test_cli_fetch_is_explicit_and_persists_to_v15(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             database = Database(Path(temp_dir) / "cli.db")

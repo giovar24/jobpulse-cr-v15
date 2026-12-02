@@ -71,6 +71,9 @@ class TestEjecutarBarrido(unittest.TestCase):
 
     def _barrer(self, ids, fetcher=None, **kwargs):
         fetcher = fetcher or FetcherFalso([_oferta("REQ-1")])
+        # Pausa 0: la pausa entre sitios de la misma plataforma es de
+        # produccion (evita el 429 de Workday); en tests no debe dormir.
+        kwargs.setdefault("pausa_entre_sitios", 0)
         with unittest.mock.patch.object(scraper, "instanciar_fetcher",
                                         return_value=fetcher):
             return scraper.ejecutar_barrido(
@@ -135,6 +138,27 @@ class TestEjecutarBarrido(unittest.TestCase):
         etapas = [e.etapa for e in eventos]
         self.assertIn("inicio", etapas)
         self.assertIn("fin", etapas)
+
+    def test_pausa_entre_sitios_de_la_misma_plataforma(self):
+        """Regresion 2026-12-01: encadenar tenants de Workday dispara su 429.
+
+        La pausa va SOLO entre sitios seguidos de la misma plataforma (la que
+        comparte el mismo limitador de peticiones).
+        """
+        self.repository.register_site(
+            "intel-cr-2", "workday", "Intel Careers CR 2",
+            "https://intel2.example.test", company_name="Intel", country="CR",
+        )
+        with unittest.mock.patch.object(scraper.time, "sleep") as dormir:
+            self._barrer(["intel-cr", "intel-cr-2"], pausa_entre_sitios=1.5)
+        self.assertEqual(dormir.call_count, 1)
+        self.assertEqual(dormir.call_args.args[0], 1.5)
+
+    def test_sin_pausa_entre_plataformas_distintas(self):
+        """Cada plataforma tiene su propio limitador: no hay que esperar."""
+        with unittest.mock.patch.object(scraper.time, "sleep") as dormir:
+            self._barrer(["intel-cr", "acme-cr"], pausa_entre_sitios=1.5)
+        dormir.assert_not_called()
 
 
 class TestHelpers(unittest.TestCase):
