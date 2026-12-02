@@ -3,20 +3,26 @@
 > **LEER AL INICIAR CADA SESIÓN** (antes de tocar scrapers, `site_config` o el
 > barrido). Esta nota existe para no borrar ni dañar lo que ya funciona.
 > Si algo cambia, ACTUALIZAR esta nota al final de la sesión. Fecha de la
-> última medición real: **2026-12-01**.
+> última medición real: **2026-12-02** (barrido limpio completo).
 
-## Veredicto por plataforma (medido 2026-12-01)
+## Veredicto por plataforma (medido 2026-12-02)
+
+Barrido limpio completo (129 sitios desde la UI v2): **121/129 sin error,
+558 avisos nuevos, 7 errores** (todos Workday) + ANE en `requires_login`.
+Por plataforma: workday **204**, harvie 154, linkedin **60**, elempleo 50,
+indeed 30, greenhouse 15, recruitee **14**, cinde 13, workable 7, ashby 6,
+successfactors 4, procomer 1.
 
 | Plataforma | Estado | Notas |
 |---|---|---|
 | cinde, procomer | ✅ OK | API pública (GraphQL/REST), sin navegador. |
 | greenhouse, ashby, workable, lever, successfactors | ✅ OK | Tableros ATS; los 429/errores viejos eran del rate-limit global del barrido. |
-| harvie | ✅ OK | 155 avisos en el barrido del 2026-12-01. |
+| harvie | ✅ OK | 154 avisos en el barrido limpio del 2026-12-02. |
 | elempleo | ✅ OK | CDP + selectores `.result-item` (ver AGENTS.md). |
 | indeed | ✅ OK (con Brave) | 30 avisos; necesita Brave bajo CDP y cerrar el Brave diario sin CDP. |
 | linkedin | ✅ OK (arreglado 2026-12-01) | **60 avisos**. Ver correcciones abajo: la causa del 0 avisos era `location=CR` (código ISO) y no el 429. |
-| workday | ⚠️ LENTO pero funcional | 51 sitios. Rate-limit 429 agresivo (ver mediciones). Con el ritmo nuevo sale, tarda HORAS. |
-| recruitee | ✅ OK (con reintentos) | SSL transitorio (`CERTIFICATE_VERIFY_FAILED`) a ratos; al reintentar responde 200. Ya tiene reintentos. |
+| workday | ⚠️ LENTO pero funcional | **204 avisos de 51 sitios** con el ritmo nuevo (8 s + reintentos); 7 sitios siguen en error. Tarda ~2 h. |
+| recruitee | ✅ OK (con reintentos) | SSL transitorio (`CERTIFICATE_VERIFY_FAILED`) a ratos; al reintentar responde 200. Ya tiene reintentos. 14 avisos. |
 | ane | 🔑 requiere login | Cookie de sesión caducada → `login_ane.py --mantener-abierto` y barrer de inmediato. NO es un sitio roto. |
 
 ## Correcciones del 2026-12-01 — NO REVERTIR
@@ -54,7 +60,10 @@
 - El listing (`POST /jobs`) NO trae descripción: los detalles son obligatorios,
   no hay forma de saltárselos.
 - Coste medido con el ritmo nuevo: ~20 ofertas por sitio en 2-9 min → barrido
-  completo de 51 tenants ≈ **2-4 horas**. Es el precio de no quemar la IP.
+  completo de 51 tenants ≈ **2 horas** (el 2026-12-02 el barrido completo de
+  129 sitios duró 2 h 04 min y sacó 204 avisos de Workday; quedaron 7 sitios
+  en error: abb, accenture, astrazeneca, gsknch, ing, roche, safeguardglobal —
+  los que más tiempo estuvieron esperando retrocesos de 120 s).
 
 ## Límites conocidos (no arreglar a ciegas)
 
