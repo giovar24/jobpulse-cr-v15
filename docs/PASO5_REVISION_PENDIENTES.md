@@ -1,4 +1,4 @@
-# Paso 5 — HOJA DE REVISIÓN PENDIENTE (corrida `20261202_115023`)
+# Paso 5 — HOJA DE REVISIÓN PENDIENTE (corrida `20261202_150735`)
 
 > Documento GENERADO por `generar_revision_pendientes.py` — los textos
 > son **literales de la BD**; el veredicto es el de la **segunda

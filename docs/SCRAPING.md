@@ -413,15 +413,16 @@ incompleta del balanceador); al reintentar responde 200. Tiene reintentos
 (3 intentos, retroceso 3·2^n) y 429 honra `Retry-After`. **No marcar el sitio
 como roto por un fallo SSL aislado.**
 
-## Estado del barrido de referencia (2026-12-02, barrido limpio completo)
+## Estado del barrido de referencia (2026-12-02, tras recuperación)
 
-129 sitios desde la UI v2: **121/129 sin error, 558 avisos, 7 errores** (todos
-Workday: abb, accenture, astrazeneca, gsknch, ing, roche, safeguardglobal) +
-ANE en `requires_login`.
+Corpus final del día: **681 avisos**. El barrido limpio completo (129 sitios,
+07:22-09:26) dio 121/129 sin error y 558 avisos; el re-barrido selectivo de
+los 8 sitios fallidos (13:01-14:05) sumó **123 avisos más**:
 
 | Fuente | Avisos | Notas |
 |---|---|---|
-| Workday | **204** | 51 sitios; 7 en error por 429 tras agotar reintentos |
+| Workday | **207** | 51 sitios; re-intento recuperó astrazeneca e ing |
+| **ANE** | **120** | `login_ane.py --mantener-abierto` + barrer de inmediato: **funciona siempre** (sesión guardada en `data/usuario/sesiones/ane.json`) |
 | Harvie | 154 | API |
 | LinkedIn | **60** | S2 resuelta (ver arriba) |
 | Elempleo | 50 | CDP |
@@ -429,7 +430,10 @@ ANE en `requires_login`.
 | Greenhouse | 15 | ATS |
 | Recruitee | **14** | con reintentos SSL |
 | Cinde / Workable / Ashby / SuccessFactors / Procomer | 13 / 7 / 6 / 4 / 1 | API/ATS |
-| ANE | 0 (`requires_login`) | NO está roto: `login_ane.py --mantener-abierto` y barrer de inmediato |
+
+**Quedan en 429 (reintentar otro día, IP fría):** accenture, fourseasons,
+roche, safeguardglobal. `workday-abb` está sano con 0 vacantes CR ahora
+(`zero_results`, no es error).
 
 ## Bugs sistémicos corregidos en este ciclo (memoria)
 

@@ -1,4 +1,4 @@
-# Paso 5 — Evidencia del bloqueante educativo (corrida `20261202_115023`)
+# Paso 5 — Evidencia del bloqueante educativo (corrida `20261202_150735`)
 
 > Documento GENERADO por `generar_evidencia_paso5.py` (no editado a mano).
 > Todo el texto citado es **literal** de `jobs.requirements_raw` +
@@ -95,28 +95,67 @@ resultados sin tocar el código.
 ```
 corrida          filas  valida=1
 20261202_110516  558    0
-20261202_115023  558    558
+20261202_115023  558    0
+20261202_150735  681    681
 ```
 
-## 3. Conteo por estado y motivo (corrida vigente `20261202_115023`)
+## 3. Conteo por estado y motivo (corrida vigente `20261202_150735`)
 
 ```
-calificada             | cumple_umbral                          | 18
-datos_insuficientes    | cobertura_insuficiente                 | 61
-datos_insuficientes    | educacion_no_cumple                    | 1
-datos_insuficientes    | skill_faltante                         | 18
+calificada             | cumple_umbral                          | 25
+datos_insuficientes    | cobertura_insuficiente                 | 89
+datos_insuficientes    | educacion_no_cumple                    | 2
+datos_insuficientes    | skill_faltante                         | 24
 descartada             | titulo_universitario_en_curso_requerido | 16
-descartada             | titulo_universitario_requerido         | 30
-fuera_de_area          | fuera_de_area_del_perfil               | 276
+descartada             | titulo_universitario_requerido         | 33
+fuera_de_area          | fuera_de_area_del_perfil               | 347
 revisar_a_mano         | educacion_no_confirmada                | 14
-revisar_a_mano         | educacion_no_cumple                    | 35
+revisar_a_mano         | educacion_no_cumple                    | 39
 revisar_a_mano         | idioma_no_comparable                   | 2
-revisar_a_mano         | skill_faltante                         | 87
+revisar_a_mano         | skill_faltante                         | 90
 ```
 
-## 4. Las 46 `descartada` — evidencia literal
+## 4. Las 49 `descartada` — evidencia literal
 
-### 1. `cinde-4888` — IT Software Developer II
+### 1. `ane-123501` — Profesional en Gestión de Información y Documentación
+
+- motivo en BD: `titulo_universitario_requerido`
+- detección textual: `confirmado` (término: `'Bachillerato universitario'`) · obligatorio=True · en_curso=False · suave=False
+- requisitos `education` extraídos:
+  - `value_text='Bachillerato universitario'` · `requirement_level='inferred'` · `education_status='unspecified'`
+    - evidencia literal del requisito: > Requisitos: Bachillerato universitario en alguna de las siguientes carreras: • Bibliotecología y Ciencias de la Información.
+
+> Requisitos: Bachillerato universitario en alguna de las siguientes carreras:
+>
+> contexto: ...Personas interesadas que cumplan con los requisitos deben ingresar obligatoriamente en el siguiente enlace: https://web.imas.go.cr/empleo_imas/login.aspx y aplicar en el anuncio. Requisitos: Bachillerato universitario en alguna de las siguientes carreras: • Bibliotecología y Ciencias de la Información. • Bibliotecología y Documentación. • Incorporación al Colegio Profesional respectivo, en los casos en que dicha e...
+
+### 2. `ane-123574` — Optometrista para El Roble de Puntarenas
+
+- motivo en BD: `titulo_universitario_requerido`
+- detección textual: `confirmado` (término: `'Licenciatura'`) · obligatorio=True · en_curso=False · suave=False
+- requisitos `education` extraídos:
+  - `value_text='Licenciatura'` · `requirement_level='required'` · `education_status='unspecified'`
+    - evidencia literal del requisito: > Nivel académico: Licenciatura (Requerido).
+
+> Nivel académico: Licenciatura (Requerido).
+>
+> contexto: ...ptometristas.. Habilidades importantes a tener en cuenta: Adaptabilidad, Comunicación asertiva, Gestión de los recursos, Orientación a la calidad, Profesionalismo, Trabajo en equipo. Nivel académico: Licenciatura (Requerido). Experiencia laboral: De 2 a menos de 5 años (Requerido) 1 | El pago es semanal | Ocupación: Optometrista | Horario: Tiempo completo (Jornada diurna) | Tipo de contratación: Cualquiera...
+
+### 3. `ane-123591` — Médico Especialista en Ginecología y Obstetricia
+
+- motivo en BD: `titulo_universitario_requerido`
+- detección textual: `confirmado` (término: `'Licenciatura'`) · obligatorio=True · en_curso=False · suave=False
+- requisitos `education` extraídos:
+  - `value_text='Licenciatura'` · `requirement_level='inferred'` · `education_status='unspecified'`
+    - evidencia literal del requisito: > Requisitos académicos y profesionales -Licenciatura en Medicina y especialidad en Ginecología y Obstetricia.
+  - `value_text='Licenciatura'` · `requirement_level='inferred'` · `education_status='unspecified'`
+    - evidencia literal del requisito: > Nivel académico: Licenciatura.
+
+> Requisitos académicos y profesionales -Licenciatura en Medicina y especialidad en Ginecología y Obstetricia.
+>
+> contexto: ...Requisitos académicos y profesionales -Licenciatura en Medicina y especialidad en Ginecología y Obstetricia. -Contar con carnet vigente del Colegio de Médicos y Cirujanos. -Interés genuino en desarrollarse y adquirir conocimientos en el área de Medici...
+
+### 4. `cinde-4888` — IT Software Developer II
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachillerato universitario'`) · obligatorio=True · en_curso=False · suave=False
@@ -130,7 +169,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...Categoría: Desarrollo Web. Nivel: Profesional. Experiencia: de 3 a 5 años. Formación: Bachillerato universitario completo. Idiomas: Inglés-B2. Modalidad: 100% virtual Software Engineer – Platform Automation & Integrations Location: San José, Costa Rica (Hybrid) About the Role We are looking for a highly motivat...
 
-### 2. `cinde-4889` — IT Systems Engineer II
+### 5. `cinde-4889` — IT Systems Engineer II
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachillerato universitario'`) · obligatorio=True · en_curso=False · suave=False
@@ -144,7 +183,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...Categoría: Soporte Técnico. Nivel: Profesional. Experiencia: de 3 a 5 años. Formación: Bachillerato universitario completo. Idiomas: Inglés-B2. Modalidad: 100% virtual IT SYSTEMS ENGINEER II JOB DESCRIPTION – APPSTERS World Fuel is a global energy management and solutions provider delivering fuel, logistics, and...
 
-### 3. `cinde-4890` — Cloud Engineer III
+### 6. `cinde-4890` — Cloud Engineer III
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachillerato universitario'`) · obligatorio=True · en_curso=False · suave=False
@@ -156,7 +195,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...Categoría: Soporte Técnico. Nivel: Profesional Sr.. Experiencia: de 5 a 8 años. Formación: Bachillerato universitario completo. Idiomas: Inglés-B2. Modalidad: 100% virtual AWS FinOps Engineer III Job Description At World Fuel Services, our employees are key to our global success. We are industry leaders because of t...
 
-### 4. `cinde-4896` — Lead Data Engineer
+### 7. `cinde-4896` — Lead Data Engineer
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachillerato universitario'`) · obligatorio=True · en_curso=False · suave=False
@@ -168,7 +207,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...Categoría: Informática / Sistemas. Nivel: Profesional. Experiencia: de 3 a 5 años. Formación: Bachillerato universitario incompleto. Idiomas: Inglés-B2. Modalidad: Híbrido. Vacantes: 3 We are looking for a Lead Data Engineer who will be responsible for defining data engineering standards, building reusable patterns, me...
 
-### 5. `cinde-4897` — Full Stack Lead Engineer
+### 8. `cinde-4897` — Full Stack Lead Engineer
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachillerato universitario'`) · obligatorio=True · en_curso=False · suave=False
@@ -180,7 +219,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...Categoría: Informática / Sistemas. Nivel: Profesional. Experiencia: de 3 a 5 años. Formación: Bachillerato universitario incompleto. Idiomas: Inglés-B2. Modalidad: Híbrido. Vacantes: 5 We are seeking an experienced Full Stack Lead Engineer to drive engineering excellence, mentor technical talent, and support the delive...
 
-### 6. `cinde-4898` — Lead Software Engineer
+### 9. `cinde-4898` — Lead Software Engineer
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Licenciatura'`) · obligatorio=True · en_curso=False · suave=False
@@ -192,7 +231,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...Categoría: Diseño de Software. Nivel: Supervisores/Líderes de Equipo. Experiencia: de 5 a 8 años. Formación: Licenciatura. Idiomas: Inglés-C1;Español-C2. Modalidad: Híbrido We are looking for an experienced Lead Software Engineer / Chapter Lead who combines strong hands-on technical expertise with engineering leadership...
 
-### 7. `elempleo-880121` — Jefe de servicio técnico
+### 10. `elempleo-880121` — Jefe de servicio técnico
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachillerato universitario'`) · obligatorio=True · en_curso=False · suave=False
@@ -204,7 +243,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...tiempos de atención y satisfacción del cliente. Elaborar y supervisar informes de gestión, órdenes de trabajo y registros operativos en los sistemas correspondientes. Requisitos del Puesto Educación: Bachillerato universitario en Ingeniería Industrial, Electromecánica, Mecánica o Eléctrica. Conocimientos técnicos: Conocimientos en sistemas de refrigeración, eléctricos, mecánicos y electromecánicos. Interpretación de planos...
 
-### 8. `elempleo-880663` — Jefatura de gestión y procesos
+### 11. `elempleo-880663` — Jefatura de gestión y procesos
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachillerato universitario'`) · obligatorio=True · en_curso=False · suave=False
@@ -218,7 +257,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...integral del negocio, capacidad de liderazgo y experiencia en la gestión de recursos, equipos y procesos, que contribuya al fortalecimiento de la eficiencia y el desempeño organizacional. Requisitos: Bachillerato universitario en Administración, Ingeniería o carreras afines. Licenciatura deseable. Mínimo 5 años de experiencia en puestos de liderazgo, gestión administrativa, operaciones o gestión de procesos. Experiencia en...
 
-### 9. `elempleo-880686` — Generalista de talento humano
+### 12. `elempleo-880686` — Generalista de talento humano
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachillerato universitario'`) · obligatorio=True · en_curso=False · suave=False
@@ -230,7 +269,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...stituciones educativas y trámites de pago). Apoyar proyectos de RSE, mejora continua y fungir como backup en procesos de nómina y administración de insumos del área. Requisitos del perfil: Formación: Bachillerato universitario en Recursos Humanos, Psicología o Administración de Empresas con énfasis en RRHH. Experiencia: Mínimo 3 años en posiciones generalistas o de analista en Recursos Humanos. Conocimientos técnicos: Legi...
 
-### 10. `harvie-4463` — Líder de Iniciativas Comerciales de Repuestos Automotrices
+### 13. `harvie-4463` — Líder de Iniciativas Comerciales de Repuestos Automotrices
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Licenciatura'`) · obligatorio=True · en_curso=False · suave=False
@@ -242,7 +281,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...iniciativas Impulsar la mejora continua de los procesos comerciales del negocio de repuestos, promoviendo mejores prácticas, innovación y el uso de herramientas analíticas. Requisitos Indispensables: Licenciatura en Administración de Empresas o Ingeniería Industrial. Conocimiento certificado en SQL, VBA y Power BI. Nivel de inglés 85% . Experiencia: Al menos 2 años en áreas comerciales. Al menos 2 años en neg...
 
-### 11. `harvie-6147` — Product Manager Digital
+### 14. `harvie-6147` — Product Manager Digital
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachillerato Universitario'`) · obligatorio=True · en_curso=False · suave=False
@@ -254,7 +293,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...mejora del ERP: Liderar la planificación, ejecución y adopción de nuevas capacidades del ERP, coordinando implementadores, socios tecnológicos y usuarios clave (key users). Requisitos indispensables: Bachillerato Universitario en Contaduría Pública, Finanzas, Administración de Empresas, Administración de Proyectos, Ingenierías, Logística, o áreas afines. Se valorará formación complementaria en finanzas, contabilidad, caden...
 
-### 12. `harvie-6508` — Analista Operativo de Carrocería
+### 15. `harvie-6508` — Analista Operativo de Carrocería
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Licenciatura'`) · obligatorio=True · en_curso=False · suave=False
@@ -266,7 +305,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...ientales significativos pertinentes a su área de trabajo, implementando los ajustes, mejoras y disposiciones según corresponda. Ejecutar otras funciones propias del puesto. Requisitos indispensables: Licenciatura en Ingeniería Industrial, Administración de Empresas, Contaduría o carreras afines Conocimientos avanzados de Excel y manejo de Bases de Datos, Power BI. Con buenas bases sobre procesos analíticos y...
 
-### 13. `indeed-9035c57a295e42ee` — Technical Support Specialist
+### 16. `indeed-9035c57a295e42ee` — Technical Support Specialist
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `"bachelor's"`) · obligatorio=True · en_curso=False · suave=False
@@ -278,7 +317,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...es About You You must have 1-2 years of experience working in a similar role within a SaaS or POS payments business Must be a fluent C1 English speaker Formal IT qualifications; a bonus if you have a bachelor's degree in a related field Experience using ticketing systems - Salesforce Service Cloud Extra points if you bring troubleshooting experience working with payment systems as well as APIs Strong writte...
 
-### 14. `indeed-cb48f74088f3fa2a` — Administrador de Base de Datos
+### 17. `indeed-cb48f74088f3fa2a` — Administrador de Base de Datos
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachillerato Universitario'`) · obligatorio=True · en_curso=False · suave=False
@@ -290,7 +329,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...fesionales relacionadas con la creación, administración, mantenimiento, control, disponibilidad y mejora continua de las bases de datos de la cooperativa, brindando soporte especializado. Requisitos: Bachillerato Universitario en informática, ingeniería de sistemas, computación o en una carrera afín con el cargo. Preferiblemente con formación comprobable en administración de bases de datos, respaldo y restauración, monitor...
 
-### 15. `indeed-e7a20a0e5be75295` — Technical Support Supervisor
+### 18. `indeed-e7a20a0e5be75295` — Technical Support Supervisor
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `"Bachelor's"`) · obligatorio=True · en_curso=False · suave=False
@@ -302,7 +341,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...ties, and company objectives when making decisions. Lead with integrity and reinforce Lutron’s values, quality standards, commitment to customers, and focus on continuous improvement. Qualifications: Bachelor's degree required; preferred area of study in Business or a technical field Minimum 10 years of work experience in a customer-facing or similar role that includes 3 years of experience in a supervisor/...
 
-### 16. `linkedin-4466641083` — Product Support Engineer (Teradyne, Costa Rica)
+### 19. `linkedin-4466641083` — Product Support Engineer (Teradyne, Costa Rica)
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=False · suave=False
@@ -314,7 +353,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...passion for excellence and customer success. If you are ready to take on this exciting opportunity, take a closer look at the qualifications and skills required for the role. Minimum Job Requirements Bachelor’s degree in electrical/computer engineering OR related field. English Proficiency. 3 years of relevant industry experience in: Technical areas including Power, Embedded, and Networking. Computer skills...
 
-### 17. `linkedin-4474290121` — IT Support Technician II
+### 20. `linkedin-4474290121` — IT Support Technician II
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `"Bachelor's"`) · obligatorio=True · en_curso=False · suave=False
@@ -326,7 +365,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...ge repository for routine and moderately complex technical support. Supports the execution of disaster recovery and business continuity processes and events. Job Qualifications Minimum Qualifications Bachelor's degree in Computer Science, Engineering, Social Science, Education, Business, Health Care or related field OR Minimum three (3) years of IT experience in a support or operations environment. Preferre...
 
-### 18. `linkedin-4488678636` — Customer Support Representative, LATAM
+### 21. `linkedin-4488678636` — Customer Support Representative, LATAM
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `"Bachelor's"`) · obligatorio=True · en_curso=False · suave=False
@@ -338,7 +377,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...customer interactions, process customer accounts and file documents. Take the extra mile to engage customers. Perform other specific duties or assignments as directed by Team Manager. Requirements A Bachelor's degree 2+ years of demonstrable experience in customer support roles, ideally supporting users of a digital platform. Proficient with ticketing tools ( Zendesk, Jira, Salesforce). Excellent communica...
 
-### 19. `linkedin-4492783287` — Technical Support Specialist
+### 22. `linkedin-4492783287` — Technical Support Specialist
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `"bachelor's"`) · obligatorio=True · en_curso=False · suave=False
@@ -350,7 +389,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...es About You You must have 1-2 years of experience working in a similar role within a SaaS or POS payments business Must be a fluent C1 English speaker Formal IT qualifications; a bonus if you have a bachelor's degree in a related field Experience using ticketing systems - Salesforce Service Cloud Extra points if you bring troubleshooting experience working with payment systems as well as APIs Strong writte...
 
-### 20. `recruitee-primeworks-2683696` — Hospitality/Hotel Sales Representative
+### 23. `recruitee-primeworks-2683696` — Hospitality/Hotel Sales Representative
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachelor'`) · obligatorio=True · en_curso=False · suave=False
@@ -362,7 +401,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...service and meet client expectations. Maintain accurate customer records and follow up on sales opportunities. Identify opportunities to improve the customer experience and increase client retention. Bachelor degree Previous experience in hospitality or hotel-related sales is required. Proven experience in customer support or customer service. Fluent English (spoken and written). Strong communication, int...
 
-### 21. `recruitee-transperfect-2794764` — Freelance Full-Time English into Simplified Chinese (China) CTD Module Language Lead
+### 24. `recruitee-transperfect-2794764` — Freelance Full-Time English into Simplified Chinese (China) CTD Module Language Lead
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'college degree'`) · obligatorio=True · en_curso=False · suave=False
@@ -380,7 +419,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...in Translation, Linguistics, Language Studies, or an equivalent program with significant translation training from a recognized university; Have 2 years of professional translation experience plus a college degree; Have 5 years of professional translation experience without a college degree; OR Possess a translation competence certificate issued by an appropriate government authority. Preferred Experience Acad...
 
-### 22. `recruitee-transperfect-2815962` — Freelance English into Traditional Chinese (Taiwan) Investment Banking Translator
+### 25. `recruitee-transperfect-2815962` — Freelance English into Traditional Chinese (Taiwan) Investment Banking Translator
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'college degree'`) · obligatorio=True · en_curso=False · suave=False
@@ -394,7 +433,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...on, Linguistics, or Language Studies or an equivalent degree that includes significant translation training, from a recognized institution of higher education; 2 years of translation experience and a college degree; 5 years of translation experience and no college degree; or A certificate of competence in translation awarded by an appropriate government body....
 
-### 23. `recruitee-transperfect-2815963` — Freelance Traditional Chinese (Taiwan) into English Investment Banking Translator
+### 26. `recruitee-transperfect-2815963` — Freelance Traditional Chinese (Taiwan) into English Investment Banking Translator
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'college degree'`) · obligatorio=True · en_curso=False · suave=False
@@ -408,7 +447,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...on, Linguistics, or Language Studies or an equivalent degree that includes significant translation training, from a recognized institution of higher education; 2 years of translation experience and a college degree; 5 years of translation experience and no college degree; or A certificate of competence in translation awarded by an appropriate government body....
 
-### 24. `recruitee-transperfect-2836457` — Freelance English into Traditional Chinese (Taiwan) Investment Banking Translator
+### 27. `recruitee-transperfect-2836457` — Freelance English into Traditional Chinese (Taiwan) Investment Banking Translator
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'college degree'`) · obligatorio=True · en_curso=False · suave=False
@@ -422,7 +461,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...on, Linguistics, or Language Studies or an equivalent degree that includes significant translation training, from a recognized institution of higher education; 2 years of translation experience and a college degree; 5 years of translation experience and no college degree; or A certificate of competence in translation awarded by an appropriate government body....
 
-### 25. `recruitee-transperfect-2836503` — Freelance English into Portuguese (Brazil) IT/ Technical Patent Translator
+### 28. `recruitee-transperfect-2836503` — Freelance English into Portuguese (Brazil) IT/ Technical Patent Translator
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'college degree'`) · obligatorio=True · en_curso=False · suave=False
@@ -436,7 +475,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...on, Linguistics, or Language Studies or an equivalent degree that includes significant translation training, from a recognized institution of higher education; 2 years of translation experience and a college degree; 5 years of translation experience and no college degree; or A certificate of competence in translation awarded by an appropriate government body....
 
-### 26. `workday-Associate-Manager-Technical-Services_R567836` — Associate Manager Technical Services
+### 29. `workday-Associate-Manager-Technical-Services_R567836` — Associate Manager Technical Services
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=False · suave=False
@@ -448,7 +487,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...as the operational backup for the Technical Services leader, ensuring continuity of decision-making, prioritization, and execution across the organization. What You Will Need Required Qualifications Bachelor’s degree in Engineering or a related technical field. Minimum 7 years of experience in Quality Engineering, Technical Services, Microbiology, Sterilization, Calibrations, Receiving Inspection, or relat...
 
-### 27. `workday-Business-Operations---Customer-Delivery-Intern_3170188-1` — Business Operations & Customer Delivery Intern
+### 30. `workday-Business-Operations---Customer-Delivery-Intern_3170188-1` — Business Operations & Customer Delivery Intern
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `"bachelor's"`) · obligatorio=True · en_curso=True · suave=False
@@ -460,7 +499,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...hnology journey to drive business outcomes, enhance employee experiences, and accelerate innovation. Education and Experience Required: Currently enrolled in a four-year college and graduating with a bachelor's degree in February 2028 Must be enrolled full time at an accredited university. Preferred Majors/Programs: Business Administration Finance Economics Industrial Engineering Business Analytics Data Ana...
 
-### 28. `workday-Business-Process-Automation---Data-Analytics-Intern_3170183-1` — Business Process Automation & Data Analytics Intern
+### 31. `workday-Business-Process-Automation---Data-Analytics-Intern_3170183-1` — Business Process Automation & Data Analytics Intern
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `"bachelor's"`) · obligatorio=True · en_curso=True · suave=False
@@ -472,7 +511,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...hnology journey to drive business outcomes, enhance employee experiences, and accelerate innovation. Education and Experience Required: Currently enrolled in a four-year college and graduating with a bachelor's degree in February 2028 Must be enrolled full time at an accredited university. Preferred Majors/Programs: Computer Science Data Engineering / Data Analytics Industrial Engineering Process Engineerin...
 
-### 29. `workday-Data-Analytics-Intern_1210982` — Data Analytics Intern
+### 32. `workday-Data-Analytics-Intern_1210982` — Data Analytics Intern
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=True · suave=False
@@ -488,7 +527,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...up opportunities with HPE. Job Description: Job Family Definition: Students or recent graduates of college, university, or other accredited academic programs, pursuing diplomas or degrees (Associate, Bachelor’s, Master’s, or PhD) in any field. Assists in various tasks aligned with their field of study, including research, collaboration on team initiatives and projects, problem-solving, and creative thinking...
 
-### 30. `workday-Embedded-Software-Engineer-Internship_1214117` — Embedded Software Engineer Internship
+### 33. `workday-Embedded-Software-Engineer-Internship_1214117` — Embedded Software Engineer Internship
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=True · suave=False
@@ -502,7 +541,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...up opportunities with HPE. Job Description: Job Family Definition: Students or recent graduates of college, university, or other accredited academic programs, pursuing diplomas or degrees (Associate, Bachelor’s, Master’s, or PhD) in any field. Assists in various tasks aligned with their field of study, including research, collaboration on team initiatives and projects, problem-solving, and creative thinking...
 
-### 31. `workday-Fraud-Prevention-Analyst_3170439-1` — Fraud Prevention Analyst
+### 34. `workday-Fraud-Prevention-Analyst_3170439-1` — Fraud Prevention Analyst
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'University degree'`) · obligatorio=True · en_curso=False · suave=False
@@ -514,7 +553,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...ybrid work model, requiring three (3) days on-site at the AFZ location, with the remaining days working remotely, in alignment with business needs and team collaboration requirements. Qualifications: University degree or comparable proven experience desired. Very Fluent English (90%+) (oral and written). Strong written and verbal communication skills. Intermediate skills required with Microsoft Excel, PowerPoint,...
 
-### 32. `workday-Intern---Bachelor-s-Tech_1216552` — Intern - Bachelor's Tech
+### 35. `workday-Intern---Bachelor-s-Tech_1216552` — Intern - Bachelor's Tech
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=True · suave=False
@@ -532,7 +571,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...l embrace you. Open up opportunities with HPE. Job Description: Job Family Definition: Students of college, university, or other accredited academic programs, pursuing diplomas or degrees (Associate, Bachelor’s, Master’s, or PhD) in Engineering, Computer Science, Information Technology, or a related technical field. Assists in various tasks aligned with their field of study, including research, collaboratio...
 
-### 33. `workday-Intern---Bachelors-Tech_1214221` — Intern - Bachelors Tech
+### 36. `workday-Intern---Bachelors-Tech_1214221` — Intern - Bachelors Tech
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=True · suave=False
@@ -548,7 +587,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...up opportunities with HPE. Job Description: Job Family Definition: Students or recent graduates of college, university, or other accredited academic programs, pursuing diplomas or degrees (Associate, Bachelor’s, Master’s, or PhD) in any field. Assists in various tasks aligned with their field of study, including research, collaboration on team initiatives and projects, problem-solving, and creative thinking...
 
-### 34. `workday-Intern---Software-Asset-Management-Analyst_JR0289430` — Intern – Software Asset Management Analyst
+### 37. `workday-Intern---Software-Asset-Management-Analyst_JR0289430` — Intern – Software Asset Management Analyst
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `"Bachelor's"`) · obligatorio=True · en_curso=True · suave=False
@@ -560,7 +599,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...lity to changing priorities and diverse working styles. Qualifications: Minimum Qualifications : Minimum qualifications are required to be initially considered for this position. Currently pursuing a Bachelor's degree in Business Administration, Industrial Engineering, Information Systems, or related field. Ability and commitment to work a minimum of thirty hours per week until graduation. Advanced English...
 
-### 35. `workday-Intern--UI-UX-Product-Manager_JR-0111665` — Intern, UI/UX Product Manager
+### 38. `workday-Intern--UI-UX-Product-Manager_JR-0111665` — Intern, UI/UX Product Manager
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=True · suave=False
@@ -572,7 +611,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...re while living our Core Values. Let’s make work days brighter. Apply today to start your career as a member of the Workday Intern & Co-Op Program! About You Basic Qualifications Currently pursuing a Bachelor’s degree in Human Center Design, UX/UI Design, Product Management, a related field, with an anticipated graduation date of June/July 2027. Must be able to commit to the full duration of the 23-week int...
 
-### 36. `workday-Master-Data-Analyst_R-01358585` — Master Data Analyst
+### 39. `workday-Master-Data-Analyst_R-01358585` — Master Data Analyst
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=False · suave=False
@@ -584,7 +623,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...ment reports, support performance tracking (data accuracy, reporting accuracy, standards alignment, timely updates), and act as backup for the Supply Chain Analyst. REQUIRED QUALIFICATIONS Education: Bachelor’s degree in supply chain, Business Administration, Information Technology, or related field Experience: Minimum 2 years of experience with SAP in Operations/Warehouse/ Manufacturing or related environm...
 
-### 37. `workday-Principal-Product-Owner_R577279` — Principal Product Owner
+### 40. `workday-Principal-Product-Owner_R577279` — Principal Product Owner
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `"Bachelor's"`) · obligatorio=True · en_curso=False · suave=False
@@ -596,7 +635,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...including quality, adoption, consumption, reliability, and business value. Influence product roadmaps and technical strategy based on emerging AI capabilities and enterprise priorities. What you need Bachelor's degree in Computer Science, Engineering, Information Technology, Data Science, or a related technical discipline. 8+ years of progressive technology experience, including substantial experience in Pr...
 
-### 38. `workday-Project-Manager_R273304` — Project Manager
+### 41. `workday-Project-Manager_R273304` — Project Manager
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=False · suave=False
@@ -608,7 +647,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...n when needed. Strong analytical and problem-solving capabilities with a focus on continuous improvement. Ability to thrive in fast-paced, evolving environments with changing priorities. Requirements Bachelor’s degree in business administration, Finance, Engineering, Operations, or a related field required. A master’s degree in project management or a related field is considered a plus. 3–5+ years of experi...
 
-### 39. `workday-Senior-Lead-Technical-Product-Owner_R575960` — Senior Lead Technical Product Owner
+### 42. `workday-Senior-Lead-Technical-Product-Owner_R575960` — Senior Lead Technical Product Owner
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `"Bachelor's"`) · obligatorio=True · en_curso=False · suave=False
@@ -620,7 +659,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...t performance, adoption, consumption, and realized business benefits to drive continuous improvement. Evaluate emerging AI capabilities and recommend improvements to existing products. What you need: Bachelor's degree in Computer Science, Engineering, Information Technology, Data Science, or a related technical discipline. 6+ years of technology experience, including demonstrated experience in Product Manag...
 
-### 40. `workday-Software-Engineering-Systems--Intern_1210981` — Software Engineering(Systems) Intern
+### 43. `workday-Software-Engineering-Systems--Intern_1210981` — Software Engineering(Systems) Intern
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=True · suave=False
@@ -636,7 +675,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...up opportunities with HPE. Job Description: Job Family Definition: Students or recent graduates of college, university, or other accredited academic programs, pursuing diplomas or degrees (Associate, Bachelor’s, Master’s, or PhD) in any field. Assists in various tasks aligned with their field of study, including research, collaboration on team initiatives and projects, problem-solving, and creative thinking...
 
-### 41. `workday-Sr-Technical-Architect_WD30279546` — Sr Technical Architect
+### 44. `workday-Sr-Technical-Architect_WD30279546` — Sr Technical Architect
 
 - motivo en BD: `titulo_universitario_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=False · suave=False
@@ -648,7 +687,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...by sharing information openly and early. Communicate with clarity so stakeholders understand trade-offs, dependencies, risks, and the technical approach required to move work forward. Qualifications Bachelor’s degree in IT or a similar technology-related discipline. Minimum 8 years of IT experience. Minimum 3 years of experience architecting integration solutions using APIs. Minimum 5 years of development...
 
-### 42. `workday-Storage-Hardware-Operations-Intern_1210994` — Storage Hardware Operations Intern
+### 45. `workday-Storage-Hardware-Operations-Intern_1210994` — Storage Hardware Operations Intern
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=True · suave=False
@@ -664,7 +703,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...up opportunities with HPE. Job Description: Job Family Definition: Students or recent graduates of college, university, or other accredited academic programs, pursuing diplomas or degrees (Associate, Bachelor’s, Master’s, or PhD) in any field. Assists in various tasks aligned with their field of study, including research, collaboration on team initiatives and projects, problem-solving, and creative thinking...
 
-### 43. `workday-Storage-NPI-Program-Management-Intern_1210990` — Storage NPI Program Management Intern
+### 46. `workday-Storage-NPI-Program-Management-Intern_1210990` — Storage NPI Program Management Intern
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=True · suave=False
@@ -680,7 +719,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...up opportunities with HPE. Job Description: Job Family Definition: Students or recent graduates of college, university, or other accredited academic programs, pursuing diplomas or degrees (Associate, Bachelor’s, Master’s, or PhD) in any field. Assists in various tasks aligned with their field of study, including research, collaboration on team initiatives and projects, problem-solving, and creative thinking...
 
-### 44. `workday-Technical-Support-Delivery-Intern_JR-0110629-1` — Technical Support Delivery Intern
+### 47. `workday-Technical-Support-Delivery-Intern_JR-0110629-1` — Technical Support Delivery Intern
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=True · suave=False
@@ -692,7 +731,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...living our Core Values. Let’s make work days brighter. Apply today to start your career as a member of the Workday Intern & Co-Op Program! #LI-DNI About You Basic Qualifications Currently pursuing a Bachelor’s degree in Computer Science, Information Technology, or related field, with an anticipated graduation date of June/July 2027 Must be able to commit to the full duration of the 23 week internship (Star...
 
-### 45. `workday-Technical-Writing-Intern_1214060` — Technical Writing Intern
+### 48. `workday-Technical-Writing-Intern_1214060` — Technical Writing Intern
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=True · suave=False
@@ -708,7 +747,7 @@ revisar_a_mano         | skill_faltante                         | 87
 >
 > contexto: ...l embrace you. Open up opportunities with HPE. Job Description: Job Family Definition: Students of college, university, or other accredited academic programs, pursuing diplomas or degrees (Associate, Bachelor’s, Master’s, or PhD) in any field. Assists in various tasks aligned with their field of study, including research, collaboration on team initiatives and projects, problem-solving, and creative thinking...
 
-### 46. `workday-VLSI-Engineer-Internship_1214036` — VLSI Engineer Internship
+### 49. `workday-VLSI-Engineer-Internship_1214036` — VLSI Engineer Internship
 
 - motivo en BD: `titulo_universitario_en_curso_requerido`
 - detección textual: `confirmado` (término: `'Bachelor’s'`) · obligatorio=True · en_curso=True · suave=False
@@ -951,7 +990,7 @@ corrida `20261029_171039` (106 vacantes en total):
   tres, ordenadas por `job_id`).
 
 Cada caso se revisó a mano contra la frase literal del aviso.
-`Estado final` es el de la corrida vigente `20261202_115023`.
+`Estado final` es el de la corrida vigente `20261202_150735`.
 
 | # | job_id | veredicto manual | por qué | estado final | motivo final |
 |---|---|---|---|---|---|
@@ -1105,7 +1144,7 @@ Cada caso se revisó a mano contra la frase literal del aviso.
 - **B30 `workday-Technical-Project-Manager---HiredScore_JR-0108592-1`** — Preferred Qualifications + Bachelor's degree
   > (purgado en la limpieza 2026-10-31: sin frase verificable)
 
-## 8. DELTA vs. la corrida anterior `20261202_110516` (6 avisos cambian)
+## 8. DELTA vs. la corrida anterior `20261202_115023` (0 avisos cambian)
 
 Cada cambio se midió ANTES de escribir la corrida nueva (evaluación en
 seco contra la BD) y aquí queda documentado con la frase literal del
@@ -1113,24 +1152,6 @@ aviso.
 
 | # | job_id | antes | ahora | por qué |
 |---|---|---|---|---|
-| 1 | `recruitee-transperfect-2770002` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
-| 2 | `workday-Network-Support-Engineer_1211197` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
-| 3 | `workday-Security-Governance---Compliance-Specialist_2022361-1` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
-| 4 | `workday-Security-Governance---Compliance-Specialist_2023168-1` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
-| 5 | `workday-Senior-Client-Services-Executive_R2025-244318` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
-| 6 | `workday-Senior-Project-Manager_R13442` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
 
 ### 7.1. Frase literal de cada cambio
 
-- **1. `recruitee-transperfect-2770002`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
-  > Minimum Bachelor’s degree or its equivalent
-- **2. `workday-Network-Support-Engineer_1211197`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
-  > Work with various technical teams within Juniper Networks and provide input on new products and feature improvements for reliability, availability, and serviceability Work closely with the Service Managers to support them in gaining a good understanding of the technical issues and their resolution, and support them in driving high profile technical escalations Participate in customer conference ca
-- **3. `workday-Security-Governance---Compliance-Specialist_2022361-1`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
-  > Minimum Qualifications Bachelor’s degree plus 5+ years of experience in technical compliance, security, risk, audit, or a related field
-- **4. `workday-Security-Governance---Compliance-Specialist_2023168-1`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
-  > Must-have Qualifications Bachelor's degree or equivalent work experience required.
-- **5. `workday-Senior-Client-Services-Executive_R2025-244318`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
-  > Minimum Bachelor’s degree or its equivalent
-- **6. `workday-Senior-Project-Manager_R13442`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
-  > Appropriate Education and Experience: A minimum of a Bachelor's degree or equivalent experience.
