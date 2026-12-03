@@ -3,7 +3,18 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-02**.
+> **2026-12-03 (cierre de sesión)**.
+
+## Cómo retomar (próxima sesión — seguir con las pruebas)
+
+1. **Suite completa de pytest** (`python -m pytest tests/ -q`, ~20-25 min):
+   tras los cambios de scraping del 2026-12-01/02 solo se corrieron los
+   archivos tocados (172 passed); la suite completa no se ha vuelto a correr.
+   Si algo falla, la causa más probable está en `docs/SCRAPING.md`
+   (correcciones con tests propios: test_linkedin 27, test_workday,
+   test_recruitee, test_scraper).
+2. Después de la suite: seguir con "Pendientes en orden" de abajo
+   (firma de los 14 casos → re-barrido 4 Workday → taxonomía).
 
 ## Dónde estamos (una línea)
 
