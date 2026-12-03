@@ -47,6 +47,16 @@ firma de 2a persona de los casos abiertos y re-barrido de 4 Workday (IP fría).
 4. Postulaciones: la pestaña nueva de la UI v2 está lista (tablas
    `postulacion` + `postulacion_senal`); sin datos de uso todavía.
 
+## Última sesión — qué se hizo y por qué (2026-12-02)
+
+| Se hizo | Por qué |
+|---|---|
+| Limpieza total (`clean_run.py SI`) + respaldo previo | Pedido del usuario: relanzar el corpus en limpio con los scrapers corregidos |
+| Correcciones de scraping (Workday 429, LinkedIn `location`, Recruitee SSL, pausa entre sitios) | Barrido previo: 44 errores y LinkedIn=0; mediciones en `SCRAPING.md` |
+| Re-barrido de los sitios fallidos desde la UI v2 | Recuperar ANE (120 avisos) y 3 Workday; los 4 restantes siguen en 429 por IP |
+| Restauración de 13 firmas de educación | `clean_run` borra `job_match_decision`; la hoja canónica sobrevive en `docs/` y re-aplica solo firmas con texto idéntico |
+| Documentación reestructurada | Sesiones perdían tiempo buscando estado y repetían pasos completos |
+
 ## Qué NO rehacer (ya está completo)
 
 - Correcciones de scraping del 2026-12-01 (tests en verde, 172 passed).

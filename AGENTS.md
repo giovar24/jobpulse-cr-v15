@@ -18,7 +18,13 @@ caro de descubrir**; lo puntual vive en los handoffs.
 4. **No pushear sin confirmación del usuario.**
 5. Al cerrar sesión ("vamos a otra sesión"): **reescribir `docs/ESTADO.md`
    completo** (es el único estado vivo; NO crear handoffs nuevos) y
-   **commitear**.
+   **commitear**. ESTADO.md debe responder SIEMPRE tres preguntas: qué sigue
+   (pendientes en orden), qué ya está terminado (qué NO rehacer) y qué se
+   hizo en la última sesión **con su porqué** (tabla corta). Los porqués que
+   deban sobrevivir a la sesión (mediciones, reglas, decisiones) se promueven
+   al doc de referencia que les toca (`SCRAPING.md`, `PIPELINE.md`,
+   `REGLAS_NEGOCIO_EDUCACION.md`, …) o, si no calzan en ninguno, a una nota
+   fechada en `docs/bitacora/`.
 
 ### Mapa de docs (estructura plana: lo vivo arriba, la historia abajo)
 
