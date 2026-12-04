@@ -3,15 +3,15 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-03 (cierre de sesión)**.
+> **2026-12-03 (tarde: detector de vía alternativa por IA)**.
 
 ## Cómo retomar (próxima sesión)
 
 1. **Verificar la suite antes de tocar nada**: `python -m pytest tests/ -q`
-   (~12 min). Última corrida completa: **1283 passed + 2652 subtests**
-   (2026-12-03, tras el cambio de banda de viabilidad).
+   (~10 min). Última corrida completa: **1305 passed + 2664 subtests**
+   (2026-12-03, tras el detector de vía alternativa por IA).
 2. Después: seguir con "Pendientes en orden" de abajo (IA atascada →
-   Workday en 429 → taxonomía).
+   Workday en 429 → taxonomía → los 3 casos de educación).
 
 ## Dónde estamos (una línea)
 
@@ -19,8 +19,11 @@ Corpus reconstruido desde cero (**697 avisos**), pipeline completo procesado
 desde la UI v2 con corrida vigente **`20261203_183906`** (evidencia **TODO
 CUADRA**, 71 literales). Las firmas educativas de la 2ª persona están aplicadas
 (16) y la regla de vía alternativa ya baja la compatibilidad en vez de
-promoverla. Falta: destrabar el pase de IA atascado, reintentar 5 Workday en
-429 y curar la taxonomía.
+promoverla. **Nuevo**: el reconocimiento de la vía alternativa se puede hacer
+**con IA** (`via_alternativa.py`, medido 18/18 con Gemini 2.5 Flash), que
+resuelve el hueco que dejaban las reglas por regex (8/18). Falta: destrabar
+el pase de IA atascado, reintentar 5 Workday en 429, curar la taxonomía y
+decidir los 3 casos de educación.
 
 ## Estado del corpus y del pipeline
 
@@ -36,6 +39,7 @@ promoverla. Falta: destrabar el pase de IA atascado, reintentar 5 Workday en
 | Evidencia | `PASO5_EVIDENCIA_2026-12-03.md` · verificar: **TODO CUADRA** (71 literales: 47 descartadas + 3 abiertas + 16 firmas + 5 histology) |
 | BD | esquema 29 · `db check` ok · backups: `pre_relanzamiento_2026-12-03.db`, `pre_firma_16_2026-12-03.db` |
 | Cola taxonomía | **2.272** variantes sin concepto (se atiende con `taxonomy curate`, NO es bug) |
+| **Vía alternativa (nuevo)** | `src/jobpulse_v15/via_alternativa.py` — la IA clasifica el texto (experiencia / formación / combinación) con **cita literal obligatoria**; la REGLA sigue aplicando la decisión |
 
 ## Scraping (detalle en `docs/SCRAPING.md`)
 
@@ -65,23 +69,30 @@ promoverla. Falta: destrabar el pase de IA atascado, reintentar 5 Workday en
 4. **Los 3 `educacion_no_confirmada`**: decidir con el usuario si el "or
    equivalent" (otro título) bloquea o no. La hoja está en
    `docs/PASO5_REVISION_PENDIENTES.md`.
-5. Postulaciones: la pestaña nueva de la UI v2 está lista (tablas
+   **Dato nuevo**: el detector por IA puede revisarlos (dice que su "or
+   equivalent" es **otro título** → **no hay vía**, siguen abiertos), pero la
+   firma la pone **una segunda persona**, no la IA.
+5. **Cerrar el texto de reglas del usuario**: el borrador con las etiquetas
+   "Elegible por equivalencia" / "No cumple título" / "Verificar con
+   reclutador" y la sección "Reglas de honestidad al redactar" llegó
+   **truncado**. Falta esa sección y decidir en qué capa viven las etiquetas
+   (candidata: el flujo de postulaciones, `postulaciones.py`, que hoy no
+   tiene capa de elegibilidad por título).
+6. Postulaciones: la pestaña nueva de la UI v2 está lista (tablas
    `postulacion` + `postulacion_senal`); sin datos de uso todavía.
 
-## Última sesión — qué se hizo y por qué (2026-12-03)
+## Última sesión — qué se hizo y por qué (2026-12-03, tarde)
 
 | Se hizo | Por qué |
 |---|---|
-| Limpieza total (`clean_run.py SI`) con 1 solo backup conservado (28 → 1) | Pedido del usuario: relanzar el corpus en limpio sin borrar lo que el programa necesita (perfil, sitios, taxonomías) |
-| Barrido de 129 sitios **desde la UI v2** (botón «Ejecutar grupo» → "Todos") | El usuario pidió que el re-scraping corra desde la UI, no por CLI: 697 avisos, 0 duplicados, 5 Workday en 429 |
-| Pipeline completo **desde la UI v2** (botón «Procesar») | Mismo requisito: el pipeline debe correr desde la UI. Corrida `20261203_154519` → evidencia OK |
-| Regla R6 de vía alternativa en `matching.py` + `viabilidad.py` | El usuario: *"si el puesto pide un perfil específico debería bajar su compatibilidad, **a menos que** el puesto dé una salida como 'or equivalent experience'"*. Antes, un `required` faltante **promovía** la banda a `revisar` (subía); ahora el hueco educativo con vía alternativa **no** activa el tope: la banda la decide el score |
-| Clasificación caso por caso de los 19 `educacion_no_confirmada` | Mi propuesta anterior (`no_bloqueo` para los 19) era incorrecta según la regla del usuario: **3** de ellos ofrecen otro título, no experiencia |
-| Firmadas **16** decisiones `no_bloqueo` (5 ya estaban en la hoja canónica con texto idéntico; 11 nuevas) | La 2ª persona acepta la vía de experiencia. Las 3 restantes quedan abiertas |
-| Hoja canónica `PASO5_FIRMA_EDUCACION.json`: 29 → 40 firmas | Registro durable de lo firmado; se restaura sola si `clean_run` borra la tabla |
-| Nueva corrida de Paso 5 `20261203_183906` + evidencia regenerada | Las firmas solo aplican con una corrida **nueva** (nunca `UPDATE` de la anterior) |
-| 3 tests nuevos en `tests/test_viabilidad.py` + suite completa | Fijar la regla nueva: el hueco con vía alternativa no promueve la banda, pero **sí** baja el score. Suite: **1283 passed + 2652 subtests** |
-| Fila "Huecos con vía alternativa" en la UI v2 (pestaña Vacantes) + columna en el CSV | El usuario tiene que **ver** por qué un aviso quedó con hueco educativo sin que sea un faltante obligatorio (antes solo veía "Faltantes obligatorios: —" y no sabía por qué bajaba el score) |
+| **`via_alternativa.py`** (nuevo): la IA decide si el texto abre una vía alternativa al título, con **cita literal obligatoria** | El usuario: *"esto es difícil de tomar con un set de reglas por las variantes… la IA podría resolverlo dado que posee mejor capacidad de detectar cuándo es una variante del concepto"*. Las reglas por regex aciertan **8/18**; la IA con prompt de procedimiento, **18/18** |
+| Medición comparativa de **5 detectores** sobre 18 avisos reales etiquetados a mano | Saber cuál sirve: reglas 8/18 · E2B local 12/18 (395 s) · **E4B local 16/18 (520 s)** · **Gemini 2.5 Flash 18/18 (59 s)** · Gemini 3.6 Flash sin cuota |
+| Probado **`gemma-4-E4B`** (el 4B sí estaba en `D:\Models\`) | El usuario lo pidió: *"¿intentas con el modelo gemma 4 4b en vez del 2b"*. Sube de 12/18 a 16/18; el 2B canónico se queda corto |
+| **Ollama Cloud**: investigado a fondo y **descartado por falta de créditos** | El usuario: *"según lo que indica el sistema debería existir un api key de ollama"*. **Existe y es válida** (la del `.env` como `IA_API_KEY`): `GET /models` → 200 con 27 modelos. Pero `POST /chat` → **402 "Add usage credits"** en **58 variantes** (todos los modelos, con y sin `:cloud`, todas las gamas). El 402 es **a nivel de cuenta**: Ollama Cloud ya **no tiene tier gratuito de inferencia** (todo se cobra por token; lo único gratis es correr el modelo en tu hardware) |
+| **`GEMINI_API_KEY`** queda como la externa que sí funciona | Los `pro` dan 429 (cuota) y `gemini-3.6-flash` son **20 peticiones/día**. `gemini-2.5-flash` aguanta y es la que da 18/18 |
+| Dos trampas del cliente IA documentadas | (1) `max_tokens=300` **trunca** la respuesta de los modelos que razonan (Gemini 3.x) → default subido a **4000**; (2) `ia_api.CACHE_DIR` se lee **al importar**, así que `JOBPULSE_IA_CACHE` puesto después **no** desactiva la caché (falsea las mediciones) |
+| **22 tests nuevos** (`tests/test_via_alternativa.py`) + suite completa | Fijar lo que SÍ es determinista: la cita tiene que ser literal, una respuesta incoherente se descarta, el subtipo se ancla a la cita, un fallo de red no rompe. Suite: **1305 passed + 2664 subtests** |
+| Docs: R6.1/R6.2 en `REGLAS_NEGOCIO_EDUCACION.md` + estado de Ollama Cloud en `IA_ENRIQUECIMIENTO.md` | Lo que debe sobrevivir a la sesión: la medición de los detectores y el 402 de Ollama |
 
 ## Qué NO rehacer (ya está completo)
 
@@ -100,3 +111,11 @@ promoverla. Falta: destrabar el pase de IA atascado, reintentar 5 Workday en
 - **La regresión de scraping del 2026-12-01** (tests en verde).
 - **ANE**: sesión restaurada y guardada (`data/usuario/sesiones/ane.json`); si
   vuelve a caducar, `login_ane.py --mantener-abierto` y barrer de inmediato.
+- **La investigación de Ollama Cloud**: ya se sabe que la clave existe y es
+  válida, y que el bloqueo es de **créditos**, no de modelo. No volver a
+  probar 58 variantes; solo avisar al usuario si compra créditos o subscribe
+  (`ollama.com/plans`: Pro $20/mes = $60 de créditos).
+- **El benchmark del detector de vía alternativa**: está en
+  `docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.2 con la verdad de referencia. Para
+  volver a medir, cambiar el prompt o el modelo y reetiquetar solo los casos
+  que cambien.

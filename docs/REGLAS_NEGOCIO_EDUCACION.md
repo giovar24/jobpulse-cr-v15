@@ -195,6 +195,93 @@ Después de firmar los 16: `educacion_no_confirmada` = **3**,
 6 avisos con requisito `required` **bajaron** de `revisar` a `no_prioritario`
 (antes los promovía el tope de obligatorios).
 
+### R6.1 · Reconocer la vía alternativa con IA, no con una lista de frases
+
+El punto 4 de R6 es el difícil: **"or equivalent" cambia de significado según
+lo que siga**, y el corpus real usa el concepto de **formas muy distintas**:
+
+```
+"Bachelor's degree or equivalent experience"
+"BA/BS degree or an equivalent combination of education and experience is required"
+"Degree or technical diploma in Information Technology, or equivalent practical experience"
+"Associate's degree in a relevant field is strongly preferred or equivalent experience"
+"Preferred Qualifications: Bachelor's degree in computer science or equivalent"
+"Additional equivalent work experience may be substituted for the degree requirement"
+"Candidates MUST fulfil any ONE of: A Degree in Translation ... ; 5 years of
+ translation experience and no college degree"
+"Bachiller en Educación Media o título equivalente, título técnico"
+"puede considerarse experiencia equivalente excepcional y demostrable"
+```
+
+Medido en el corpus: **58 frases distintas** con "equivalen…". Una lista de
+frases literales deja huecos por todos lados (las reglas por regex aciertan
+**8/18** en la batería de §R6.2). Por eso el reconocimiento de la vía
+alternativa **se delega en la IA**: es un problema de *reconocer una variante
+de un concepto*, no de *casar una cadena*.
+
+**Qué decide la IA y qué NO** (`src/jobpulse_v15/via_alternativa.py`):
+
+| | Lo decide la IA | Lo decide la REGLA |
+|---|---|---|
+| ¿El texto pide título universitario? | sí (lee el texto) | — |
+| ¿La alternativa es otro título o una vía no universitaria? | sí | — |
+| ¿El perfil cumple esa vía? | **no** | sí (hechos del perfil) |
+| ¿El título bloquea? | **no** | sí (y, en el borde, la firma) |
+| Umbrales y bandas | **no** | sí (0.60 / 0.80) |
+
+Es decir: **la IA clasifica el texto; la regla sigue aplicando la decisión.**
+Por eso su salida es siempre una **cita literal** del aviso, que se valida
+contra el texto antes de usarse (`validar_respuesta`): una cita inventada
+invalida el veredicto entero.
+
+**La salida** (JSON estricto):
+
+```json
+{"titulo_universitario_exigido": true, "obligatoriedad": "exigido",
+ "via_alternativa": true, "tipo_via": "experiencia",
+ "cita": "fragmento literal exacto", "motivo": "por qué"}
+```
+
+- `tipo_via` ∈ `experiencia` | `formacion` | `combinacion` | `ninguna`.
+- `obligatoriedad` ∈ `exigido` | `preferido` | `ninguno` (R3: "preferred" no
+  bloquea).
+- El **subtipo se ancla a la evidencia**: si la IA dice `combinacion` pero la
+  cita dice "equivalent experience", manda la cita (`_corregir_tipo`).
+- La IA **nunca** firma: una firma educativa la pone una **segunda persona**.
+
+### R6.2 · Medición de los detectores (batería real, 2026-12-03)
+
+18 avisos **reales** del corpus, etiquetados a mano leyendo el texto. La
+verdad de referencia sigue la regla de negocio: hay vía = el aviso ofrece una
+segunda vía de calificar que **no** es un título universitario.
+
+| Detector | Aciertos | Tiempo | Notas |
+|---|---|---|---|
+| **Reglas por regex** (motor actual, `matching._ALTERNATIVA`) | **8/18** | ~0 s | Falla en las variantes no literales |
+| Local `gemma4-e2b-qat` (2B, el modelo canónico) | **12/18** | 395 s | 21,9 s/aviso |
+| Local `gemma4-e4b-qat` (4B, `D:\Models\gemma-4-E4B-it-qat-UD-Q4_K_XL`) | **16/18** | 520 s | 28,9 s/aviso |
+| **Gemini 2.5 Flash** (`GEMINI_API_KEY`) | **18/18** | 59–72 s | **4,0 s/aviso** |
+| Gemini 3.6 Flash | 3/18 | — | **cuota agotada** (20 peticiones/día) |
+| Ollama Cloud `gemma4:31b` | — | — | **`402 Payment Required`** (cuenta sin créditos) |
+
+**Conclusión medida:** la IA externa (Gemini 2.5 Flash) es **la mejor opción**
+para esta tarea: 18/18 y **13× más rápida** que el 4B local. El 4B local
+(16/18) es la mejor opción **sin salir de la máquina**; el 2B canónico se
+queda en 12/18 y **no** alcanza para cerrar los 3 casos abiertos con
+confianza.
+
+**Dos trampas medidas (no repetir):**
+
+1. **`max_tokens` holgado para los modelos que razonan.** Gemini 3.x gasta
+   tokens en el razonamiento **antes** de la respuesta: con `max_tokens=300`
+   devolvía el JSON truncado (`finish_reason="length"`). Con `max_tokens=4000`
+   responde completo. Ya está en el default de `consultar_via_alternativa`.
+2. **La caché de IA falsea las mediciones.** `ia_api.CACHE_DIR` se lee **al
+   importar el módulo**: poner `JOBPULSE_IA_CACHE` en el entorno *después* no
+   desactiva la caché (la corrida "0,1 s" era 18/18 **reusando** la caché de
+   la corrida real). Para medir de verdad hay que fijarlo **antes** del
+   import.
+
 ---
 
 ## 4. El escalón "estudiante avanzado" en el motor — **HECHO (migración 028, 2026-11-10)**

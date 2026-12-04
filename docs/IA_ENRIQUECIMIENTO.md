@@ -67,6 +67,26 @@ OLLAMA_API_KEY=...                 # si la cuenta lo exige
   paga **por token** (comprar créditos); Pro $20/mes = $60 de créditos, Max
   $100 = $300. Los tokens se miden en **$ a la tasa del modelo**
   (ollama.com/pricing). Sin saldo, las llamadas se rechazan.
+- **Medido 2026-12-03: la clave existe y es válida, pero la cuenta está SIN
+  CREDITO → `402 Payment Required` en TODAS las inferencias.** No es un
+  problema del modelo ni de la clave:
+  - la clave (`IA_API_KEY` del `.env`, 57 chars) **autentica bien**:
+    `GET /v1/models` → **200**, 27 modelos visibles;
+  - `POST /v1/chat/completions` → **402** ("Add usage credits or subscribe")
+    para **58 variantes** probadas: todos los modelos visibles, con y sin
+    sufijo `:cloud`, de todas las gamas (`beam`, `nemotron-3-super`,
+    `gemma4:31b`, `glm-5.4`, `kimi-k3.1-pro`, `mistral-large-4`…). El 402 es
+    **a nivel de cuenta**, no de modelo: **ya no existe tier gratuito de
+    inferencia** en Ollama Cloud (ver `ollama.com/pricing`: "Pay as you go —
+    pay per token for every cloud model"; lo único gratis es correr el modelo
+    **en tu propio hardware**).
+  - → **Ollama Cloud está BLOQUEADO mientras no haya créditos.** Ya estaba
+    anotado igual el 2026-11-26 (`docs/bitacora/HANDOFF_SESION_2026-11-26_turno2.md`,
+    §2 "Ollama Cloud → 402 Payment Required (sin créditos)").
+  - **Consecuencia para este repo**: la alternativa de pago es **Google
+    Gemini** (`GEMINI_API_KEY` en el `.env`), que sí responde. Sus límites
+    free tier se miden por día: `gemini-2.5-flash` aguanta; `gemini-3.6-flash`
+    son **20 peticiones/día** (se agota rápido) y los `pro` dan 429.
 - **No escribas `IA_MODEL=auto`**: `auto` coge el **primer** modelo de
   `GET /models` (en la cuenta medida era `gpt-oss:120b`). En la UI v2 el campo
   "Modelo:" es un **desplegable** y "Listar modelos" lo rellena con los del

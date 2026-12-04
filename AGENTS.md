@@ -474,21 +474,25 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
     (y restaura al final). Regla: si un test depende del entorno, que lo
     **fije** en `setUp`; no confiar en el `.env` del usuario.
 
-## IA: local o externa (Ollama, LM Studio, cloud gratis)
+## IA: local o externa (Ollama, LM Studio, cloud)
 
 - Modelo local canónico: **Gemma 4 E2B QAT** (GGUF en `D:\Models\…`, llama.cpp
   en `D:\llama-…\llama-server.exe`, puerto 8081). Instalador idempotente:
   `.\instalar-modelo-ia.bat` (`--check` solo verifica).
+  **También hay `gemma-4-E4B` en `D:\Models\gemma-4-E4B-it-qat-UD-Q4_K_XL\`
+  (3,93 GB)**: para tareas de razonamiento da **16/18** donde el E2B da
+  **12/18** (medido 2026-12-03, ~29 s/aviso). Se arranca con el mismo
+  `llama-server.exe` cambiando `-m`/`--alias`/`--port`.
 - La IA **no se pre-arranca**: la UI y `run_enriquecimiento.py` la levantan bajo
   demanda y la apagan al terminar (solo el proceso que ellos abrieron).
 - **La IA externa es una alternativa de primera clase** (mismo cliente
   OpenAI-compatible, mismo enriquecimiento, mismas tareas futuras):
   `IA_PROVEEDOR`/`IA_BASE_URL`/`IA_MODEL` viven en `.env` (nunca en el repo).
   Presets (`ia_api.PRESETS`, fuente única; las dos UIs los muestran):
-  `ollama` = **Ollama Cloud** (`https://ollama.com/v1`, acceso gratis),
-  `ollama-local` = Ollama en esta máquina (`http://localhost:11434/v1`),
-  `lmstudio` = LM Studio (`http://localhost:1234/v1`), más `openrouter`,
-  `nvidia`, `google` y `custom` (cualquier OpenAI-compatible).
+  `ollama` = **Ollama Cloud** (`https://ollama.com/v1`), `ollama-local` = Ollama
+  en esta máquina (`http://localhost:11434/v1`), `lmstudio` = LM Studio
+  (`http://localhost:1234/v1`), más `openrouter`, `nvidia`, `google` y `custom`
+  (cualquier OpenAI-compatible).
 - Con endpoint externo **no se arranca nada local** (`ia_servidor.asegurar_servidor`
   devuelve `None`) y el cliente degrada `json_schema` → `json_object` → sin
   `response_format` cuando el proveedor rechaza el modo estricto.
@@ -509,9 +513,36 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
   **220 calificadas**, **11 sin_requisitos**. La local gana en datos, la nube
   en velocidad. La caché de IA separa por **proveedor+modelo**
   (`ia_api._cache_key`) → comparar es seguro.
-- **Ollama Cloud NO da tokens gratis**: "pay as you go" es $0 de cuota pero se
-  paga por token (créditos); Pro $20/mes = $60 de créditos, Max $100 = $300.
-  Los tokens se miden en $ a la tasa del modelo (ollama.com/pricing).
+- **Ollama Cloud: la clave EXISTE y es VÁLIDA, pero la cuenta está SIN
+  CRÉDITO → `402 Payment Required`** (medido 2026-12-03: `GET /v1/models` →
+  200 con 27 modelos; `POST /v1/chat` → 402 en **58 variantes**, todos los
+  modelos con y sin `:cloud`). **No es un problema del modelo**: Ollama Cloud
+  ya **no tiene tier gratuito de inferencia** (todo se cobra por token; lo
+  único gratis es correr el modelo en tu hardware — ver `ollama.com/pricing`).
+  Plan Pro $20/mes = $60 de créditos; Max $100 = $300. **No re-probar modelos
+  para "ver si alguno es gratis"**: el 402 es a nivel de cuenta.
+  → La externa que **sí funciona** es **Google Gemini** (`GEMINI_API_KEY`):
+  `gemini-2.5-flash` aguanta; los `pro` dan 429 (cuota) y `gemini-3.6-flash`
+  son **20 peticiones/día**. `gemini-2.5-pro`/`gemini-3-pro-preview` dan 404
+  (retirados del endpoint OpenAI-compatible).
+- **Dos trampas del cliente IA (medidas 2026-12-03)**:
+  1. **`max_tokens` holgado para los modelos que razonan**: Gemini 3.x gasta
+     tokens en el razonamiento ANTES de la respuesta y con `max_tokens=300`
+     devolvía el JSON truncado (`finish_reason="length"`). Con **4000**
+     responde completo.
+  2. **La caché se lee AL IMPORTAR**: `ia_api.CACHE_DIR` es constante de
+     módulo, así que poner `JOBPULSE_IA_CACHE` en el entorno **después** del
+     import **no** desactiva la caché → una corrida "0,1 s" es 18/18
+     **reusando** caché, no una medición real. Para medir, fijarlo **antes**
+     del import.
+- **Vía alternativa (R6) reconocida con IA**: `src/jobpulse_v15/via_alternativa.py`
+  — la IA clasifica si el texto abre una vía alternativa al título
+  (`experiencia`/`formacion`/`combinacion`) y **debe devolver una cita
+  LITERAL** (si no, el veredicto se descarta). Medido 2026-12-03 sobre 18
+  avisos reales: reglas por regex **8/18** · E2B local **12/18** · E4B local
+  **16/18** · **Gemini 2.5 Flash 18/18 (4 s/aviso)**. La IA **clasifica el
+  texto**; la **regla** sigue aplicando la decisión y la **firma** es siempre
+  de una **segunda persona**.
 
 ## UI
 
