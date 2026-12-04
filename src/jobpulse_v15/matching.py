@@ -1533,6 +1533,30 @@ class EvaluadorPaso5:
         """
         return self.estado_educacion_en_curso(nivel_req) == "cumple"
 
+    def evaluar_educacion_con_decision(
+        self, requisito: Requisito, texto: str, job_id: str | None = None
+    ) -> tuple[str, ConfirmacionEducacion | None, bool]:
+        """Como `evaluar_educacion`, pero dice SI la firma `no_bloqueo` se aplico.
+
+        El tercer valor (``firmado_no_bloqueo``) es ``True`` cuando el motor no
+        pudo decidir ('no_confirmado') y una SEGUNDA persona firmo
+        ``no_bloqueo``: el titulo NO bloquea, pero el perfil NO lo tiene.
+
+        Ese caso NO es un *knockout* (el aviso ofrece via alternativa, p. ej.
+        "or equivalent experience"), asi que la viabilidad lo cuenta como hueco
+        (baja el score) pero NO lo usa para PROMOVER la banda a `revisar`
+        (regla del usuario 2026-12-03: un puesto que pide mas perfil del que
+        tiene debe BAJAR su compatibilidad, no subirla).
+        """
+        estado, confirmacion = self.evaluar_educacion(requisito, texto, job_id)
+        firmado = False
+        if estado == "faltante" and job_id:
+            decision = self.decisiones_por_job.get(job_id)
+            if decision:
+                veredicto = str(decision.get("veredicto") or "")
+                firmado = veredicto == decisiones.VEREDICTO_NO_BLOQUEO
+        return estado, confirmacion, firmado
+
     def evaluar_educacion(
         self, requisito: Requisito, texto: str, job_id: str | None = None
     ) -> tuple[str, ConfirmacionEducacion | None]:

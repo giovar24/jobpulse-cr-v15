@@ -345,6 +345,15 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
     firma (queda anclada al texto: se revierte sola si el perfil cambia).
   - Los estados solo cambian con una **corrida nueva** de Paso 5 (nunca
     `UPDATE` de la anterior). **NO** actualizar estados antes de la firma.
+  - **Vía alternativa (R6, 2026-12-03)**: si el aviso nombra la EXPERIENCIA
+    como salida ("or equivalent experience" y variantes), la segunda persona
+    firma `no_bloqueo` → el requisito queda **faltante** (baja el score) y la
+    vacante **no** se descarta. Un hueco educativo con vía alternativa **NO es
+    un knockout**: en `viabilidad.py` **no** activa el tope de banda (no
+    promueve a `revisar`); la banda la decide el score
+    (`DesgloseRequisito.con_alternativa` / `es_knockout`,
+    `Viabilidad.huecos_con_alternativa`). "or equivalent" **sin** nombrar
+    experiencia = otro título → el caso **queda abierto**.
 - **Regla de negocio del nivel educativo** (decidida y firmada 2026-11-08;
   reglas y **todas las fuentes** en `docs/REGLAS_NEGOCIO_EDUCACION.md`):
   - **Escalera** (de mayor a menor): posgrado > título universitario >

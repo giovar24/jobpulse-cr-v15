@@ -344,6 +344,7 @@ class VacantesTab(BaseTab):
             ("ajuste", "Ajuste técnico"),
             ("banda", "Banda"),
             ("faltantes", "Faltantes obligatorios"),
+            ("alternativa", "Huecos con vía alternativa"),
             ("paso5", "Estado Paso 5"),
             ("analisis", "Análisis"),
             ("idioma_aviso", "Idioma del aviso"),
@@ -625,6 +626,11 @@ class VacantesTab(BaseTab):
             "faltantes": (
                 "; ".join(fila.faltantes_obligatorios)
                 if fila.faltantes_obligatorios
+                else "—"
+            ),
+            "alternativa": (
+                "; ".join(fila.huecos_con_alternativa)
+                if fila.huecos_con_alternativa
                 else "—"
             ),
             "paso5": fila.estado_paso5 or "sin correr",

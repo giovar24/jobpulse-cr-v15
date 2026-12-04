@@ -93,6 +93,14 @@ podría no exigirlo.
 | `no_confirmado` | el texto no lo aclara | No |
 | `bloqueante` | veto educativo (título universitario obligatorio confirmado) | **Veto** |
 
+> **Excepción (2026-12-03, regla R6 de `REGLAS_NEGOCIO_EDUCACION.md`)**: un
+> hueco educativo **con vía alternativa** ("or equivalent experience", firmado
+> `no_bloqueo` por la segunda persona) NO es un *knockout*: **penaliza el score**
+> pero **no** activa el tope de banda. Se marca con
+> `DesgloseRequisito.con_alternativa` y se reporta aparte en
+> `Viabilidad.huecos_con_alternativa`. Motivo: un puesto que pide más perfil
+> del que se tiene debe **bajar** la compatibilidad, no **subirla** a `revisar`.
+
 ### 2.4 Componentes por categoría
 
 Cada categoría se resume en una **fracción cubierta** (0-1) ponderada por el
@@ -142,6 +150,11 @@ Es la misma regla del ranking ATS (gotcha 26 de `AGENTS.md`).
 > **Tope duro**: si falta ≥1 requisito `required`, la banda máxima es
 > `revisar` — **nunca** `aplicar`, aunque el score sea 100. Es el equivalente
 > al *knockout* explícito de HireVue/Paradox.
+>
+> **Excepción (2026-12-03)**: un `required` educativo con **vía alternativa**
+> firmada `no_bloqueo` **no** cuenta como faltante obligatorio para el tope:
+> la banda la decide el score. Motivo y medición en R6 de
+> `docs/REGLAS_NEGOCIO_EDUCACION.md`.
 
 ### 2.7 Vetos
 

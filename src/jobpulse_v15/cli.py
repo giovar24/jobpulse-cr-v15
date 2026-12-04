@@ -511,6 +511,7 @@ def _cmd_viabilidad(repository: Repository, args) -> None:
             "empresa",
             "cobertura_obligatorios",
             "faltantes_obligatorios",
+            "huecos_con_alternativa",
             "total_requisitos",
             "veto",
             "resumen",
@@ -525,6 +526,9 @@ def _cmd_viabilidad(repository: Repository, args) -> None:
                     **fila,
                     "faltantes_obligatorios": "; ".join(
                         fila.get("faltantes_obligatorios") or []
+                    ),
+                    "huecos_con_alternativa": "; ".join(
+                        fila.get("huecos_con_alternativa") or []
                     ),
                 }
             )

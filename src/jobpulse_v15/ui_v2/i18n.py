@@ -302,6 +302,7 @@ _EN: dict[str, str] = {
     "Banda": "Band",
     "Ajuste técnico": "Technical fit",
     "Faltantes obligatorios": "Missing mandatory requirements",
+    "Huecos con vía alternativa": "Gaps with an alternative route",
     "Aplicar": "Apply",
     "Revisar": "Review",
     "No prioritario": "Not a priority",

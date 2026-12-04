@@ -79,6 +79,12 @@ MOTIVO_VETO_EN_CURSO = "titulo_universitario_en_curso_requerido"
 MOTIVO_SIN_REQUISITOS = "sin_requisitos_mapeados"
 MOTIVO_OBLIGATORIO_FALTANTE = "requisito_obligatorio_faltante"
 
+#: Motivo del hueco educativo que el aviso deja ABIERTO con una via
+#: alternativa ("or equivalent experience"): la segunda persona lo firmo como
+#: `no_bloqueo`. NO es un knockout -> NO promueve la banda (regla del usuario
+#: 2026-12-03: pedir mas perfil del que se tiene BAJA la compatibilidad).
+MOTIVO_EDUCACION_ALTERNATIVA = "educacion_no_cumple_con_alternativa"
+
 
 @dataclass(frozen=True)
 class DesgloseRequisito:
@@ -92,6 +98,11 @@ class DesgloseRequisito:
     estado: str  # cumple | falta | no_verificable | no_confirmado | bloqueante
     peso: float = 0.0
     motivo: str = ""
+    # True si el hueco NO es un knockout: el aviso ofrece una VIA ALTERNATIVA
+    # ("or equivalent experience") y la segunda persona lo firmo como
+    # `no_bloqueo`. El hueco BAJA el score, pero NO promueve la banda a
+    # `revisar` (regla del usuario 2026-12-03).
+    con_alternativa: bool = False
 
     @property
     def es_obligatorio(self) -> bool:
@@ -105,6 +116,19 @@ class DesgloseRequisito:
     @property
     def bloquea(self) -> bool:
         return self.estado == ESTADO_BLOQUEANTE
+
+    @property
+    def es_knockout(self) -> bool:
+        """True si el hueco es un requisito que SÍ bloquea la postulacion.
+
+        Un hueco educativo con via alternativa NO es knockout: el aviso abre
+        otra puerta, asi que el perfil sigue siendo candidato.
+        """
+        return (
+            self.nivel == "obligatorio"
+            and self.estado == ESTADO_FALTA
+            and not self.con_alternativa
+        )
 
 
 @dataclass
@@ -120,6 +144,10 @@ class Viabilidad:
     cobertura_deseables: float | None = None
     componentes: dict[str, float | None] = field(default_factory=dict)
     faltantes_obligatorios: list[str] = field(default_factory=list)
+    # Huecos OBLIGATORIOS que el aviso deja con VIA ALTERNATIVA ("or
+    # equivalent experience"): bajan el score pero NO activan el tope de
+    # banda (no son knockout).
+    huecos_con_alternativa: list[str] = field(default_factory=list)
     desglose: list[DesgloseRequisito] = field(default_factory=list)
     total_requisitos: int = 0
     requisitos_evaluables: int = 0
@@ -154,6 +182,11 @@ class Viabilidad:
             )
         if self.faltantes_obligatorios:
             partes.append("falta: " + ", ".join(self.faltantes_obligatorios[:3]))
+        if self.huecos_con_alternativa:
+            partes.append(
+                "con via alternativa: "
+                + ", ".join(self.huecos_con_alternativa[:3])
+            )
         return " | ".join(partes) if partes else "sin datos"
 
 
@@ -217,6 +250,7 @@ def _evaluar_requisito(
     categoria = requisito.category
     estado = ESTADO_FALTA
     motivo = ""
+    con_alternativa = False
 
     if categoria == "skill":
         estado = ESTADO_CUMPLE if evaluador.cumple_skill(requisito.codigo_canonico) else ESTADO_FALTA
@@ -239,8 +273,8 @@ def _evaluar_requisito(
     elif categoria == "education":
         # ``job_id`` permite que el motor aplique la DECISION FIRMADA de la
         # dimension educativa (si el motor no pudo decidir).
-        estado_educacion, _conf = evaluador.evaluar_educacion(
-            requisito, texto, job_id
+        estado_educacion, _conf, firmado_no_bloqueo = (
+            evaluador.evaluar_educacion_con_decision(requisito, texto, job_id)
         )
         if estado_educacion == "cumple":
             estado = ESTADO_CUMPLE
@@ -260,6 +294,13 @@ def _evaluar_requisito(
         else:
             estado = ESTADO_FALTA
             motivo = "educacion_no_cumple"
+            if firmado_no_bloqueo:
+                # El aviso ABRE UNA VIA ALTERNATIVA ("or equivalent
+                # experience") y la segunda persona lo firmo `no_bloqueo`:
+                # el titulo no bloquea, pero el perfil NO lo tiene. El hueco
+                # baja el score y NO promueve la banda.
+                motivo = MOTIVO_EDUCACION_ALTERNATIVA
+                con_alternativa = True
     elif categoria == "experience":
         resultado = evaluador.cumple_experience(requisito.minimum)
         if resultado is True:
@@ -294,6 +335,7 @@ def _evaluar_requisito(
         estado=estado,
         peso=PESO_NIVEL.get(nivel, 1.0),
         motivo=motivo,
+        con_alternativa=con_alternativa,
     )
 
 
@@ -455,12 +497,27 @@ def evaluar_viabilidad(
     resultado.ajuste = round(score * 100.0, 1)
 
     # -- faltantes obligatorios: tope de banda (nunca "aplicar") -----------
+    # Un hueco educativo CON VIA ALTERNATIVA ("or equivalent experience",
+    # firmado `no_bloqueo` por la segunda persona) NO es un knockout: el aviso
+    # abre otra puerta, asi que el perfil sigue siendo candidato. Ese hueco
+    # BAJA el score (ya esta en el componente `education`) pero NO promueve la
+    # banda a `revisar` (regla del usuario 2026-12-03: un puesto que pide mas
+    # perfil del que se tiene debe BAJAR su compatibilidad, no subirla).
     faltantes = [
         f"{d.category}:{d.value_code}"
         for d in evaluables
-        if d.nivel == "obligatorio" and d.estado == ESTADO_FALTA
+        if d.es_knockout
     ]
     resultado.faltantes_obligatorios = faltantes
+    # Los huecos con via alternativa se reportan aparte (son informacion, no
+    # un veto): el UI/CSV los ven sin que activen el tope de banda.
+    resultado.huecos_con_alternativa = [
+        f"{d.category}:{d.value_code}"
+        for d in evaluables
+        if d.nivel == "obligatorio"
+        and d.estado == ESTADO_FALTA
+        and d.con_alternativa
+    ]
 
     # -- banda -------------------------------------------------------------
     if faltantes:
@@ -526,6 +583,7 @@ def a_fila(v: Viabilidad) -> dict[str, Any]:
         "cobertura_obligatorios": v.cobertura_obligatorios,
         "cobertura_deseables": v.cobertura_deseables,
         "faltantes_obligatorios": list(v.faltantes_obligatorios),
+        "huecos_con_alternativa": list(v.huecos_con_alternativa),
         "total_requisitos": v.total_requisitos,
         "requisitos_evaluables": v.requisitos_evaluables,
         "componentes": dict(v.componentes),

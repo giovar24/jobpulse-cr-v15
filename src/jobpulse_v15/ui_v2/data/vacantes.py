@@ -86,6 +86,10 @@ class VacanteAts:
     banda: str = "sin_datos"
     veto: str = ""
     faltantes_obligatorios: tuple[str, ...] = ()
+    # Huecos OBLIGATORIOS con VIA ALTERNATIVA ("or equivalent experience",
+    # firmados `no_bloqueo`): el aviso abre otra puerta, asi que NO son un
+    # knockout. Bajan el score pero NO activan el tope de banda.
+    huecos_con_alternativa: tuple[str, ...] = ()
 
     @property
     def banda_legible(self) -> str:
@@ -282,6 +286,11 @@ class AtsStore:
                         if viabilidad
                         else ()
                     ),
+                    huecos_con_alternativa=(
+                        tuple(viabilidad.huecos_con_alternativa)
+                        if viabilidad
+                        else ()
+                    ),
                 )
             )
         filas.sort(key=lambda fila: (-(fila.score if fila.score is not None else -1), fila.title))
@@ -354,6 +363,7 @@ CAMPOS_CSV: tuple[str, ...] = (
     "skills_cubiertas",
     "skills_faltantes",
     "faltantes_obligatorios",
+    "huecos_con_alternativa",
     "idioma_aviso",
     "analisis",
     "paso5",
@@ -386,6 +396,9 @@ def exportar_csv(filas: Sequence[VacanteAts], ruta: str | Path) -> int:
                     "skills_cubiertas": "; ".join(fila.skills_cubiertas),
                     "skills_faltantes": "; ".join(fila.skills_faltantes),
                     "faltantes_obligatorios": "; ".join(fila.faltantes_obligatorios),
+                    "huecos_con_alternativa": "; ".join(
+                        fila.huecos_con_alternativa
+                    ),
                     "idioma_aviso": fila.posting_language,
                     "analisis": fila.analysis_status,
                     "paso5": fila.estado_paso5,

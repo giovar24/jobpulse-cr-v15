@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from jobpulse_v15 import areas  # noqa: E402
+from jobpulse_v15 import decisiones  # noqa: E402
 from jobpulse_v15.db import Database  # noqa: E402
 from jobpulse_v15.matching import EvaluadorPaso5  # noqa: E402
 from jobpulse_v15.repository import Repository  # noqa: E402
@@ -23,6 +24,7 @@ from jobpulse_v15.viabilidad import (  # noqa: E402
     BANDA_REVISAR,
     BANDA_SIN_DATOS,
     BANDA_VETO,
+    MOTIVO_EDUCACION_ALTERNATIVA,
     MOTIVO_OBLIGATORIO_FALTANTE,
     MOTIVO_VETO_AREA,
     MOTIVO_VETO_EDUCACION,
@@ -122,6 +124,32 @@ class TestViabilidad(unittest.TestCase):
         # construirse, asi que debe ver los datos recien guardados.
         return evaluar_viabilidad(EvaluadorPaso5(self.connection), job_id, **kwargs)
 
+    def _firmar_no_bloqueo(self, job_id):
+        """Firma `no_bloqueo` para el aviso (segunda persona).
+
+        Es lo que hace `jobpulse-v15 decision sign`: la decision queda
+        anclada al sha256 del TEXTO del aviso.
+        """
+        texto = self.repository.get_job(job_id)["description_raw"]
+        self.connection.execute(
+            """
+            INSERT INTO job_match_decision
+                (job_id, dimension, veredicto, criterio, revisor, fecha,
+                 text_hash)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                decisiones.DIMENSION_EDUCACION,
+                decisiones.VEREDICTO_NO_BLOQUEO,
+                "firma de prueba: el aviso abre via alternativa",
+                "2a persona (test)",
+                "2026-12-03",
+                decisiones.hash_aviso(None, texto),
+            ),
+        )
+        self.connection.commit()
+
     # ------------------------------------------------------------------ veto
     def test_veto_educativo_cuando_el_titulo_universitario_es_obligatorio(self):
         job_id = self._job(
@@ -215,6 +243,119 @@ class TestViabilidad(unittest.TestCase):
         v = self._evaluar(job_id)
 
         self.assertEqual(v.banda, BANDA_SIN_DATOS)
+
+    # ---------------------------------------------- educacion con alternativa
+    def test_educacion_con_via_alternativa_no_promueve_la_banda(self):
+        """Regla del usuario (2026-12-03): un puesto que pide mas perfil del
+        que se tiene (y abre una via alternativa) BAJA la compatibilidad; no
+        la sube a 'revisar' como un faltante obligatorio normal.
+        """
+        job_id = self._job(
+            "job-bachelor-alternativa",
+            description=(
+                "Required Qualifications: Bachelor's degree in Computer Science "
+                "or equivalent professional experience."
+            ),
+        )
+        self._analisis(
+            job_id,
+            [
+                requisito(
+                    "education",
+                    "bachelor",
+                    "Bachelor's degree",
+                    evidence=(
+                        "Required Qualifications: Bachelor's degree in Computer "
+                        "Science or equivalent professional experience."
+                    ),
+                ),
+            ],
+        )
+        self._firmar_no_bloqueo(job_id)
+
+        v = self._evaluar(job_id)
+
+        # El hueco educativo NO es un knockout: no hay 'faltantes obligatorios'
+        # que promoverian la banda a 'revisar'.
+        self.assertEqual(v.faltantes_obligatorios, [])
+        self.assertEqual(v.huecos_con_alternativa, ["education:bachelor"])
+        self.assertEqual(v.banda, BANDA_NO_PRIORITARIO)
+        # El hueco SI baja el score: la educacion no esta cubierta.
+        edu = [d for d in v.desglose if d.category == "education"]
+        self.assertEqual(edu[0].estado, "falta")
+        self.assertEqual(edu[0].motivo, MOTIVO_EDUCACION_ALTERNATIVA)
+        self.assertTrue(edu[0].con_alternativa)
+        self.assertFalse(edu[0].es_knockout)
+
+    def test_educacion_sin_firma_no_promueve_ni_toca_el_hueco(self):
+        """Sin firma, el motor no decide: el caso queda abierto y NO cuenta
+        como faltante obligatorio (no promote la banda por un dato no
+        confirmado).
+        """
+        job_id = self._job(
+            "job-bachelor-sin-firma",
+            description=(
+                "Required Qualifications: Bachelor's degree in Computer Science "
+                "or equivalent professional experience."
+            ),
+        )
+        self._analisis(
+            job_id,
+            [
+                requisito(
+                    "education",
+                    "bachelor",
+                    "Bachelor's degree",
+                    evidence=(
+                        "Required Qualifications: Bachelor's degree in Computer "
+                        "Science or equivalent professional experience."
+                    ),
+                ),
+            ],
+        )
+
+        v = self._evaluar(job_id)
+
+        self.assertEqual(v.faltantes_obligatorios, [])
+        self.assertEqual(v.huecos_con_alternativa, [])
+        edu = [d for d in v.desglose if d.category == "education"]
+        self.assertEqual(edu[0].estado, "no_confirmado")
+
+    def test_educacion_con_via_alternativa_baja_el_ajuste(self):
+        """El hueco con via alternativa sigue RESTANDO en el score."""
+        job_solo_skills = self._job("job-skills")
+        self._analisis(
+            job_solo_skills,
+            [requisito("skill", "excel", "Excel")],
+        )
+        job_con_titulo = self._job(
+            "job-con-titulo",
+            description=(
+                "Required Qualifications: Bachelor's degree or equivalent "
+                "work experience required."
+            ),
+        )
+        self._analisis(
+            job_con_titulo,
+            [
+                requisito("skill", "excel", "Excel"),
+                requisito(
+                    "education",
+                    "bachelor",
+                    "Bachelor's degree",
+                    evidence=(
+                        "Required Qualifications: Bachelor's degree or "
+                        "equivalent work experience required."
+                    ),
+                ),
+            ],
+        )
+        self._firmar_no_bloqueo("job-con-titulo")
+
+        v_skills = self._evaluar(job_solo_skills)
+        v_titulo = self._evaluar(job_con_titulo)
+
+        self.assertLess(v_titulo.ajuste, v_skills.ajuste)
 
     def test_una_licencia_no_comparable_no_penaliza(self):
         job_id = self._job("job-licencia")

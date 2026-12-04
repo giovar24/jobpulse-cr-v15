@@ -146,6 +146,55 @@ El motor **no** modela el *campo* del título ("in business, Finance" vs. un
 diplomado en Electrónica). Cuando el nivel se cumple pero el campo no, el caso
 lo cierra la **firma** de la segunda persona, no el motor.
 
+### R6 · La vía alternativa (decidida 2026-12-03)
+
+> *"Si el puesto pide un perfil específico (por ejemplo Bachelor's degree)
+> debería bajar su compatibilidad con el CV cargado, **a menos que el mismo
+> puesto dé una salida** como 'or equivalent experience' o cosas similares."*
+> — usuario, 2026-12-03
+
+Qué significa en el motor:
+
+1. **El hueco educativo ya baja la compatibilidad.** El perfil del usuario
+   llega al escalón 2 (*técnico*); un aviso que pide *bachelor* (4) deja la
+   categoría `education` sin cubrir, y eso se descuenta del **ajuste técnico**
+   (peso 0.25). Medido en el corpus: si el título se diera por cumplido, esos
+   avisos subirían entre **31 y 71 puntos** de ajuste.
+2. **La vía alternativa abre otra puerta → el título NO bloquea.** Cuando el
+   texto ofrece la *experiencia* como alternativa ("or equivalent experience",
+   "or equivalent practical/professional/work experience", "equivalent work
+   experience may be substituted for the degree requirement", "equivalent
+   combination of education and relevant work experience may be considered"),
+   la segunda persona firma **`no_bloqueo`**: el requisito queda **faltante**
+   (`educacion_no_cumple`) y la vacante **no** se descarta.
+3. **Un hueco con vía alternativa NO es un *knockout*.** En el motor de
+   viabilidad, un `required` faltante normalmente *promueve* la banda a
+   `revisar` (tope duro: nunca `aplicar`). Un hueco educativo con vía
+   alternativa **no** activa ese tope: la banda la decide el score. Así, un
+   puesto que pide más perfil del que se tiene **baja** de prioridad en vez de
+   subirla. Implementado en `viabilidad.py`: `DesgloseRequisito.con_alternativa`
+   + `es_knockout`, y `Viabilidad.huecos_con_alternativa` (se informa aparte de
+   `faltantes_obligatorios`).
+4. **"or equivalent" SIN nombrar experiencia NO es una vía de experiencia.**
+   Cuando el "equivalente" es **otro título** ("Bachelor's degree or equivalent
+   in Computer Science", "Minimum Bachelor's degree or its equivalent",
+   "Bachelor's or Master's degree ... or equivalent"), el caso **queda abierto**
+   (`educacion_no_confirmada`) para revisión manual: no se firma a ciegas.
+
+**Medición (corpus de 697 avisos, 2026-12-03).** Los 19 casos de
+`educacion_no_confirmada` se clasificaron uno por uno leyendo el texto:
+
+| Grupo | N.º | Veredicto |
+|---|---|---|
+| El texto nombra la **experiencia** como vía alternativa | **16** | `no_bloqueo` (firmado) |
+| El "or equivalent" es **otro título** (sin vía de experiencia) | **3** | queda abierto |
+
+Después de firmar los 16: `educacion_no_confirmada` = **3**,
+`educacion_no_cumple` = **51**, y las bandas de viabilidad no cambiaron
+(`aplicar 3 · revisar 2 · no_prioritario 250 · sin_datos 30 · veto 412`): los
+6 avisos con requisito `required` **bajaron** de `revisar` a `no_prioritario`
+(antes los promovía el tope de obligatorios).
+
 ---
 
 ## 4. El escalón "estudiante avanzado" en el motor — **HECHO (migración 028, 2026-11-10)**

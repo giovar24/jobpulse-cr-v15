@@ -2,9 +2,9 @@
   "formato": 1,
   "dimension": "educacion",
   "revisor": "Giovanni Vargas",
-  "fecha": "2026-11-11",
-  "corrida_revisada": "20261110_222024",
-  "nota": "Firma de una SEGUNDA persona (la revision previa la hizo el autor de la regla -> se descarta por sesgo). Cada decision queda anclada al sha256 del texto EXACTO que se reviso: si el aviso se re-scrapea y su texto cambia, la decision deja de aplicar y el caso vuelve a revisar_a_mano. La REGLA DE NEGOCIO que aplica a los casos educativo esta escrita y citada en docs/REGLAS_NEGOCIO_EDUCACION.md (escalera de niveles; fuente: U.S. Department of State - InfoUSA, Structure of U.S. Education). CONVENCION DE CITAS: lo que va entre comillas angulares «...» es SIEMPRE una cita LITERAL del aviso (la firma lo comprueba y la rechaza si no lo es); los nombres de escalones o de reglas van entre comillas simples ('...'). Re-firma del 2026-11-11: el caso de Abbott workday-Production-Supervisor-I_31163511 paso de 'dudoso' a 'bloqueo_real' porque la regla ya esta decidida y el motor ya la aplico (el requisito del 80% quedo 'faltante'); lo que faltaba era el veredicto de la segunda persona, no una decision de negocio.",
+  "fecha": "2026-12-03",
+  "corrida_revisada": "20261203_183906",
+  "nota": "Firma de una SEGUNDA persona (la revision previa la hizo el autor de la regla -> se descarta por sesgo). Cada decision queda anclada al sha256 del texto EXACTO que se reviso: si el aviso se re-scrapea y su texto cambia, la decision deja de aplicar y el caso vuelve a revisar_a_mano. La REGLA DE NEGOCIO que aplica a los casos educativo esta escrita y citada en docs/REGLAS_NEGOCIO_EDUCACION.md (escalera de niveles; fuente: U.S. Department of State - InfoUSA, Structure of U.S. Education). CONVENCION DE CITAS: lo que va entre comillas angulares «...» es SIEMPRE una cita LITERAL del aviso (la firma lo comprueba y la rechaza si no lo es); los nombres de escalones o de reglas van entre comillas simples ('...'). Re-firma del 2026-11-11: el caso de Abbott workday-Production-Supervisor-I_31163511 paso de 'dudoso' a 'bloqueo_real' porque la regla ya esta decidida y el motor ya la aplico (el requisito del 80% quedo 'faltante'); lo que faltaba era el veredicto de la segunda persona, no una decision de negocio. Re-firma del 2026-12-03: 16 avisos mas con via alternativa de EXPERIENCIA (\"or equivalent experience\" y variantes) se firman 'no_bloqueo' -> el titulo no bloquea pero el perfil NO lo tiene (queda faltante, baja el ajuste). Regla R6 de docs/REGLAS_NEGOCIO_EDUCACION.md. Los 3 casos cuyo \"or equivalent\" es OTRO TITULO (sin via de experiencia) se quedan ABIERTOS.",
   "decisiones": [
     {
       "job_id": "recruitee-transperfect-2770002",
@@ -179,6 +179,72 @@
       "veredicto": "bloqueo_real",
       "criterio": "El texto dice «Bachelor's Degree with Computer Science / MIS field of study required». El «or equivalent hands-on experience with Microsoft 365 development» se refiere a los estudios AVANZADOS PREFERIDOS («Advanced study preferred»), NO al bachillerato: el titulo es obligatorio -> bloqueo real.",
       "text_hash": "f4c643c7337da3b8d496db610a4cd8aa7d4c0a8410219c5b78320fb7dbd78bdb"
+    },
+    {
+      "job_id": "greenhouse-smartsheet-8399859",
+      "veredicto": "no_bloqueo",
+      "criterio": "El texto ofrece una via alternativa al titulo universitario: «cale data quality work Sound judgment and discretion handling confidential employee data Bachelor's degree in information systems, HR, a quantitative field, or equivalent experience Lean Six Sigma, Six Sigma, or Certified Continuous Improvem». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.",
+      "text_hash": "be3efc099246a8f73d897b3d68ff2e3de1c979e2e2afe3de30a223054a917043"
+    },
+    {
+      "job_id": "linkedin-4474547722",
+      "veredicto": "no_bloqueo",
+      "criterio": "El texto ofrece una via alternativa al titulo universitario: «EDUCATION AND EXPERIENCE Bachelor's or Master's degree in Computer Science or a related field or equivalent experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.",
+      "text_hash": "9ac658e4d69092e7c93aeacb17f8d7a48339f876362079d60cc890b530228a69"
+    },
+    {
+      "job_id": "linkedin-4484728345",
+      "veredicto": "no_bloqueo",
+      "criterio": "El texto ofrece una via alternativa al titulo universitario: «Qualifications Bachelor's degree in Computer Science, Information Systems, Engineering, or a related field, or equivalent practical experience 3+ years of experience in technical support, professional s». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.",
+      "text_hash": "546a0ff78586cc215f325f29b1542bbeb6324cebad0d9a313b20e4133caf354b"
+    },
+    {
+      "job_id": "linkedin-4490299922",
+      "veredicto": "no_bloqueo",
+      "criterio": "El texto ofrece una via alternativa al titulo universitario: «Higher education (Bachelor or Master degree in electrical engineering or computer science or equivalent ) 3+ years of working experience in a network support role, 2-3 of these years would be spen». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.",
+      "text_hash": "e03e9be05dda204cf221d5dfc976d349034efd9ba405fd00298d3bc9e443b265"
+    },
+    {
+      "job_id": "linkedin-4495046036",
+      "veredicto": "no_bloqueo",
+      "criterio": "El texto ofrece una via alternativa al titulo universitario: «Additional equivalent work experience may be substituted for the degree requirement». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.",
+      "text_hash": "446fddaf733cf61b01cd90dea6729e8f04ef12f7aa8a9d794762f0606db0a23b"
+    },
+    {
+      "job_id": "linkedin-4496685279",
+      "veredicto": "no_bloqueo",
+      "criterio": "El texto ofrece una via alternativa al titulo universitario: «Bachelor's degree in Computer Science, Information Technology, Engineering or a related field, or equivalent professional experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.",
+      "text_hash": "bae290ffca898c8fea52e6d494ecd64f0edad542315191ff4298b9d591781f9f"
+    },
+    {
+      "job_id": "workday-Analyst--Business-Systems_Req-52014",
+      "veredicto": "no_bloqueo",
+      "criterio": "El texto ofrece una via alternativa al titulo universitario: «Bachelor's degree in computer science or related field, 4 years' experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.",
+      "text_hash": "75eaa9d0d2d508e35515fb3230441f31ed4505e70bd077e0ac11c4c9fe8b39bf"
+    },
+    {
+      "job_id": "workday-Associate-Manager--ERP-and-Manufacturing-Systems--Onsite-_R577039-1",
+      "veredicto": "no_bloqueo",
+      "criterio": "El texto ofrece una via alternativa al titulo universitario: «Bachelor’s degree or equivalent education in a relevant discipline, such as Computer Science, Engineering, or equivalent experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.",
+      "text_hash": "21ad1b23e9776e85869e8a5049ae81eb6cec36f45737a948b7fbe2bfa95b5526"
+    },
+    {
+      "job_id": "workday-Cloud-Security-Engineer_R576329",
+      "veredicto": "no_bloqueo",
+      "criterio": "El texto ofrece una via alternativa al titulo universitario: «What you need: Bachelor’s degree in Computer Science, Information Security, Engineering, or a related field, or equivalent relevant professional experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.",
+      "text_hash": "0d28565d2b2ec89e0b58d37ff6d7b6be7b92b44b6025ca10e9b62f70bd8eb477"
+    },
+    {
+      "job_id": "workday-Coordinator--Contract---Billing_R2619867",
+      "veredicto": "no_bloqueo",
+      "criterio": "El texto ofrece una via alternativa al titulo universitario: «Equivalent combination of education and relevant work experience may be considered». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.",
+      "text_hash": "142fa8e2980c7d3b5f7098c50815dff75ac6ae403e67f1c741d4ac7efdcec416"
+    },
+    {
+      "job_id": "workday-Microsoft-M365-AI-Engineer_R58495",
+      "veredicto": "no_bloqueo",
+      "criterio": "El texto ofrece una via alternativa al titulo universitario: «What We’re Looking For: Education and Experience Bachelor's degree in Computer Science, Information Technology or a related field, or equivalent practical experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.",
+      "text_hash": "caacddd4c95f864dbb2a4b9417a6ea088c72989cb7d6bdc242133c18a1d934cf"
     }
   ]
 }
