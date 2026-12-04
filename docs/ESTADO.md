@@ -3,13 +3,13 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-03 (tarde: detector de vía alternativa por IA)**.
+> **2026-12-04 (apagado remoto de la UI v2 por CLI)**.
 
 ## Cómo retomar (próxima sesión)
 
 1. **Verificar la suite antes de tocar nada**: `python -m pytest tests/ -q`
-   (~10 min). Última corrida completa: **1305 passed + 2664 subtests**
-   (2026-12-03, tras el detector de vía alternativa por IA).
+   (~10 min). Última corrida completa: **1326 passed + 2664 subtests**
+   (2026-12-04, tras el apagado remoto de la UI v2 por CLI).
 2. Después: seguir con "Pendientes en orden" de abajo (IA atascada →
    Workday en 429 → taxonomía → los 3 casos de educación).
 
@@ -19,11 +19,12 @@ Corpus reconstruido desde cero (**697 avisos**), pipeline completo procesado
 desde la UI v2 con corrida vigente **`20261203_183906`** (evidencia **TODO
 CUADRA**, 71 literales). Las firmas educativas de la 2ª persona están aplicadas
 (16) y la regla de vía alternativa ya baja la compatibilidad en vez de
-promoverla. **Nuevo**: el reconocimiento de la vía alternativa se puede hacer
+promoverla; además, el reconocimiento de la vía alternativa se puede hacer
 **con IA** (`via_alternativa.py`, medido 18/18 con Gemini 2.5 Flash), que
-resuelve el hueco que dejaban las reglas por regex (8/18). Falta: destrabar
-el pase de IA atascado, reintentar 5 Workday en 429, curar la taxonomía y
-decidir los 3 casos de educación.
+resuelve el hueco que dejaban las reglas por regex (8/18). **Nuevo**: la UI
+v2 se puede **apagar desde la CLI** (`jobpulse-v15 ui stop`) con cierre
+ordenado. Falta: destrabar el pase de IA atascado, reintentar 5 Workday en
+429, curar la taxonomía y decidir los 3 casos de educación.
 
 ## Estado del corpus y del pipeline
 
@@ -72,14 +73,29 @@ decidir los 3 casos de educación.
    **Dato nuevo**: el detector por IA puede revisarlos (dice que su "or
    equivalent" es **otro título** → **no hay vía**, siguen abiertos), pero la
    firma la pone **una segunda persona**, no la IA.
-5. **Cerrar el texto de reglas del usuario**: el borrador con las etiquetas
-   "Elegible por equivalencia" / "No cumple título" / "Verificar con
-   reclutador" y la sección "Reglas de honestidad al redactar" llegó
-   **truncado**. Falta esa sección y decidir en qué capa viven las etiquetas
-   (candidata: el flujo de postulaciones, `postulaciones.py`, que hoy no
-   tiene capa de elegibilidad por título).
-6. Postulaciones: la pestaña nueva de la UI v2 está lista (tablas
+5. Postulaciones: la pestaña nueva de la UI v2 está lista (tablas
    `postulacion` + `postulacion_senal`); sin datos de uso todavía.
+
+> **Descartado (2026-12-04)**: el borrador de reglas con las etiquetas
+> "Elegible por equivalencia" / "No cumple título" / "Verificar con
+> reclutador" y la sección "Reglas de honestidad al redactar" **no se
+> implementará**: era de una herramienta de **repostreo de CV**, no de este
+> proyecto. No volver a pedir el texto truncado ni a buscar dónde encajar esas
+> etiquetas.
+
+## Última sesión — qué se hizo y por qué (2026-12-04, madrugada)
+
+| Se hizo | Por qué |
+|---|---|
+| **`ui_apagado.py`** (nuevo) + comando **`jobpulse-v15 ui status` / `ui stop`** | El usuario: *"cierra sesión, actualiza todo programa el equipo para que cierre todo cuando termines"* + *"también que se apague usando un comando de cli"*. Antes no había **ninguna** forma de cerrar la UI v2 desde fuera (la UI clásica tenía `confirm_exit`; la v2 no) |
+| La UI v2 escribe su **seña** (`data/usuario/ui_v15.pid`) al arrancar y la **borra** al salir; vigila el aviso con un `after` de 1 s | El cierre lo hace **la propia UI** (es quien sabe cerrarse bien: suelta SQLite y borra la seña). Un `finally` garantiza que la seña no quede colgando pase lo que pase |
+| El aviso de cierre se escribe en un `.tmp` y se renombra encima (`os.replace`) | El `rename` es **atómico** en Windows: la UI nunca lee una seña a medio escribir |
+| Detección de proceso **sin dependencias**: `ctypes` + `OpenProcess`/`GetExitCodeProcess` y `QueryFullProcessImageNameW` | `psutil` **no está instalado** y no se puede depender de él. Además el nombre del proceso es lo que evita tocar un **PID reciclado** |
+| **Falla en modo seguro**: si no se puede verificar que el PID es un proceso Python, el comando **no lo toca** | Es preferible decir "no puedo verificar" y dejar la UI abierta que matar un proceso ajeno |
+| **21 tests nuevos** (`tests/test_ui_apagado.py`) + suite completa | Fijar lo determinista: la seña con BOM, la seña corrupta, el PID muerto, el PID ajeno, el aviso atómico. Suite: **1326 passed + 2664 subtests** |
+| Docs: `FLUJO_CLI_VS_UI.md` §1.1 (mecanismo + trampas) · `ui_v2/README.md` (contrato) · `AGENTS.md` (gotcha Windows) | Lo que debe sobrevivir a la sesión: **por qué un archivo y no una señal** (en Windows `os.kill(SIGINT)` **mata** el proceso) |
+| **Descartado**: el borrador de reglas "Reglas de honestidad al redactar" + las etiquetas "Elegible por equivalencia" / "No cumple título" / "Verificar con reclutador" | El usuario: *"descarta lo del borrador de honestidad, no se implementara, era de un repostorio de cv, asi que no tiene uso"*. Era de otra herramienta, ajena a este proyecto |
+| Prueba end-to-end del ciclo completo (arrancar UI → `ui status` → `ui stop` → proceso muerto + seña borrada, exit 0) | Un comando de apagado que no se prueba es un comando que no funciona |
 
 ## Última sesión — qué se hizo y por qué (2026-12-03, tarde)
 
@@ -119,3 +135,12 @@ decidir los 3 casos de educación.
   `docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.2 con la verdad de referencia. Para
   volver a medir, cambiar el prompt o el modelo y reetiquetar solo los casos
   que cambien.
+- **Las etiquetas "Elegible por equivalencia" / "No cumple título" /
+  "Verificar con reclutador"** (descartadas el 2026-12-04): eran de una
+  herramienta de **repostreo de CV**, ajena a este proyecto. No hay que
+  implementarlas ni preguntar por la sección truncada.
+- **El apagado remoto de la UI v2** (`ui_apagado.py` + `ui status` / `ui stop`):
+  ya está implementado, probado end-to-end y documentado. No rehacer el
+  mecanismo ni volver a preguntarse si conviene una señal: en Windows
+  `os.kill(SIGINT)` **mata** el proceso y la seña en archivo es la única vía
+  de cierre ordenado.

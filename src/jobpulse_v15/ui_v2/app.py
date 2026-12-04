@@ -289,9 +289,70 @@ def crear_app(root: tk.Tk | None = None, database_path: str | Path | None = None
     return root, shell
 
 
+def _instalar_vigilancia_cierre(root: tk.Tk) -> None:
+    """Deja la UI Atenta al aviso de cierre remoto (`ui stop`).
+
+    ``jobpulse-v15 ui stop`` deja el aviso en la seña
+    (``data/usuario/ui_v15.pid``, campo ``parar``). La UI lo **vigila** con
+    un ``after`` periodico y, cuando lo ve, se cierra por el mismo camino
+    que el boton de cerrar la ventana.
+
+    Por que un archivo y no una senal
+    ---------------------------------
+    En Windows, ``os.kill(pid, SIGINT)`` **mata** el proceso (llama a
+    ``TerminateProcess``): no es una senal, es un disparo. Eso cerraria la
+    UI a lo bruto, sin soltar las conexiones de SQLite ni borrar la sena.
+    El archivo es la unica via que permite un cierre **ordenado** en
+    Windows, y no depende de que el proceso tenga consola.
+
+    ``after`` es la forma segura de reaccionar: el cierre se encola en el
+    hilo de Tk (nunca se tocan widgets desde otro hilo).
+    """
+    from jobpulse_v15 import ui_apagado
+
+    def _vigilar() -> None:
+        try:
+            sena = ui_apagado.leer_sena()
+        except Exception:
+            sena = None
+        if sena is not None and sena.parar:
+            # Aviso recibido: se cierra por el camino limpio.
+            try:
+                root.quit()
+                root.destroy()
+            except Exception:
+                pass
+            return
+        # Se sigue vigilando (cada segundo).
+        try:
+            root.after(1000, _vigilar)
+        except Exception:
+            pass
+
+    try:
+        root.after(1000, _vigilar)
+    except Exception:
+        pass
+
+
 def main() -> int:
+    """Arranca la UI v2.
+
+    Deja su **seña** (``data/usuario/ui_v15.pid``) para que se pueda cerrar
+    desde fuera con ``jobpulse-v15 ui stop`` (ver `jobpulse_v15.ui_apagado`).
+    La seña se borra sola al salir, pase lo que pase.
+    """
+    from jobpulse_v15 import ui_apagado
+
     root, _shell = crear_app()
-    root.mainloop()
+    _instalar_vigilancia_cierre(root)
+    ui_apagado.escribir_sena(bd=str(getattr(root, "jobpulse_db", "") or ""))
+    try:
+        root.mainloop()
+    finally:
+        # Siempre se borra la seña: si la UI muere de cualquier forma, el
+        # comando `ui stop` no debe encontrar un PID fantasma.
+        ui_apagado.borrar_sena()
     return 0
 
 

@@ -544,6 +544,35 @@ def _cmd_viabilidad(repository: Repository, args) -> None:
     print(contenido)
 
 
+def _cmd_ui(args) -> int:
+    """Control de la UI v2: ver si corre y apagarla.
+
+    NO toca la base de datos: la UI se apaga desde fuera, no se "administra".
+    """
+    from jobpulse_v15 import ui_apagado
+
+    if args.ui_command == "status":
+        sena = ui_apagado.leer_sena()
+        if sena is None:
+            print("UI v2: NO esta corriendo (no hay archivo de seña).")
+            return 0
+        if not ui_apagado.proceso_vivo(sena.pid):
+            print(
+                f"UI v2: NO esta corriendo (seña vieja: PID {sena.pid} ya no "
+                f"existe). Se puede limpiar con 'jobpulse-v15 ui stop'."
+            )
+            return 0
+        print(f"UI v2: CORRIENDO (PID {sena.pid}, arrancada {sena.inicio}).")
+        return 0
+
+    if args.ui_command == "stop":
+        ok, mensaje = ui_apagado.detener_ui(timeout_s=args.timeout)
+        print(mensaje)
+        return 0 if ok else 1
+
+    return 0
+
+
 def _cmd_postulaciones_correo(repository: Repository, args) -> None:
     """Lee las notificaciones de postulacion del buzon (IMAP) y las guarda."""
     from jobpulse_v15.correo_postulaciones import (
@@ -1566,7 +1595,32 @@ def main() -> int:
         "--format", choices=("json", "csv"), default="json"
     )
 
+    # === ui (control de la interfaz grafica) ===
+    ui_cmd = commands.add_parser(
+        "ui",
+        help="Controlar la UI v2 (ver si corre, apagarla).",
+    )
+    ui_sub = ui_cmd.add_subparsers(dest="ui_command", required=True)
+    ui_sub.add_parser(
+        "status",
+        help="Ver si la UI v2 esta corriendo (PID y hora de arranque).",
+    )
+    ui_stop = ui_sub.add_parser(
+        "stop",
+        help="Cerrar la UI v2 si esta corriendo (cierre ordenado).",
+    )
+    ui_stop.add_argument(
+        "--timeout",
+        type=float,
+        default=20.0,
+        help="Segundos que espera a que la UI cierre (por omision, 20).",
+    )
+
     args = parser.parse_args()
+
+    # === ui: NO abre la base (controla el proceso, no los datos) ===
+    if args.command == "ui":
+        return _cmd_ui(args)
 
     database = Database(args.db)
     command_exit_code = 0

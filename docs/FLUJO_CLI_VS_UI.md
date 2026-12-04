@@ -61,6 +61,54 @@ diferencia con su consecuencia.
 | 7. Brave/CDP | `run_scrape` lo abre y lo cierra **solo si lo abrió** (O7.2) | igual (barrido, re-login ANE, enriquecimiento) | ✅ `browser_manager.asegurar_brave` |
 | 8. Filtro "solo con requisitos obligatorios" (O2.2) | `search --solo-requisitos-obligatorios` | UI v2: columna **"Req."** + casilla | ✅ `Repository.search_jobs` (SQL; definición única) |
 | 9. Salud de los sitios (O3) | `site list --needs-review`, `site mark-reviewed [--all-needs-review]` | UI v2: pestaña Scraping (sondas/revisión manual) | ✅ `Repository.list_sites` / `mark_site_reviewed` |
+| 10. **Cerrar la UI v2** | `jobpulse-v15 ui status` / `jobpulse-v15 ui stop` | el botón de cerrar la ventana | ✅ `jobpulse_v15.ui_apagado` (seña + vigilancia) |
+
+### 1.1 Cerrar la UI v2 desde la CLI (`ui stop`)
+
+La UI v2 corre como un proceso Python con su propio `mainloop` de Tk. Para
+poder cerrarla desde fuera (otro comando, un script de cierre de sesión) hace
+falta una **puerta de salida ordenada**: que el proceso se entere de que debe
+cerrar, termine lo que tenga a medias y muera sin dejar nada colgando.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m jobpulse_v15 ui status   # ¿corre?
+.\.venv\Scripts\python.exe -X utf8 -m jobpulse_v15 ui stop     # apagarla
+```
+
+**El mecanismo es una seña en archivo**, no una señal:
+
+1. Al arrancar, la UI escribe su PID en `data/usuario/ui_v15.pid`
+   (`ui_v2/app.py::main` → `ui_apagado.escribir_sena`).
+2. `ui stop` deja el aviso en esa seña (campo `parar: true`) y **espera** a
+   que el proceso termine.
+3. La UI **vigila** la seña (`after` de 1 s) y, cuando ve el aviso, se
+   cierra por el mismo camino que el botón de cerrar la ventana.
+4. Al salir, la UI **borra** la seña (en un `finally`: pase lo que pase).
+
+**Por qué un archivo y no una señal** (medido 2026-12-04): en Windows,
+`os.kill(pid, SIGINT)` **mata** el proceso (llama a `TerminateProcess`): no
+es una señal, es un disparo. Eso cerraría la UI a lo bruto, sin soltar las
+conexiones de SQLite (que en Windows dejan el archivo bloqueado) ni borrar la
+seña. `GenerateConsoleCtrlEvent` no sirve: solo funciona para procesos que
+compartan grupo de consola, y la UI gráfica no lo tiene.
+
+**Trampas medidas al implementarlo:**
+
+- `os.kill(pid, 0)` **no** es un "probe" fiable en Windows: lanza
+  `SystemError: <built-in function kill> returned a result with an exception
+  set` (WinError 87) en vez de `OSError`. La comprobación real se hace con
+  `ctypes` + `OpenProcess`/`GetExitCodeProcess`.
+- El nombre del proceso (para no tocar un PID **reciclado**) se lee con
+  `QueryFullProcessImageNameW` (`ctypes`), sin dependencias extra: `psutil`
+  no está instalado y no se puede depender de él.
+- La seña se escribe con **UTF-8 sin BOM**; PowerShell 5.1 escribe con BOM y
+  eso rompía `json.loads` (la UI parecía no existir).
+- El aviso se escribe en un `.tmp` y se renombra encima (`os.replace`): el
+  `rename` es atómico en Windows, así que la UI nunca lee una seña a medio
+  escribir.
+- Si no se puede verificar que el PID es un proceso Python, el comando
+  **no lo toca** (falla en modo seguro): es preferible dejar la UI abierta
+  que matar un proceso ajeno.
 
 ## 2. Etapa por etapa
 

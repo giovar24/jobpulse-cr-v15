@@ -44,10 +44,29 @@ es la única interfaz gráfica.
 | `AppShell.reconstruir_con_paleta(nombre) -> None` | Destruye todos los widgets del `root` y vuelve a montar la app con la paleta `nombre`, conservando la pestaña activa y los stores del contexto. |
 | `AppShell.pestana_activa() -> BaseTab \| None` | Instancia de la pestaña visible. |
 | `crear_app(root=None, database_path=None, *, pestanias=PESTANIAS)` | Crea `Database` + `Repository`, aplica paleta/densidad guardadas y devuelve `(root, shell)`. |
-| `main() -> int` | `crear_app()` + `mainloop()`; devuelve `0`. |
+| `main() -> int` | `crear_app()` + `mainloop()`; devuelve `0`. Escribe su **seña** (`data/usuario/ui_v15.pid`) al arrancar y la **borra** al salir (en un `finally`), para que se pueda cerrar desde fuera con `jobpulse-v15 ui stop`. |
+| `_instalar_vigilancia_cierre(root) -> None` | Deja la UI atenta al aviso de cierre remoto: cada segundo lee la seña y, si encuentra `parar: true`, se cierra por el mismo camino que el botón de cerrar la ventana. Instala **solo** un `after` (nunca toca widgets desde otro hilo). |
 
 `__init__.py` re-exporta únicamente `AppShell`, `crear_app` y `main`.
 `__main__.py` llama `main()`.
+
+#### Cierre remoto (`jobpulse_v15.ui_apagado`)
+
+| Símbolo | Contrato |
+|---|---|
+| `escribir_sena(pid=None, bd="", base=None) -> Path` | La UI la llama al arrancar: deja su PID en la seña. |
+| `borrar_sena(base=None) -> None` | La UI la llama al cerrarse: quita la seña (idempotente). |
+| `leer_sena(base=None) -> Sena \| None` | Lee la seña; `None` si no hay, está corrupta o el PID no es válido. Acepta UTF-8 **con BOM** (PowerShell 5.1). |
+| `marcar_aviso_cierre(base=None) -> bool` | Pone `parar: true` escribiendo un `.tmp` y renombrándolo encima (`os.replace`, atómico en Windows). |
+| `proceso_vivo(pid) -> bool` | Si el PID existe. En Windows usa `ctypes` + `OpenProcess`/`GetExitCodeProcess` (`os.kill(pid, 0)` **no** es fiable: lanza `SystemError`). |
+| `detener_ui(base=None, timeout_s=20.0) -> tuple[bool, str]` | Cierra la UI si corre: deja el aviso, espera a que muera y limpia la seña. Devuelve `(ok, mensaje)`. |
+
+**Por qué un archivo y no una señal**: en Windows, `os.kill(pid, SIGINT)`
+**mata** el proceso (`TerminateProcess`): cerraría la UI a lo bruto, sin
+soltar las conexiones de SQLite ni borrar la seña. `GenerateConsoleCtrlEvent`
+no sirve (solo funciona entre procesos que compartan grupo de consola, y la
+UI gráfica no lo tiene). Detalles y trampas medidas:
+`docs/FLUJO_CLI_VS_UI.md` §1.1.
 
 Servicios que el shell inyecta en `TabContext.services` (contrato compartido
 entre pestañas):

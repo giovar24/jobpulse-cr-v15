@@ -554,6 +554,21 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
   **Agregar una pestaña = módulo nuevo + 1 línea en `PESTANIAS`** (`ui_v2/app.py`).
   Humo sin ventana:
   `python -X utf8 -c "from jobpulse_v15.ui_v2.app import crear_app; r,s=crear_app(); [r.update() for _ in range(20)]; t=s.pestana_activa(); t.refresh(); print(t.key, len(t._widgets['tabla'].get_children())); r.destroy()"`
+- **Cerrar la UI v2 desde la CLI** (2026-12-04): `jobpulse-v15 ui status` /
+  `jobpulse-v15 ui stop`. El mecanismo es una **seña en archivo**
+  (`data/usuario/ui_v15.pid`), **no una señal**: en Windows
+  `os.kill(pid, SIGINT)` **mata** el proceso (`TerminateProcess`) y dejaría
+  SQLite bloqueado + la seña colgando. La UI **vigila** la seña (`after` de
+  1 s) y se cierra sola al ver `parar: true`; la borra al salir.
+  Implementación: `src/jobpulse_v15/ui_apagado.py` + `ui_v2/app.py`.
+  Trampas medidas (Windows): `os.kill(pid, 0)` **no** es un probe fiable
+  (lanza `SystemError`) → se usa `ctypes`+`OpenProcess`; el nombre del
+  proceso (para no tocar un PID reciclado) se lee con
+  `QueryFullProcessImageNameW` (`psutil` **no** está instalado y no se puede
+  depender de él); la seña se escribe sin BOM (PowerShell 5.1 escribe con
+  BOM → `json.loads` fallaba) y el aviso se renombra con `os.replace`
+  (atómico). Si no se puede verificar que el PID es Python, **no se toca**
+  (falla en modo seguro). Detalle: `docs/FLUJO_CLI_VS_UI.md` §1.1.
 
 ### Flujo «Completar perfil» (pestaña Perfil)
 
