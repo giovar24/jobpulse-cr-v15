@@ -6,12 +6,15 @@ pase completo (incluye jobs que solo necesitan campos secundarios) y
 persistencia en BD.
 """
 import asyncio
+import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from jobpulse_v15 import caches
 from jobpulse_v15 import ia_enrichment as iae
 from jobpulse_v15.db import Database
 from jobpulse_v15.repository import Repository
@@ -88,9 +91,15 @@ class TestNeedsEnrichment(unittest.TestCase):
         self.assertTrue(iae.needs_critical_enrichment(
             {"work_mode": "onsite", "date_published": "",
              "location_raw": "San Jose", "city": None}))
+        # Region sola: antes no se consideraba hueco crítico y el aviso no se
+        # tocaba nunca (bug corregido el 2026-12-04).
+        self.assertTrue(iae.needs_critical_enrichment(
+            {"work_mode": "onsite", "date_published": "2026-01-01",
+             "city": "Heredia", "region": None,
+             "location_raw": "Heredia, Costa Rica"}))
         self.assertFalse(iae.needs_critical_enrichment(
             {"work_mode": "onsite", "date_published": "2026-01-01",
-             "city": "Heredia"}))
+             "city": "Heredia", "region": "Heredia"}))
 
     def test_secondary(self):
         self.assertTrue(iae.needs_secondary_enrichment({"skills": None}))
@@ -146,7 +155,7 @@ class TestRunIAEnrichment(unittest.TestCase):
         job.update(overrides)
         self.repo.save_job(
             job, site_id="test-site", source_job_id=job["job_id"],
-            source_url="https://example.test/jobs/T-1",
+            source_url=f"https://example.test/jobs/{job['job_id']}",
         )
 
     def _run(self, modo="criticos", limit=50):
@@ -190,6 +199,20 @@ class TestRunIAEnrichment(unittest.TestCase):
         # Solo la llamada del PREFLIGHT (1): ni una de enriquecimiento.
         self.assertEqual(self.cliente.llamadas, 1)
 
+    def test_el_tope_recorta_la_seleccion(self):
+        """El tope del pase cuenta avisos PROCESADOS, no candidatos.
+
+        Desde 2026-12-04 la consulta no lleva LIMIT (se filtra después de
+        excluir estancados): si ``seleccionados`` contara los candidatos, un
+        tope pequeño se agotaría sin procesar nada.
+        """
+        for n in (2, 3):
+            self._insert_job(job_id=f"T-{n}")
+        resultado = self._run(limit=2)
+        stats = resultado["stats"]
+        self.assertEqual(stats["total"], 2)
+        self.assertEqual(stats["seleccionados"], 2)
+
     def test_devuelve_los_ids_estancados(self):
         """Un aviso que el modelo no puede enriquecer queda 'estancado'."""
 
@@ -216,7 +239,8 @@ class TestRunIAEnrichment(unittest.TestCase):
         self.repo.save_job(
             {
                 "job_id": "T-2", "title": "Full Job",
-                "city": "Heredia", "work_mode": "onsite",
+                "city": "Heredia", "region": "Heredia",
+                "work_mode": "onsite",
                 "date_published": "2026-10-21",
             },
             site_id="test-site", source_job_id="T-2",
@@ -232,7 +256,8 @@ class TestRunIAEnrichment(unittest.TestCase):
         self.repo.save_job(
             {
                 "job_id": "T-3", "title": "Full Job 2",
-                "city": "Heredia", "work_mode": "onsite",
+                "city": "Heredia", "region": "Heredia",
+                "work_mode": "onsite",
                 "date_published": "2026-10-21",
                 "description_raw": "Se requiere Python y AWS.",
             },
@@ -262,7 +287,8 @@ class TestRunIAEnrichment(unittest.TestCase):
         self.repo.save_job(
             {
                 "job_id": "T-4", "title": "Job con salario",
-                "city": "Heredia", "work_mode": "onsite",
+                "city": "Heredia", "region": "Heredia",
+                "work_mode": "onsite",
                 "date_published": "2026-10-21",
                 "salary_raw": "1 000 000 - 1 500 000 CRC/mes",
             },
@@ -421,6 +447,22 @@ class TestCiudadDevueltaPorLaIA(unittest.TestCase):
 class TestPaseCompleto(unittest.TestCase):
     """O7.3: orquestación compartida CLI/UI (ciclos críticos + pase completo)."""
 
+    def setUp(self):
+        # Nada de tocar la caché ni el archivo de estancados del usuario: cada
+        # test usa un archivo temporal y un limpiador simulado.
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.estancados = str(Path(self._tmp.name) / "ia_estancados.json")
+        entorno = patch.dict(os.environ, {"JOBPULSE_IA_ESTANCADOS": self.estancados})
+        entorno.start()
+        self.addCleanup(entorno.stop)
+        self._limpiar = patch.object(caches, "limpiar_ia")
+        self.mock_limpiar = self._limpiar.start()
+        self.mock_limpiar.return_value = caches.ResultadoLimpieza(
+            caches.CLAVE_IA, 0, 0
+        )
+        self.addCleanup(self._limpiar.stop)
+
     def _run(self, coro):
         return asyncio.run(coro)
 
@@ -551,6 +593,97 @@ class TestPaseCompleto(unittest.TestCase):
         # El cliente del pase se cierra pase lo que pase.
         self.assertTrue(cliente.cerrado)
 
+    def test_limpiar_cache_antes_de_la_corrida(self):
+        async def fake_run(limit=50, only_critical=True, db_path=None, **kw):
+            return {"stats": self._stats()}
+
+        with patch.object(iae, "run_ia_enrichment", fake_run), \
+             patch.object(iae, "get_ia_client", lambda: FakeIAClient()), \
+             patch.object(iae, "verificar_servidor_ia", self._verificar_ok):
+            r = self._run(iae.pase_completo(limpiar_cache=True))
+        self.mock_limpiar.assert_called_once()
+        self.assertEqual(r["cache_vaciada"], 0)
+
+    def test_la_cache_se_conserva_por_defecto(self):
+        async def fake_run(limit=50, only_critical=True, db_path=None, **kw):
+            return {"stats": self._stats()}
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("IA_LIMPIAR_CACHE", None)
+            with patch.object(iae, "run_ia_enrichment", fake_run), \
+                 patch.object(iae, "get_ia_client", lambda: FakeIAClient()), \
+                 patch.object(iae, "verificar_servidor_ia", self._verificar_ok):
+                self._run(iae.pase_completo())
+        self.mock_limpiar.assert_not_called()
+
+    def test_estancados_se_persisten_anclados_al_texto(self):
+        async def fake_run(limit=50, only_critical=True, db_path=None, **kw):
+            if only_critical:
+                return {"stats": self._stats(total=2, skipped=2),
+                        "ids_estancados": ["J-1", "J-2"],
+                        "estancados_hashes": {"J-1": "h1", "J-2": "h2"}}
+            return {"stats": self._stats()}
+
+        with patch.object(iae, "run_ia_enrichment", fake_run), \
+             patch.object(iae, "get_ia_client", lambda: FakeIAClient()), \
+             patch.object(iae, "verificar_servidor_ia", self._verificar_ok):
+            self._run(iae.pase_completo())
+        datos = json.loads(Path(self.estancados).read_text(encoding="utf-8"))
+        self.assertEqual(datos["avisos"], {"J-1": "h1", "J-2": "h2"})
+
+        # La corrida siguiente los recibe como previos.
+        previos = {}
+
+        async def fake_run2(limit=50, only_critical=True, db_path=None, **kw):
+            previos.update(kw.get("estancados_previos") or {})
+            return {"stats": self._stats()}
+
+        with patch.object(iae, "run_ia_enrichment", fake_run2), \
+             patch.object(iae, "get_ia_client", lambda: FakeIAClient()), \
+             patch.object(iae, "verificar_servidor_ia", self._verificar_ok):
+            self._run(iae.pase_completo())
+        self.assertEqual(previos, {"J-1": "h1", "J-2": "h2"})
+
+    def test_un_aviso_enriquecido_sale_de_estancados(self):
+        Path(self.estancados).write_text(
+            json.dumps({
+                "version": 1,
+                "reglas": iae._huella_reglas(),
+                "avisos": {"J-1": "h1", "J-2": "h2"},
+            }),
+            encoding="utf-8",
+        )
+
+        async def fake_run(limit=50, only_critical=True, db_path=None, **kw):
+            if only_critical:
+                return {"stats": self._stats(total=1, enriched=1),
+                        "ids_enriquecidos": ["J-1"]}
+            return {"stats": self._stats()}
+
+        with patch.object(iae, "run_ia_enrichment", fake_run), \
+             patch.object(iae, "get_ia_client", lambda: FakeIAClient()), \
+             patch.object(iae, "verificar_servidor_ia", self._verificar_ok):
+            self._run(iae.pase_completo())
+        datos = json.loads(Path(self.estancados).read_text(encoding="utf-8"))
+        self.assertEqual(datos["avisos"], {"J-2": "h2"})
+
+
+class TestLimpiarCacheHabilitado(unittest.TestCase):
+    """El interruptor de la caché: un valor explícito gana; si no, el .env."""
+
+    def test_explicito_gana(self):
+        self.assertTrue(iae.limpiar_cache_habilitado(True))
+        self.assertFalse(iae.limpiar_cache_habilitado(False))
+
+    def test_env(self):
+        with patch.dict(os.environ, {"IA_LIMPIAR_CACHE": "1"}):
+            self.assertTrue(iae.limpiar_cache_habilitado())
+        with patch.dict(os.environ, {"IA_LIMPIAR_CACHE": "0"}):
+            self.assertFalse(iae.limpiar_cache_habilitado())
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("IA_LIMPIAR_CACHE", None)
+            self.assertFalse(iae.limpiar_cache_habilitado())
+
 
 class TestWorkModePorPatrones(unittest.TestCase):
     """Modalidad declarada de forma literal: se resuelve sin llamar a la IA."""
@@ -583,6 +716,14 @@ class TestWorkModePorPatrones(unittest.TestCase):
             "This role is 100% remote.": "remote",
             "Fully remote position.": "remote",
             "Trabajo totalmente remoto.": "remote",
+            # ── Declaraciones medidas el 2026-12-05 (el E2B daba "unknown") ──
+            # 8 avisos de Intel + 1 de LinkedIn.
+            "This role follows our hybrid work model.": "hybrid",
+            # Henkel: "Modelo de trabajo híbrido", no "modelo híbrido".
+            "Modelo de trabajo híbrido con 3 días en oficina.": "hybrid",
+            "Remote with occasional office attendance required.": "hybrid",
+            "This role will require an on-site presence.": "onsite",
+            "This job opportunity requires to be on site.": "onsite",
         }
         for texto, esperado in casos.items():
             with self.subTest(texto=texto):
@@ -711,6 +852,156 @@ class TestWorkModeSinLlamarALaIA(unittest.TestCase):
         }
         filled = asyncio.run(iae.enrich_job_fields(job, cliente))
         self.assertEqual(filled.get("work_mode"), "onsite")
+
+
+class TestNormalizacionEmpleo(unittest.TestCase):
+    """El modelo devuelve el tipo de empleo con cuatro grafías distintas."""
+
+    def test_variantes_del_modelo_acaban_en_la_forma_canonica(self):
+        casos = {
+            "Full-time": "Full-time",
+            "Full time": "Full-time",
+            "FullTime": "Full-time",
+            "full time": "Full-time",
+            "Tiempo completo": "Full-time",
+            "Part time": "Part-time",
+            "PartTime": "Part-time",
+            "Medio tiempo": "Part-time",
+            "Contractor": "Contract",
+            "Freelance": "Contract",
+            "Pasantía": "Internship",
+            "Practicante": "Internship",
+            "Temporal": "Temporary",
+        }
+        for valor, esperado in casos.items():
+            with self.subTest(valor=valor):
+                self.assertEqual(iae._normalizar_employment_type(valor), esperado)
+
+    def test_relleno_y_desconocidos_no_se_guardan(self):
+        for valor in (None, "", "  ", "—", "-", "Jornada mixta", "otro"):
+            with self.subTest(valor=valor):
+                self.assertIsNone(iae._normalizar_employment_type(valor))
+
+    def test_enrich_job_fields_guarda_la_forma_canonica(self):
+        class _Cliente(FakeIAClient):
+            async def chat_json(self, messages, schema=None, temperature=0.0,
+                                max_tokens=0):
+                self.llamadas += 1
+                system = messages[0]["content"]
+                self.prompts_pedidos.append(system)
+                if system == iae.EMPLOYMENT_PROMPT:
+                    return {"employment_type": "Full Time"}
+                return dict(RESPUESTAS.get(system, {"ok": True}))
+
+        job = {
+            "job_id": "E-1",
+            "title": "Analista",
+            "city": "Heredia",
+            "region": "Heredia",
+            "work_mode": "onsite",
+            "date_published": "2026-10-20",
+            "skills": ["SQL"],
+            "languages": {"ingles": "B2"},
+            "description_raw": "Buscamos una persona ordenada.",
+        }
+        filled = asyncio.run(iae.enrich_job_fields(job, _Cliente()))
+        self.assertEqual(filled.get("employment_type"), "Full-time")
+
+
+class TestFiltroDeIdiomas(unittest.TestCase):
+    """El modelo confunde `languages` con lenguajes y con lugares."""
+
+    def test_solo_pasa_lo_que_la_taxonomia_reconoce(self):
+        limpios = iae._limpiar_languages({
+            "English": "B2",
+            "Spanish": "Native",
+            "Python": "Advanced",
+            "Java": "Intermediate",
+            "HTML": "Advanced",
+            "Grecia": "Native",
+            "Costa Rica": "Native",
+        })
+        self.assertEqual(set(limpios), {"ingles", "espanol"})
+        self.assertEqual(limpios["ingles"], "B2")
+
+    def test_sin_idiomas_validos_devuelve_vacio(self):
+        self.assertEqual(iae._limpiar_languages({"Python": "Advanced"}), {})
+        self.assertEqual(iae._limpiar_languages(None), {})
+        self.assertEqual(iae._limpiar_languages(["ingles"]), {})
+
+    def test_enrich_job_fields_no_guarda_un_dict_vacio(self):
+        class _Cliente(FakeIAClient):
+            async def chat_json(self, messages, schema=None, temperature=0.0,
+                                max_tokens=0):
+                self.llamadas += 1
+                system = messages[0]["content"]
+                self.prompts_pedidos.append(system)
+                if system == iae.LANGUAGES_PROMPT:
+                    return {"languages": {"Python": "Advanced"}}
+                return dict(RESPUESTAS.get(system, {"ok": True}))
+
+        job = {
+            "job_id": "L-9",
+            "title": "Analista",
+            "city": "Heredia",
+            "region": "Heredia",
+            "work_mode": "onsite",
+            "date_published": "2026-10-20",
+            "employment_type": "Full-time",
+            "skills": ["SQL"],
+            "description_raw": "Buscamos una persona ordenada.",
+        }
+        filled = asyncio.run(iae.enrich_job_fields(job, _Cliente()))
+        self.assertNotIn("languages", filled)
+
+
+class TestHuellaDeEstancados(unittest.TestCase):
+    """P7: cambiar prompts, patrones o modelo invalida el archivo de estancados."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ruta = Path(self._tmp.name) / "ia_estancados.json"
+
+    def test_guardar_incluye_la_huella_y_cargar_la_acepta(self):
+        iae._guardar_estancados(self.ruta, {"J-1": "h1"})
+        datos = json.loads(self.ruta.read_text(encoding="utf-8"))
+        self.assertEqual(datos["reglas"], iae._huella_reglas())
+        self.assertEqual(iae._cargar_estancados(self.ruta), {"J-1": "h1"})
+
+    def test_un_archivo_sin_huella_se_ignora(self):
+        self.ruta.write_text(
+            json.dumps({"version": 1, "avisos": {"J-1": "h1"}}),
+            encoding="utf-8",
+        )
+        self.assertEqual(iae._cargar_estancados(self.ruta), {})
+
+    def test_una_huella_distinta_se_ignora(self):
+        self.ruta.write_text(
+            json.dumps({
+                "version": 1,
+                "reglas": "otra-regla",
+                "avisos": {"J-1": "h1"},
+            }),
+            encoding="utf-8",
+        )
+        self.assertEqual(iae._cargar_estancados(self.ruta), {})
+
+    def test_cambiar_el_modelo_cambia_la_huella(self):
+        with patch.dict(os.environ, {"IA_MODEL": "modelo-a"}):
+            antes = iae._huella_reglas()
+        with patch.dict(os.environ, {"IA_MODEL": "modelo-b"}):
+            despues = iae._huella_reglas()
+        self.assertNotEqual(antes, despues)
+
+    def test_cambiar_un_patron_cambia_la_huella(self):
+        antes = iae._huella_reglas()
+        with patch.object(
+            iae, "_PATRONES_WORK_MODE",
+            iae._PATRONES_WORK_MODE + (("remote", re.compile(r"nuevo-patron")),),
+        ):
+            despues = iae._huella_reglas()
+        self.assertNotEqual(antes, despues)
 
 
 if __name__ == "__main__":

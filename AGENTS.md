@@ -103,10 +103,10 @@ caro de descubrir**; lo puntual vive en los handoffs.
   pendientes; su help es "Crear la base y aplicar migraciones").
 - Esquema por migraciones: `src/jobpulse_v15/migrations/0NN_*.sql`. Cambio de
   esquema = **archivo nuevo**; nunca `ALTER` manual ni editar una migración ya
-  aplicada. Versionado con `PRAGMA user_version` (actual: **29**).
+  aplicada. Versionado con `PRAGMA user_version` (actual: **30**).
   Al añadir una migración hay que actualizar las aserciones de versión
   hardcodeadas en `tests/test_migraciones.py` y `tests/test_pipeline_metricas.py`
-  (busca `28`), o la suite falla.
+  (busca la versión actual), o la suite falla.
 - **…y actualizar `docs/ESTRUCTURA_BD.md`** con cada cambio de BD (mapa
   completo: 27 tablas, columnas, FK, índices y recuentos). Regenerar el
   listado con `… -X utf8 tools\esquema_bd.py` (solo lectura). Un esquema
@@ -535,6 +535,19 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
      import **no** desactiva la caché → una corrida "0,1 s" es 18/18
      **reusando** caché, no una medición real. Para medir, fijarlo **antes**
      del import.
+- **Caché: vaciarla antes de una corrida (2026-12-04)**:
+  `run_enriquecimiento.py` la vacía por su cuenta (`--mantener-cache` la
+  conserva); `IA_LIMPIAR_CACHE=1` hace lo mismo en la UI v2 y el pipeline.
+  Manual: `jobpulse-v15 ia estado-cache` / `ia limpiar-cache`. Solo se borran
+  los `[0-9a-f]{32}.json` (implementación única: `caches.limpiar_ia`).
+- **Estancados persistentes (2026-12-04)**: `pase_completo` guarda
+  `job_id -> sha256(texto)` en `data/usuario/ia_estancados.json`; la corrida
+  siguiente salta esos avisos **solo si el texto no cambió**. Sin esto, cada
+  corrida reprocesaba los mismos ~450 avisos.
+  **Huella de reglas (2026-12-05)**: el archivo guarda
+  `"reglas": sha256(prompts + patrones + IA_MODEL + IA_BASE_URL)[:16]`; si
+  cambia un prompt, un patrón o el modelo, **se ignora entero** y los avisos
+  se reintentan. Un archivo sin `"reglas"` también se ignora.
 - **Vía alternativa (R6) reconocida con IA**: `src/jobpulse_v15/via_alternativa.py`
   — la IA clasifica si el texto abre una vía alternativa al título
   (`experiencia`/`formacion`/`combinacion`) y **debe devolver una cita

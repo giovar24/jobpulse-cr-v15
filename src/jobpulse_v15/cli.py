@@ -573,6 +573,35 @@ def _cmd_ui(args) -> int:
     return 0
 
 
+def _cmd_ia(args) -> int:
+    """Mantenimiento de la IA (no toca la base de datos).
+
+    La caché de respuestas vive en ``ia_api.CACHE_DIR`` (por omisión
+    ``data/usuario/ia_cache/``, fuera de git). Vacíala cuando una corrida
+    "no avanza": si todo sale de caché, el modelo no se vuelve a consultar.
+    La implementación es la única del proyecto (``caches.limpiar_ia``).
+    """
+    from jobpulse_v15 import caches
+
+    estado = caches.estado_ia()
+    if args.ia_command == "estado-cache":
+        print(f"{estado.titulo}: {estado.texto_resumen} ({estado.ruta})")
+        return 0
+
+    if args.ia_command == "limpiar-cache":
+        resultado = caches.limpiar_ia()
+        if not resultado.ok:
+            print(f"No se pudo vaciar la caché IA: {resultado.error}")
+            return 1
+        print(
+            f"Caché IA vaciada: {resultado.archivos_borrados} respuestas "
+            f"({resultado.tamano_liberado}) en {estado.ruta}."
+        )
+        return 0
+
+    return 0
+
+
 def _cmd_postulaciones_correo(repository: Repository, args) -> None:
     """Lee las notificaciones de postulacion del buzon (IMAP) y las guarda."""
     from jobpulse_v15.correo_postulaciones import (
@@ -1616,11 +1645,28 @@ def main() -> int:
         help="Segundos que espera a que la UI cierre (por omision, 20).",
     )
 
+    # === ia (mantenimiento del pase IA; NO abre la base) ===
+    ia_cmd = commands.add_parser(
+        "ia",
+        help="Mantenimiento del pase IA (caché de respuestas).",
+    )
+    ia_sub = ia_cmd.add_subparsers(dest="ia_command", required=True)
+    ia_sub.add_parser(
+        "limpiar-cache",
+        help="Borrar la caché de respuestas IA (obliga a re-inferir).",
+    )
+    ia_sub.add_parser(
+        "estado-cache",
+        help="Ver cuántas respuestas hay en la caché IA.",
+    )
+
     args = parser.parse_args()
 
-    # === ui: NO abre la base (controla el proceso, no los datos) ===
+    # === ui / ia: NO abren la base (mantenimiento, no datos) ===
     if args.command == "ui":
         return _cmd_ui(args)
+    if args.command == "ia":
+        return _cmd_ia(args)
 
     database = Database(args.db)
     command_exit_code = 0

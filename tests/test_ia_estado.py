@@ -30,6 +30,72 @@ def _snap(total=100, huecos=None, rec=None, **extra):
     }
 
 
+def _fila(**kw):
+    """Fila mínima de ``jobs`` para clasificar un hueco (sin BD)."""
+    base = {
+        "job_id": "J-1",
+        "title": "",
+        "city": None,
+        "region": None,
+        "location_raw": None,
+        "work_mode": "unknown",
+        "date_published": None,
+        "employment_type": None,
+        "skills": None,
+        "languages": None,
+        "salary_min": None,
+        "salary_raw": None,
+        "description_raw": "x" * 300,
+        "requirements_raw": "",
+    }
+    base.update(kw)
+    return base
+
+
+class TestSinDato:
+    """``_sin_dato`` separa lo que la fuente no publica de lo recuperable."""
+
+    def test_descripcion_basura_es_sin_dato_para_todo(self):
+        fila = _fila(description_raw="corto")
+        for campo in ("city", "region", "work_mode", "employment_type",
+                      "languages", "salary"):
+            assert ie._sin_dato(campo, fila), campo
+
+    def test_city_solo_con_canton_concreto(self):
+        assert ie._sin_dato("city", _fila(location_raw="Costa Rica"))
+        # Una provincia sola no da ciudad (el prompt devuelve null).
+        assert ie._sin_dato("city", _fila(location_raw="Heredia, Costa Rica"))
+        assert not ie._sin_dato("city", _fila(location_raw="Belen, Costa Rica"))
+
+    def test_region_con_provincia_o_canton(self):
+        assert ie._sin_dato("region", _fila(location_raw="Costa Rica"))
+        assert not ie._sin_dato("region", _fila(location_raw="Alajuela"))
+        assert not ie._sin_dato("region", _fila(city="Belen"))
+
+    def test_work_mode_solo_con_declaracion_literal(self):
+        # "hybrid cloud" no es modalidad; "this is a remote role" sí.
+        assert ie._sin_dato(
+            "work_mode", _fila(description_raw="x" * 250 + " hybrid cloud")
+        )
+        assert not ie._sin_dato(
+            "work_mode",
+            _fila(description_raw="x" * 250 + " This is a remote role."),
+        )
+
+    def test_salary_de_relleno_no_es_dato(self):
+        assert ie._sin_dato("salary", _fila(salary_raw="₡1 - ₡1"))
+        assert not ie._sin_dato("salary", _fila(salary_raw="$30,000 USD"))
+
+    def test_languages_exige_nivel_cefr(self):
+        assert ie._sin_dato(
+            "languages",
+            _fila(description_raw="x" * 250 + " English and Spanish"),
+        )
+        assert not ie._sin_dato(
+            "languages", _fila(description_raw="x" * 250 + " English B2")
+        )
+
+
 class TestAvance:
     def test_cero_si_no_hay_snapshots(self):
         vacio = {"existe_bd": False}
@@ -123,7 +189,11 @@ def test_snapshot_real_no_revienta():
     """El snapshot contra la BD real debe ser válido (corre en cualquier estado)."""
     s = ie.snapshot_enriquecimiento()
     assert "total" in s and "huecos" in s and "huecos_recuperables" in s
+    assert "huecos_sin_dato" in s
     assert isinstance(s["huecos"], dict)
-    # Ningún hueco recuperable puede superar al total de huecos
+    # Recuperables + sin dato = huecos; ninguno puede superar al total.
     for campo, n in s["huecos"].items():
         assert s["huecos_recuperables"][campo] <= n, campo
+        assert (
+            s["huecos_recuperables"][campo] + s["huecos_sin_dato"][campo] == n
+        ), campo

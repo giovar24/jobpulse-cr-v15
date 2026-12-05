@@ -15,11 +15,14 @@ Uso:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+import unicodedata
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 from jobpulse_v15.salario import contexto_salario, declara_salario
 from jobpulse_v15.ubicaciones_cr import ciudad_es_valida, es_provincia_valida
@@ -220,6 +223,24 @@ _PATRONES_WORK_MODE: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (
         r"100\s*%\s*(?:on[-\s]?site|presencial)|100\s*%\s*en\s+(?:la\s+)?oficina",
         re.I,
     )),
+    # ── Declaraciones medidas el 2026-12-05 ──────────────────────
+    # El E2B devolvía "unknown" en 322 avisos, pero el TEXTO sí declaraba la
+    # modalidad en estos casos. Se añaden frases inequívocas, no palabras
+    # sueltas: "remote access", "on-site doctor" y "onsite/offsite campaigns"
+    # siguen fuera a propósito.
+    # "hybrid work model" cubre los 8 Intel y el aviso de LinkedIn.
+    ("hybrid", re.compile(r"hybrid\s+work\s+model", re.I)),
+    # Henkel escribe "Modelo de trabajo híbrido" (no "modelo híbrido").
+    ("hybrid", re.compile(r"modelo\s+de\s+trabajo\s+h[ií]brido", re.I)),
+    # "Remote with occasional office attendance required" = híbrido.
+    ("hybrid", re.compile(
+        r"remote\s+with\s+occasional\s+office|occasional\s+office\s+attendance",
+        re.I,
+    )),
+    # "This role will require an on-site presence."
+    ("onsite", re.compile(r"on[-\s]?site\s+presence", re.I)),
+    # "This job opportunity requires to be on site."
+    ("onsite", re.compile(r"requires?\s+to\s+be\s+on[-\s]?site", re.I)),
 )
 
 
@@ -316,6 +337,65 @@ async def _extract_field(
     return None
 
 
+#: Formas en que el modelo local escribe el tipo de empleo. El prompt pide
+#: "Full-time"/"Part-time"/"Contract"/"Internship", pero el E2B devuelve
+#: "Full time", "FullTime", "Full Time" o "Part time" (medido 2026-12-05).
+_EMPLEO_CANONICO: Dict[str, str] = {
+    "full-time": "Full-time",
+    "full time": "Full-time",
+    "fulltime": "Full-time",
+    "tiempo completo": "Full-time",
+    "part-time": "Part-time",
+    "part time": "Part-time",
+    "parttime": "Part-time",
+    "medio tiempo": "Part-time",
+    "contract": "Contract",
+    "contractor": "Contract",
+    "contrato": "Contract",
+    "freelance": "Contract",
+    "internship": "Internship",
+    "pasantia": "Internship",
+    "practicante": "Internship",
+    "temporary": "Temporary",
+    "temporal": "Temporary",
+}
+
+
+def _normalizar_employment_type(valor: Any) -> Optional[str]:
+    """Tipo de empleo canónico, o ``None`` si no es un tipo válido.
+
+    El modelo local no respeta el formato del prompt (``Full time``,
+    ``FullTime``, ``Part time`` o incluso ``—``). Normalizar en Python evita
+    que el mismo tipo de empleo se guarde con cuatro grafías distintas.
+    """
+    if valor is None:
+        return None
+    texto = unicodedata.normalize("NFKD", str(valor))
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    texto = " ".join(texto.lower().split())
+    return _EMPLEO_CANONICO.get(texto)
+
+
+def _limpiar_languages(valor: Any) -> Dict[str, Any]:
+    """Solo idiomas reconocidos, con la clave canónica de la taxonomía.
+
+    El modelo local confunde ``languages`` con lenguajes de programación
+    (``Python``, ``Java``, ``HTML``) y con lugares (``grecia``, ``costa
+    rica``). Un idioma que la taxonomía no reconoce no puede ser requisito,
+    así que se descarta al guardar (medido 2026-12-05).
+    """
+    if not isinstance(valor, dict):
+        return {}
+    from jobpulse_v15.idiomas import nombre_idioma_a_variante
+
+    limpios: Dict[str, Any] = {}
+    for nombre, nivel in valor.items():
+        variante = nombre_idioma_a_variante(str(nombre))
+        if variante:
+            limpios[variante] = nivel
+    return limpios
+
+
 async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, Any]:
     """Enriquece un job campo por campo (secuencial simple)."""
     filled = {}
@@ -339,7 +419,9 @@ async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, 
     location_raw = job.get("location_raw", "")
     
     # 1. LOCATION (crítico)
-    if job.get("city") is None and location_raw:
+    # Se pide si falta ciudad O provincia: un aviso con ciudad pero sin
+    # provincia antes no se tocaba nunca (la condición solo miraba `city`).
+    if (_vacio(job.get("city")) or _vacio(job.get("region"))) and location_raw:
         location_text = f"Ubicación: {location_raw}"
         result = await _extract_field(client, LOCATION_PROMPT, location_text, LOCATION_SCHEMA, "location")
         if result and result.get("city") is not None:
@@ -347,12 +429,12 @@ async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, 
             # ("BSC") o el nombre de la empresa no son ciudades. Pasa por la
             # misma puerta que el catalogo (bug corregido el 2026-11-01: 5
             # avisos con city="BSC" y 1 con "Dry Plant" venian de aqui).
-            if ciudad_es_valida(
+            if _vacio(job.get("city")) and ciudad_es_valida(
                 result["city"], result.get("region"), job.get("company")
             ):
                 filled["city"] = result["city"]
         if result and result.get("region") is not None:
-            if es_provincia_valida(result["region"]):
+            if _vacio(job.get("region")) and es_provincia_valida(result["region"]):
                 filled["region"] = result["region"]
     
     # 2. WORK_MODE (crítico)
@@ -384,7 +466,9 @@ async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, 
     if not job.get("employment_type"):
         result = await _extract_field(client, EMPLOYMENT_PROMPT, full_text, EMPLOYMENT_SCHEMA, "employment_type", 150)
         if result and result.get("employment_type"):
-            filled["employment_type"] = result["employment_type"]
+            canonico = _normalizar_employment_type(result["employment_type"])
+            if canonico:
+                filled["employment_type"] = canonico
     
     # Salary
     # La puerta NO es `salary_raw`: las APIs de empleo casi nunca lo traen
@@ -426,7 +510,9 @@ async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, 
     if not job.get("languages"):
         result = await _extract_field(client, LANGUAGES_PROMPT, full_text, LANGUAGES_SCHEMA, "languages", 200)
         if result and result.get("languages"):
-            filled["languages"] = result["languages"]
+            limpios = _limpiar_languages(result["languages"])
+            if limpios:
+                filled["languages"] = limpios
     
     return filled
 
@@ -441,12 +527,41 @@ async def enrich_job(job: Dict[str, Any], client: IAClient) -> Optional[Dict[str
         return None
 
 
+def _vacio(valor: Any) -> bool:
+    """True si el campo no tiene un valor útil (NULL, '' o 'unknown')."""
+    if valor is None:
+        return True
+    texto = str(valor).strip()
+    return texto == "" or texto.lower() == "unknown"
+
+
+#: Condición SQL del pase CRÍTICO. Es la MISMA que ``needs_critical_enrichment``
+#: (una sola definición de "hueco crítico" para la selección y el filtro).
+#: ``region`` entra desde 2026-12-04: antes solo se pedía cuando faltaba
+#: ``city`` y un aviso con ciudad pero sin provincia no se tocaba nunca.
+_WHERE_CRITICO = """
+    ((TRIM(COALESCE(city,'')) = '' OR LOWER(TRIM(COALESCE(city,''))) = 'unknown')
+        AND location_raw IS NOT NULL AND TRIM(location_raw) != '')
+ OR ((TRIM(COALESCE(region,'')) = '' OR LOWER(TRIM(COALESCE(region,''))) = 'unknown')
+        AND location_raw IS NOT NULL AND TRIM(location_raw) != '')
+ OR work_mode IS NULL OR LOWER(TRIM(COALESCE(work_mode,''))) IN ('', 'unknown')
+ OR date_published IS NULL OR LOWER(TRIM(COALESCE(date_published,''))) IN ('', 'unknown')
+"""
+
+
 def needs_critical_enrichment(job: Dict[str, Any]) -> bool:
-    """Verifica si el job necesita enriquecimiento CRÍTICO."""
+    """Verifica si el job necesita enriquecimiento CRÍTICO.
+
+    ``region`` cuenta como crítico igual que ``city`` (lo mide
+    ``ia_estado.CRITICOS``), pero solo si hay ``location_raw`` del que sacarlo:
+    sin ese texto el prompt de ubicación no tiene nada que leer.
+    """
+    location_raw = job.get("location_raw")
     return (
-        (job.get("city") is None and job.get("location_raw")) or
-        job.get("work_mode") in (None, "", "unknown") or
-        job.get("date_published") in (None, "")
+        (_vacio(job.get("city")) and bool(location_raw)) or
+        (_vacio(job.get("region")) and bool(location_raw)) or
+        _vacio(job.get("work_mode")) or
+        _vacio(job.get("date_published"))
     )
 
 
@@ -548,6 +663,23 @@ def tope_vacantes(explicito: Optional[int] = None) -> Optional[int]:
     return opt_int(None, os.getenv("IA_MAX_VACANTES"))
 
 
+#: Valores de entorno que significan "sí" para un interruptor.
+_VERDADEROS = {"1", "true", "si", "sí", "yes", "on"}
+
+
+def limpiar_cache_habilitado(explicito: Optional[bool] = None) -> bool:
+    """¿Hay que vaciar la caché IA antes de esta corrida?
+
+    Un valor explícito (argumento/flag) siempre gana. Si no, manda
+    ``IA_LIMPIAR_CACHE`` (``.env`` o la UI): ``1/true/sí/yes/on`` la vacía;
+    cualquier otro valor (o ausente) la conserva. El valor por omisión es
+    CONSERVAR: vaciarla siempre obliga a re-inferir todo el corpus.
+    """
+    if explicito is not None:
+        return bool(explicito)
+    return (os.getenv("IA_LIMPIAR_CACHE") or "").strip().lower() in _VERDADEROS
+
+
 def reananalizar_tras_ia(
     db_path: str = "data/jobpulse_v15.db",
     on_event=None,
@@ -631,6 +763,104 @@ MAPEO_SAVE = {
 }
 
 
+# ─── Avisos ya intentados sin éxito (estancados persistentes) ───
+#
+# El modelo es determinista a temperatura 0.1: reintentar el MISMO texto da la
+# MISMA respuesta. Antes el conjunto de estancados vivía solo dentro de una
+# llamada a ``pase_completo``; cada corrida nueva volvía a procesar los mismos
+# ~450 avisos (0 llamadas reales por la caché) y repetía el veredicto
+# "atascado". El archivo guarda ``job_id -> sha256(descripción + requisitos)``:
+# si el texto cambia, el hash no cuadra y el aviso se reintenta.
+
+def _texto_hash(job: Mapping[str, Any]) -> str:
+    """sha256 del texto que ve el extractor (misma composición que el análisis)."""
+    texto = "\n\n".join(
+        valor.strip()
+        for valor in (job.get("description_raw"), job.get("requirements_raw"))
+        if isinstance(valor, str) and valor.strip()
+    )
+    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
+
+
+def _huella_reglas() -> str:
+    """Huella de lo que determina la extracción: prompts, patrones y modelo.
+
+    El archivo de estancados se ancla al TEXTO del aviso, pero eso no basta:
+    si se mejora un prompt o se cambia de modelo, los avisos "estancados"
+    deben reintentarse aunque su texto no haya cambiado. Guardar esta huella
+    invalida el archivo automáticamente cuando la regla cambia (medido
+    2026-12-05: sin esto, los 425 estancados se quedaban fuera tras añadir
+    los patrones nuevos de modalidad).
+    """
+    partes = [
+        LOCATION_PROMPT,
+        WORK_MODE_PROMPT,
+        DATE_PROMPT,
+        EMPLOYMENT_PROMPT,
+        SALARY_PROMPT,
+        SKILLS_PROMPT,
+        LANGUAGES_PROMPT,
+        *(patron.pattern for _, patron in _PATRONES_WORK_MODE),
+        os.getenv("IA_MODEL", ""),
+        os.getenv("IA_BASE_URL", ""),
+    ]
+    return hashlib.sha256("\n".join(partes).encode("utf-8")).hexdigest()[:16]
+
+
+def ruta_estancados_por_defecto() -> Path:
+    """Archivo de estancados del proyecto.
+
+    Por omisión ``data/usuario/ia_estancados.json`` (``data/usuario/`` está en
+    .gitignore). ``JOBPULSE_IA_ESTANCADOS`` permite apuntar a otro archivo
+    (los tests lo usan para no tocar el del usuario).
+    """
+    personalizada = os.getenv("JOBPULSE_IA_ESTANCADOS")
+    if personalizada:
+        return Path(personalizada)
+    return Path(__file__).resolve().parents[2] / "data" / "usuario" / "ia_estancados.json"
+
+
+def _cargar_estancados(ruta: Path) -> Dict[str, str]:
+    """Lee ``job_id -> text_hash``; un archivo ausente o corrupto es vacío.
+
+    Si la huella de reglas del archivo no coincide con la actual (otro prompt,
+    otros patrones u otro modelo), se ignora entero: los avisos deben
+    reintentarse con la regla nueva. Un archivo viejo sin huella también se
+    ignora (es de antes de 2026-12-05).
+    """
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(datos, dict) or datos.get("reglas") != _huella_reglas():
+        return {}
+    avisos = datos.get("avisos")
+    if not isinstance(avisos, dict):
+        return {}
+    return {
+        str(job_id): str(texto_hash)
+        for job_id, texto_hash in avisos.items()
+        if isinstance(texto_hash, str)
+    }
+
+
+def _guardar_estancados(ruta: Path, avisos: Mapping[str, str]) -> None:
+    """Escribe el archivo de forma atómica (temporal + ``os.replace``)."""
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    temporal = ruta.with_suffix(ruta.suffix + ".tmp")
+    contenido = json.dumps(
+        {
+            "version": 1,
+            "reglas": _huella_reglas(),
+            "avisos": dict(sorted(avisos.items())),
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
+    temporal.write_text(contenido, encoding="utf-8")
+    os.replace(temporal, ruta)
+
+
 async def run_ia_enrichment(
     db_path: str = "data/jobpulse_v15.db",
     limit: int = 50,
@@ -638,6 +868,7 @@ async def run_ia_enrichment(
     max_vacantes: Optional[int] = None,
     ia_client=None,
     exclude_ids: Optional[Set[str]] = None,
+    estancados_previos: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, Any]:
     """
     Pipeline principal: carga jobs sin campos críticos, enriquece campo por campo, guarda.
@@ -653,8 +884,13 @@ async def run_ia_enrichment(
     no halló nada o devolvió lo que ya estaba): reintentarlos es trabajo
     tirado, así que el pase crítico se los salta (Ola 5 · punto 1).
 
+    ``estancados_previos`` es el archivo persistente ``job_id -> text_hash``:
+    se salta un aviso solo si el texto sigue siendo el mismo. Si cambió (un
+    re-barrido trajo más texto), el hash no cuadra y se reintenta.
+
     Devuelve además ``ids_estancados``: los avisos que no rindieron, para que
-    el orquestador pueda excluirlos del siguiente ciclo.
+    el orquestador pueda excluirlos del siguiente ciclo, y
+    ``estancados_hashes`` para persistirlos.
     """
     from dotenv import load_dotenv
     load_dotenv()  # asegura IA_* disponibles tambien desde UI/scripts
@@ -684,22 +920,18 @@ async def run_ia_enrichment(
     db.initialize()
     repo = Repository(db)
     
-    # Cargar jobs que necesitan enriquecimiento
+    # Cargar candidatos (sin LIMIT: el tope se aplica DESPUÉS de excluir los
+    # ya intentados; si no, un archivo de estancados grande podría dejar el
+    # pase sin trabajo aunque quedaran avisos nuevos).
     with db.connection() as conn:
         conn.row_factory = __import__('sqlite3').Row
         cur = conn.cursor()
-        
+
         if only_critical:
-            cur.execute("""
-                SELECT job_id FROM jobs
-                WHERE (city IS NULL AND location_raw IS NOT NULL AND location_raw != '')
-                   OR work_mode IS NULL OR work_mode = 'unknown' OR work_mode = ''
-                   OR date_published IS NULL OR date_published = ''
-                LIMIT ?
-            """, (limit,))
+            cur.execute(f"SELECT job_id FROM jobs WHERE {_WHERE_CRITICO}")
         else:
-            cur.execute("SELECT job_id FROM jobs LIMIT ?", (limit,))
-        
+            cur.execute("SELECT job_id FROM jobs")
+
         job_ids = [row[0] for row in cur.fetchall()]
 
     # Avisos que ya se intentsaron y no rindieron: se saltan (trabajo tirado).
@@ -707,13 +939,24 @@ async def run_ia_enrichment(
         job_ids = [jid for jid in job_ids if jid not in exclude_ids]
 
     if not job_ids:
-        return {"stats": {"total": 0, "seleccionados": 0, "enriched": 0, "skipped": 0, "failed": 0}, "message": "No hay jobs para enriquecer", "ids_estancados": []}
-    
-    # Cargar jobs completos
+        return {
+            "stats": {"total": 0, "seleccionados": 0, "enriched": 0,
+                      "skipped": 0, "failed": 0},
+            "message": "No hay jobs para enriquecer",
+            "ids_estancados": [],
+            "estancados_hashes": {},
+            "ids_enriquecidos": [],
+        }
+
+    # Cargar jobs completos (hasta el tope, DESPUÉS de filtrar estancados).
     jobs = []
     for jid in job_ids:
         job = repo.get_job(jid)
         if not job:
+            continue
+        # Mismo texto que la vez que no rindió -> no se reintenta. Si el
+        # texto cambió (re-barrido), el hash no cuadra y sí se reintenta.
+        if estancados_previos and estancados_previos.get(jid) == _texto_hash(job):
             continue
         if only_critical:
             if needs_critical_enrichment(job):
@@ -721,13 +964,24 @@ async def run_ia_enrichment(
         elif needs_critical_enrichment(job) or needs_secondary_enrichment(job):
             # Pase completo: tambien jobs que solo faltan secundarios.
             jobs.append(job)
-    
+        if len(jobs) >= limit:
+            break
+
     if not jobs:
-        return {"stats": {"total": len(job_ids), "seleccionados": len(job_ids), "enriched": 0, "skipped": len(job_ids), "failed": 0}, "message": "Todos los jobs ya tienen campos críticos", "ids_estancados": []}
+        return {
+            "stats": {"total": 0, "seleccionados": len(job_ids), "enriched": 0,
+                      "skipped": len(job_ids), "failed": 0},
+            "message": "Todos los jobs ya tienen campos críticos o están estancados",
+            "ids_estancados": [],
+            "estancados_hashes": {},
+            "ids_enriquecidos": [],
+        }
 
     # Enriquecer en lotes
-    stats = {"total": len(jobs), "seleccionados": len(job_ids), "enriched": 0, "skipped": 0, "failed": 0, "fields_filled": {"city": 0, "region": 0, "work_mode": 0, "date_published": 0, "employment_type": 0, "salary": 0, "skills": 0, "languages": 0}}
+    stats = {"total": len(jobs), "seleccionados": len(jobs), "enriched": 0, "skipped": 0, "failed": 0, "fields_filled": {"city": 0, "region": 0, "work_mode": 0, "date_published": 0, "employment_type": 0, "salary": 0, "skills": 0, "languages": 0}}
     ids_estancados: List[str] = []
+    estancados_hashes: Dict[str, str] = {}
+    ids_enriquecidos: List[str] = []
     
     batch_size = 3  # Lotes pequeños para modelo pequeño
     updated_jobs = []
@@ -744,6 +998,7 @@ async def run_ia_enrichment(
             if isinstance(filled, Exception) or not filled:
                 stats["failed"] += 1
                 ids_estancados.append(job["job_id"])
+                estancados_hashes[job["job_id"]] = _texto_hash(job)
                 continue
 
             # Merge: solo llenar lo que falte y anotar SOLO los campos
@@ -765,9 +1020,11 @@ async def run_ia_enrichment(
             if not tocado:
                 stats["skipped"] += 1  # la IA no devolvio nada nuevo
                 ids_estancados.append(job["job_id"])
+                estancados_hashes[job["job_id"]] = _texto_hash(job)
                 continue
             job["_ia_fields_filled"] = tocado
             stats["enriched"] += 1
+            ids_enriquecidos.append(job["job_id"])
             for field in tocado:
                 if field.startswith("salary"):
                     continue  # el grupo se cuenta 1 vez por job
@@ -800,6 +1057,8 @@ async def run_ia_enrichment(
         "stats": stats,
         "message": f"Enriquecidos {stats['enriched']}/{stats['total']}, BD actualizados: {db_updated}",
         "ids_estancados": ids_estancados,
+        "estancados_hashes": estancados_hashes,
+        "ids_enriquecidos": ids_enriquecidos,
     }
 
 
@@ -808,6 +1067,8 @@ async def pase_completo(
     on_event=None,
     max_vacantes: Optional[int] = None,
     db_path: str = "data/jobpulse_v15.db",
+    estancados_path: Optional[str] = None,
+    limpiar_cache: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Orquestación completa del enriquecimiento (compartida CLI/UI, O7.3).
 
@@ -821,6 +1082,15 @@ async def pase_completo(
     corrida: OPT-IN y AJUSTABLE — sin valor no hay tope (se procesa todo lo
     pendiente). Devuelve ``{"ciclos": [stats...], "completo": stats | None}`` o
     ``{"error": ...}`` (con lo acumulado hasta el fallo, si hubo).
+
+    ``estancados_path`` es el archivo ``job_id -> text_hash`` de los avisos que
+    ya se intentaron sin éxito. Se persiste al terminar para que la corrida
+    siguiente no vuelva a procesarlos (el modelo es determinista); un aviso
+    sale de la lista solo si se enriqueció o si su TEXTO cambió.
+
+    ``limpiar_cache`` vacía la caché de respuestas ANTES de empezar (si el
+    preflight del backend pasa). ``None`` = lo decide ``IA_LIMPIAR_CACHE``
+    (por omisión se conserva la caché).
     """
     def _reporta(texto: str) -> None:
         if on_event:
@@ -861,7 +1131,25 @@ async def pase_completo(
         return {"error": error}
     _reporta("Preflight OK: el backend responde.")
 
+    # Caché de respuestas: vaciarla ANTES de la corrida si se pidió. Se hace
+    # después del preflight a propósito: si el backend está caído, la caché
+    # sigue sirviendo para una corrida de solo lectura.
+    borrados_cache = 0
+    if limpiar_cache_habilitado(limpiar_cache):
+        from jobpulse_v15 import caches
+
+        resultado = caches.limpiar_ia()
+        borrados_cache = resultado.archivos_borrados
+        if resultado.ok:
+            _reporta(
+                f"Caché IA vaciada antes de la corrida "
+                f"({borrados_cache} respuestas, {resultado.tamano_liberado})."
+            )
+        else:
+            _reporta(f"No se pudo vaciar la caché IA: {resultado.error}")
+
     resumen: Dict[str, Any] = {"ciclos": [], "completo": None}
+    resumen["cache_vaciada"] = borrados_cache
     if tope is not None:
         resumen["tope_vacantes"] = tope
     restante = tope
@@ -870,6 +1158,21 @@ async def pase_completo(
     # modelo es determinista a temp 0.1 y devuelve lo mismo). Sin esto, el
     # ciclo 3 de la corrida local reintentó 433 avisos y llenó 0 (Ola 5).
     estancados: Set[str] = set()
+    # Estancados de corridas anteriores, anclados al TEXTO: se saltan solo si
+    # el aviso sigue diciendo lo mismo (si un re-barrido trajo más texto, el
+    # hash no cuadra y se reintenta).
+    ruta_estancados = (
+        Path(estancados_path) if estancados_path else ruta_estancados_por_defecto()
+    )
+    estancados_previos = _cargar_estancados(ruta_estancados)
+    if estancados_previos:
+        _reporta(
+            f"Estancados persistentes: {len(estancados_previos)} avisos ya "
+            "intentados sin éxito (se reintentan solo si cambia su texto)."
+        )
+    nuevos_hashes: Dict[str, str] = {}
+    enriquecidos: Set[str] = set()
+    fusionados: Dict[str, str] = dict(estancados_previos)
     try:
         while True:
             ciclo += 1
@@ -879,13 +1182,16 @@ async def pase_completo(
                 break
             r = await run_ia_enrichment(limit=limite, only_critical=True,
                                         db_path=db_path, ia_client=cliente,
-                                        exclude_ids=estancados)
+                                        exclude_ids=estancados,
+                                        estancados_previos=estancados_previos)
             if "error" in r:
                 return {"error": f"CRÍTICO ciclo {ciclo}: {r['error']}", **resumen}
             s = r["stats"]
             resumen["ciclos"].append(s)
             nuevos_estancados = set(r.get("ids_estancados") or [])
             estancados |= nuevos_estancados
+            nuevos_hashes.update(r.get("estancados_hashes") or {})
+            enriquecidos.update(r.get("ids_enriquecidos") or [])
             _reporta(
                 f"CRÍTICO ciclo {ciclo}: total={s['total']} enriched={s['enriched']} "
                 f"failed={s['failed']} skipped={s['skipped']} "
@@ -906,22 +1212,40 @@ async def pase_completo(
             limite = 2000 if restante is None else min(2000, restante)
             r = await run_ia_enrichment(limit=limite, only_critical=False,
                                         db_path=db_path, ia_client=cliente,
-                                        exclude_ids=estancados)
+                                        exclude_ids=estancados,
+                                        estancados_previos=estancados_previos)
             if "error" in r:
                 return {"error": f"COMPLETO: {r['error']}", **resumen}
             s = r["stats"]
             resumen["completo"] = s
+            nuevos_hashes.update(r.get("estancados_hashes") or {})
+            enriquecidos.update(r.get("ids_enriquecidos") or [])
             _reporta(
                 f"COMPLETO: total={s['total']} enriched={s['enriched']} "
                 f"failed={s['failed']} skipped={s['skipped']} "
                 f"fills={json.dumps(s.get('fields_filled', {}), ensure_ascii=False)}"
             )
     finally:
+        # Estancados persistentes: se conservan los previos que NO se
+        # enriquecieron y se actualizan con los hashes de esta corrida. Un
+        # fallo de disco aquí no puede tumbar el pase (es solo memoria de
+        # trabajo).
+        fusionados = {
+            jid: texto_hash
+            for jid, texto_hash in estancados_previos.items()
+            if jid not in enriquecidos
+        }
+        fusionados.update(nuevos_hashes)
+        try:
+            _guardar_estancados(ruta_estancados, fusionados)
+        except OSError as exc:  # noqa: BLE001
+            _reporta(f"No se pudo guardar la lista de estancados: {exc}")
         # El cliente es de este pase: se cierra pase lo que pase.
         try:
             await cliente.close()
         except Exception:  # noqa: BLE001 - cerrar no debe romper el pase
             pass
+    resumen["estancados_persistentes"] = len(fusionados)
     # Consumo real del pase (Ola 5 · punto 4): el cliente cuenta llamadas y
     # tokens; antes solo vivían en memoria y se perdían al terminar.
     resumen["uso"] = {

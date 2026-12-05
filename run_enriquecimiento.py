@@ -16,7 +16,13 @@ el script AVISA de que el texto de los avisos sale de la máquina.
 Tope de avisos: OPT-IN y ajustable con IA_MAX_VACANTES (.env). Sin esa
 variable no hay tope: se procesa todo lo pendiente.
 
+Caché de respuestas IA: este script la VACÍA antes de cada corrida (una
+corrida que solo lee caché no hace llamadas y repite el mismo resultado).
+``--mantener-cache`` la conserva; ``IA_LIMPIAR_CACHE=1`` hace que la UI v2 y
+el pipeline también la vacíen.
+
 Uso: python run_enriquecimiento.py [--solo-criticos] [--confirmar-externo]
+                                  [--mantener-cache]
 """
 import asyncio
 import sys
@@ -48,6 +54,11 @@ def _confirmar_externo(aviso: str) -> bool:
 
 
 async def main() -> int:
+    if "--help" in sys.argv or "-h" in sys.argv:
+        # Sin esto, "--help" arrancaba una corrida completa: el script lee
+        # sys.argv a mano y no usa argparse (medido 2026-12-05).
+        print(__doc__.strip())
+        return 0
     load_dotenv()
     cliente = iae.get_ia_client()
     if not cliente:
@@ -79,6 +90,10 @@ async def main() -> int:
         r = await iae.pase_completo(
             solo_criticos="--solo-criticos" in sys.argv,
             on_event=print,
+            # Pedido del usuario (2026-12-04): limpiar la caché antes de CADA
+            # corrida. Sin esto, una corrida "de 33 s" solo lee caché, hace 0
+            # llamadas y repite el mismo veredicto.
+            limpiar_cache="--mantener-cache" not in sys.argv,
         )
     finally:
         if servidor is not None:

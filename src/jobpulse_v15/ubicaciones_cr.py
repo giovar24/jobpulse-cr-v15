@@ -284,6 +284,45 @@ def es_provincia_valida(region: str | None) -> bool:
     return any(opcion[0] == NIVEL_PROVINCIA for opcion in opciones)
 
 
+def nombra_canton(texto: str | None) -> bool:
+    """True si ``texto`` nombra un CANTÓN o DISTRITO concreto.
+
+    No cuenta una provincia sola ("Heredia", "Alajuela"): para la ciudad el
+    prompt de la IA pide el cantón y, si solo hay provincia, devuelve null.
+    Tampoco cuenta el país ni la modalidad ("Costa Rica", "Remote"). Un
+    nombre que coincide con una provincia ("Heredia Costa Rica") se trata
+    como provincia, no como cantón: asignar la ciudad sería adivinar.
+    """
+    for parte in partir(texto or ""):
+        nombre = clave(parte)
+        if not nombre or nombre in provincias():
+            continue
+        opciones = candidatos(parte) or _resolver_en_palabras(parte)
+        if any(
+            opcion[0] in (NIVEL_CANTON, NIVEL_DISTRITO)
+            and clave(opcion[3]) not in provincias()
+            for opcion in opciones
+        ):
+            return True
+    return False
+
+
+def provincias_posibles(texto: str | None) -> set[str]:
+    """Provincias en las que PODRÍA estar el lugar que nombra ``texto``.
+
+    Incluye la provincia nombrada directamente y las provincias de los
+    cantones/distritos candidatos (un nombre ambiguo como "Belén" devuelve
+    todas sus posibilidades). Un texto sin lugar ("Costa Rica", "Remote",
+    "Oficina Central") devuelve el conjunto vacío.
+    """
+    encontradas: set[str] = set()
+    for parte in partir(texto or ""):
+        opciones = candidatos(parte) or _resolver_en_palabras(parte)
+        for opcion in opciones:
+            encontradas.add(opcion[1])
+    return encontradas
+
+
 def nombre_canonico(nombre: str) -> str | None:
     """Nombre oficial de un lugar, si el catalogo lo reconoce.
 

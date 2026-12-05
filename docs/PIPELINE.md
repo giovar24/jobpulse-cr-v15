@@ -9,7 +9,7 @@
 
 - **App/CLI/scripts** → venv: `.\.venv\Scripts\python.exe -X utf8 …`
 - **Tests** → python del sistema: `python -m pytest tests/ -q`
-  (suite completa ~20-25 min; muchos tests crean BD temporal y aplican las 29
+  (suite completa ~20-25 min; muchos tests crean BD temporal y aplican las
   migraciones: tarda minutos, no segundos — no la cortes).
 - `-X utf8` en todo comando que imprima datos de la BD.
 - Tras tocar `pyproject.toml`: `.\.venv\Scripts\python.exe -m pip install -e .`
@@ -33,6 +33,8 @@ $py = ".\.venv\Scripts\python.exe"
 
 # 3. ENRIQUECIMIENTO IA — rellena jobs.skills / jobs.languages
 & $py -X utf8 run_enriquecimiento.py        # IA local; externa: --confirmar-externo
+#    Vacía la caché de respuestas antes de empezar; --mantener-cache la conserva.
+#    Manual:  jobpulse-v15 ia estado-cache | jobpulse-v15 ia limpiar-cache
 
 # 4. RE-ANÁLISIS integrando los campos estructurados de la IA
 & $py -X utf8 -m jobpulse_v15 enrich requirements-source --apply

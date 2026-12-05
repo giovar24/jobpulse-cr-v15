@@ -81,6 +81,61 @@ class TestCacheIA(unittest.TestCase):
         self.assertEqual(caches._ruta_ia(), Path(ia_api.CACHE_DIR))
 
 
+class TestComandoCLICache(unittest.TestCase):
+    """`jobpulse-v15 ia estado-cache|limpiar-cache` (no abre la base)."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.carpeta = Path(self.temp_dir.name) / "ia_cache"
+        self.carpeta.mkdir(parents=True)
+        parche = unittest.mock.patch.object(ia_api, "CACHE_DIR", self.carpeta)
+        parche.start()
+        self.addCleanup(parche.stop)
+        self.addCleanup(self.temp_dir.cleanup)
+
+    @staticmethod
+    def _args(comando):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(ia_command=comando)
+
+    def test_estado_cache(self):
+        import contextlib
+        import io
+
+        from jobpulse_v15 import cli
+
+        (self.carpeta / f"{CLAVE_VALIDA}.json").write_text("{}", encoding="utf-8")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            codigo = cli._cmd_ia(self._args("estado-cache"))
+        self.assertEqual(codigo, 0)
+        self.assertIn("1 respuestas", buffer.getvalue())
+
+    def test_limpiar_cache(self):
+        import contextlib
+        import io
+
+        from jobpulse_v15 import cli
+
+        (self.carpeta / f"{CLAVE_VALIDA}.json").write_text("{}", encoding="utf-8")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            codigo = cli._cmd_ia(self._args("limpiar-cache"))
+        self.assertEqual(codigo, 0)
+        self.assertFalse((self.carpeta / f"{CLAVE_VALIDA}.json").exists())
+        self.assertIn("1 respuestas", buffer.getvalue())
+
+    def test_el_comando_no_abre_la_base(self):
+        import inspect
+
+        from jobpulse_v15 import cli
+
+        fuente = inspect.getsource(cli.main)
+        self.assertIn('"ia"', fuente)
+        self.assertIn("_cmd_ia", fuente)
+
+
 class TestLimpiezaPorClave(unittest.TestCase):
     """`limpiar(clave)` y `estado_caches()`."""
 

@@ -17,6 +17,13 @@ BD jobs ──> ia_enrichment.run_ia_enrichment ──> IAClient (OpenAI-compat)
 - Campos **secundarios**: `employment_type`, `salary_*`, `skills`, `languages`.
 - Guardado selectivo: solo se escriben las columnas que la IA realmente
   tocó (nunca se sobre-escriben skills/languages existentes).
+- **Normalización al guardar (2026-12-05)**: lo que devuelve el modelo no se
+  guarda tal cual. `work_mode` se resuelve antes por patrones literales (ver
+  `_PATRONES_WORK_MODE`); `employment_type` pasa por
+  `_normalizar_employment_type` (`Full time`/`FullTime`/`Full Time` →
+  `Full-time`, `—` → no se guarda); `languages` pasa por `_limpiar_languages`
+  (solo idiomas que la taxonomía reconoce, con clave canónica: se descartan
+  `Python`, `HTML`, `Grecia`…).
 
 ## Arranque del servidor
 
@@ -159,6 +166,37 @@ avisos y llenó 0**).
   que ya estaba).
 - `pase_completo` los acumula y los excluye del **siguiente ciclo y del pase
   completo** (no se reintentan ni ahí).
+- **Persistencia (2026-12-04)**: al terminar, `pase_completo` guarda
+  `job_id -> sha256(descripción + requisitos)` en
+  `data/usuario/ia_estancados.json` (ignorado por git;
+  `JOBPULSE_IA_ESTANCADOS` permite otra ruta). La corrida siguiente los salta
+  **solo si el texto no cambió**: un re-barrido que trae más texto cambia el
+  hash y el aviso se reintenta. Un aviso enriquecido sale del archivo. Antes
+  el conjunto vivía solo en memoria y cada corrida reprocesaba los mismos
+  ~450 avisos.
+- **Huella de reglas (2026-12-05)**: el archivo guarda además
+  `"reglas": sha256(prompts + patrones + IA_MODEL + IA_BASE_URL)[:16]`. Si
+  cambia un prompt, un patrón de modalidad o el modelo, la huella no cuadra y
+  **el archivo entero se ignora** → los avisos se reintentan con la regla
+  nueva. Sin esto, mejorar un prompt no servía de nada: los 425 estancados
+  seguían excluidos aunque su texto no hubiera cambiado. Un archivo viejo sin
+  `"reglas"` también se ignora.
+
+### Caché de respuestas: vaciarla antes de una corrida
+
+`data/usuario/ia_cache/` guarda una respuesta por petición
+(`ia_api.CACHE_DIR`, `JOBPULSE_IA_CACHE` para aislarla). Como el modelo es
+determinista, una corrida que solo lee caché hace **0 llamadas** y repite el
+mismo resultado: parece "atascada" sin serlo.
+
+- `python run_enriquecimiento.py` **vacía la caché antes de cada corrida**;
+  `--mantener-cache` la conserva.
+- `IA_LIMPIAR_CACHE=1` en `.env` hace que la **UI v2 y el pipeline** también
+  la vacíen (sin la variable, la conservan).
+- Manual: `jobpulse-v15 ia estado-cache` / `jobpulse-v15 ia limpiar-cache`.
+- Solo se borran los archivos `[0-9a-f]{32}.json` (la implementación única
+  vive en `caches.limpiar_ia`); cualquier otro archivo de la carpeta se
+  respeta.
 
 ### El consumo real queda guardado (2026-11-08)
 
@@ -193,6 +231,10 @@ IA_API_KEY=...            # llama.cpp acepta cualquier valor
 # IA_MAX_LLAMADAS=
 # IA_RPM=
 # IA_MAX_VACANTES=
+
+# Vaciar la caché de respuestas ANTES de cada corrida (UI v2 y pipeline).
+# El script run_enriquecimiento.py ya lo hace por su cuenta.
+# IA_LIMPIAR_CACHE=1
 ```
 
 Variables de rutas (compartidas por `start_ia_server.py` y el instalador):

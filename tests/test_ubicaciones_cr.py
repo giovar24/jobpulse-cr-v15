@@ -53,6 +53,34 @@ class TestCatalogo(unittest.TestCase):
         self.assertIsNone(u.resolver("Lagunilla"))
 
 
+class TestHuecosRecuperables(unittest.TestCase):
+    """Qué ubicaciones pueden llenar ``city``/``region`` (sin adivinar)."""
+
+    def test_nombra_canton_solo_con_lugar_concreto(self):
+        # "Belén" es cantón (Heredia) y distrito (Guanacaste): es un lugar.
+        self.assertTrue(u.nombra_canton("Belen, Costa Rica"))
+        self.assertTrue(u.nombra_canton("San Carlos"))
+        # Una provincia sola no da ciudad: el prompt devuelve city=null.
+        self.assertFalse(u.nombra_canton("Heredia, Costa Rica"))
+        self.assertFalse(u.nombra_canton("Heredia Costa Rica"))
+        self.assertFalse(u.nombra_canton("Alajuela"))
+        # País, modalidad y texto sin lugar tampoco.
+        self.assertFalse(u.nombra_canton("Costa Rica"))
+        self.assertFalse(u.nombra_canton("Remote"))
+        self.assertFalse(u.nombra_canton("Oficina Central"))
+        self.assertFalse(u.nombra_canton(None))
+
+    def test_provincias_posibles(self):
+        self.assertEqual(u.provincias_posibles("Alajuela"), {"Alajuela"})
+        # "Belén" es ambiguo: se devuelven las dos provincias posibles.
+        self.assertEqual(
+            u.provincias_posibles("Belen"), {"Heredia", "Guanacaste"}
+        )
+        self.assertEqual(u.provincias_posibles("Costa Rica"), set())
+        self.assertEqual(u.provincias_posibles("Lagunilla"), set())
+        self.assertEqual(u.provincias_posibles(None), set())
+
+
 class TestResolverDireccion(unittest.TestCase):
     """La resolucion de una ubicacion completa."""
 

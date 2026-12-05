@@ -291,6 +291,22 @@ class TestClienteTopeYLimites(unittest.TestCase):
 
 
 class TestPaseCompletoRespetaElTope(unittest.TestCase):
+    def setUp(self):
+        # Archivo de estancados temporal: los tests no tocan el del usuario.
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        parche = patch.dict(
+            os.environ,
+            {
+                "JOBPULSE_IA_ESTANCADOS": str(Path(self._tmp.name) / "est.json"),
+                # load_dotenv() no pisa el entorno: esto impide que un
+                # IA_LIMPIAR_CACHE del .env real borre la caché del usuario.
+                "IA_LIMPIAR_CACHE": "0",
+            },
+        )
+        parche.start()
+        self.addCleanup(parche.stop)
+
     @staticmethod
     def _stats(**kw):
         base = {"total": 0, "seleccionados": 0, "enriched": 0, "failed": 0,

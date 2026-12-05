@@ -19,11 +19,13 @@ por eso ``pase_completo`` devuelve stats pero NUNCA se fía solo: la BD manda.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
+from jobpulse_v15 import ubicaciones_cr
 from jobpulse_v15.salario import (
     predicado_sql_hueco as _predicado_sql_salario,
     registrar_funciones as _registrar_funciones,
@@ -52,6 +54,80 @@ SECUNDARIOS = {
 }
 # Descripción basura: la IA no puede extraer nada de eso (no es fallo de la IA)
 BASURA = "LENGTH(COALESCE(description_raw,'')) < 200"
+_MIN_DESCRIPCION = 200
+
+# Señales de que el TEXTO sí trae el dato (aunque el modelo no lo haya sacado).
+# Son deliberadamente conservadoras: marcan "sin dato" lo que la fuente no
+# publica, no lo que el modelo no supo leer.
+_RE_FECHA = re.compile(
+    r"\b(?:19|20)\d{2}-\d{2}-\d{2}\b"
+    r"|\b\d{1,2}\s+de\s+[a-záéíóúñ]+\s+de\s+(?:19|20)\d{2}\b"
+    r"|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
+    r"\s+\d{1,2},?\s+(?:19|20)\d{2}\b",
+    re.IGNORECASE,
+)
+_RE_EMPLEO = re.compile(
+    r"\b(?:full[-\s]?time|part[-\s]?time|contract|internship|freelance"
+    r"|tiempo\s+completo|medio\s+tiempo|contrato|pasant[ií]a)\b",
+    re.IGNORECASE,
+)
+_RE_CEFR = re.compile(r"\b[ABC][12]\b")
+# Salario de relleno de ANE ("₡1 - ₡1"): no es un dato, es un marcador.
+_RE_SALARIO_FALSO = re.compile(r"^[₡$€]?\s*1\s*[-–]\s*[₡$€]?\s*1$")
+
+
+def _texto(fila: Mapping[str, Any], *campos: str) -> str:
+    return " ".join(str(fila.get(campo) or "") for campo in campos)
+
+
+def _es_basura(fila: Mapping[str, Any]) -> bool:
+    return len(str(fila.get("description_raw") or "")) < _MIN_DESCRIPCION
+
+
+def _sin_dato(campo: str, fila: Mapping[str, Any]) -> bool:
+    """True si el hueco NO se puede llenar con el texto del aviso.
+
+    El contador anterior solo excluía descripciones basura y por eso daba
+    546 críticos "recuperables" aunque 307 fueran avisos que no declaran la
+    modalidad y 146 ubicaciones sin cantón. Aquí se separa lo que la FUENTE
+    no publica de lo que el modelo todavía no ha sacado.
+    """
+    if _es_basura(fila):
+        return True
+    if campo == "city":
+        return not ubicaciones_cr.nombra_canton(fila.get("location_raw"))
+    if campo == "region":
+        return not (
+            ubicaciones_cr.provincias_posibles(fila.get("location_raw"))
+            or ubicaciones_cr.provincias_posibles(fila.get("city"))
+        )
+    if campo == "work_mode":
+        # La regla determinista es la única declaración inequívoca: si no
+        # aparece, el "unknown" del modelo es correcto (la fuente no la dice).
+        from jobpulse_v15.ia_enrichment import work_mode_por_patrones
+
+        return work_mode_por_patrones(
+            fila.get("description_raw"),
+            fila.get("requirements_raw"),
+            fila.get("title"),
+        ) is None
+    if campo == "date_published":
+        return not _RE_FECHA.search(
+            _texto(fila, "description_raw", "requirements_raw", "title")
+        )
+    if campo == "employment_type":
+        return not _RE_EMPLEO.search(
+            _texto(fila, "description_raw", "requirements_raw", "title")
+        )
+    if campo == "languages":
+        return not _RE_CEFR.search(
+            _texto(fila, "description_raw", "requirements_raw")
+        )
+    if campo == "salary":
+        return bool(
+            _RE_SALARIO_FALSO.match(str(fila.get("salary_raw") or "").strip())
+        )
+    return False
 
 
 def _connect(bd: Path | None = None) -> sqlite3.Connection:
@@ -65,22 +141,34 @@ def _connect(bd: Path | None = None) -> sqlite3.Connection:
     return con
 
 
-def _cuenta(con: sqlite3.Connection, where: str) -> int:
-    return int(con.execute(f"SELECT COUNT(*) FROM jobs WHERE {where}").fetchone()[0])
+_COLUMNAS_HUECOS = (
+    "job_id, title, city, region, location_raw, work_mode, date_published, "
+    "employment_type, skills, languages, salary_min, salary_raw, "
+    "description_raw, requirements_raw"
+)
 
 
 def snapshot_enriquecimiento(bd: Path | None = None) -> Dict[str, Any]:
     """Estado de los huecos de la BD en este momento.
 
-    Devuelve ``huecos`` (pendientes), ``huecos_recuperables`` (excluyendo
-    descripción basura) y ``llenos``/``total`` por familia de campos.
+    Devuelve ``huecos`` (todos los pendientes), ``huecos_recuperables``
+    (los que el TEXTO del aviso puede llenar) y ``huecos_sin_dato`` (lo que
+    la fuente no publica: país/remoto sin cantón, modalidad no declarada,
+    etc.). El veredicto de la IA usa los recuperables: un hueco sin dato no
+    es un fallo del pase.
 
     ``bd`` permite medir OTRA base (la UI v2 lo usa para medir la BD que
     tiene abierta); por defecto, la del proyecto.
     """
     ruta = Path(bd) if bd is not None else BD
     if not ruta.exists():
-        return {"existe_bd": False, "total": 0, "huecos": {}, "huecos_recuperables": {}}
+        return {
+            "existe_bd": False,
+            "total": 0,
+            "huecos": {},
+            "huecos_recuperables": {},
+            "huecos_sin_dato": {},
+        }
 
     con = _connect(ruta)
     try:
@@ -94,11 +182,18 @@ def snapshot_enriquecimiento(bd: Path | None = None) -> Dict[str, Any]:
 
         huecos: Dict[str, int] = {}
         huecos_rec: Dict[str, int] = {}
+        huecos_sin: Dict[str, int] = {}
         for nombre, where in {**CRITICOS, **SECUNDARIOS}.items():
-            huecos[nombre] = _cuenta(con, where)
-            huecos_rec[nombre] = _cuenta(
-                con, f"({where}) AND NOT {BASURA}"
-            )
+            filas = [
+                dict(fila)
+                for fila in con.execute(
+                    f"SELECT {_COLUMNAS_HUECOS} FROM jobs WHERE {where}"
+                ).fetchall()
+            ]
+            huecos[nombre] = len(filas)
+            recuperables = sum(1 for fila in filas if not _sin_dato(nombre, fila))
+            huecos_rec[nombre] = recuperables
+            huecos_sin[nombre] = len(filas) - recuperables
 
         fam_cr = {k: huecos[k] for k in CRITICOS}
         fam_sec = {k: huecos[k] for k in SECUNDARIOS}
@@ -109,11 +204,14 @@ def snapshot_enriquecimiento(bd: Path | None = None) -> Dict[str, Any]:
             "analizados": analizados,
             "requisitos": requisitos,
             "huecos": huecos,                       # todos los jobs
-            "huecos_recuperables": huecos_rec,      # sin contar desc. basura
+            "huecos_recuperables": huecos_rec,      # el TEXTO trae el dato
+            "huecos_sin_dato": huecos_sin,          # la fuente no lo publica
             "huecos_criticos": sum(fam_cr.values()),
             "huecos_secundarios": sum(fam_sec.values()),
             "criticos_pendientes_rec": sum(huecos_rec[k] for k in CRITICOS),
             "secundarios_pendientes_rec": sum(huecos_rec[k] for k in SECUNDARIOS),
+            "sin_dato_criticos": sum(huecos_sin[k] for k in CRITICOS),
+            "sin_dato_secundarios": sum(huecos_sin[k] for k in SECUNDARIOS),
         }
     finally:
         con.close()

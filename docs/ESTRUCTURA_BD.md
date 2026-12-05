@@ -1,6 +1,6 @@
 # Estructura de la BD — `jobpulse_v15`
 
-> Creado **2026-11-26** a partir de `data/jobpulse_v15.db` (esquema **29**).
+> Creado **2026-11-26** a partir de `data/jobpulse_v15.db` (esquema **30**).
 >
 > **⚠️ Regla de mantenimiento**: este documento describe el **esquema**.
 > **Hay que actualizarlo con cada migración nueva**
@@ -21,7 +21,7 @@
 | | |
 |---|---|
 | Archivo | `data/jobpulse_v15.db` (no está en git) |
-| Esquema (`PRAGMA user_version`) | **29** |
+| Esquema (`PRAGMA user_version`) | **30** |
 | Tablas | **28** |
 | Índices | **39** |
 | Vistas / triggers | 0 / 0 |
@@ -126,6 +126,12 @@ FK → `jobs.job_id` (CASCADE), `source_sites.site_id`.
 `salary_currency` · `salary_period` · `description_raw` · `requirements_raw` ·
 `first_seen_at` NN · `last_seen_at` NN · `updated_at` NN ·
 `skills` · `languages` · `dup_of`.
+
+> **`employment_type` canónico (migración 030, 2026-12-05)**: la migración
+> normaliza las grafías que dejó el modelo (`Full time`/`FullTime`/`Full Time`
+> → `Full-time`, `Part time`/`PartTime` → `Part-time`, `Contractor`/`Freelance`
+> → `Contract`, `—`/`-` → `NULL`). Es de **datos**: no cambia columnas. Las
+> filas nuevas las normaliza `ia_enrichment._normalizar_employment_type`.
 
 **`job_area`** (5 col) — clasificación del aviso por área.
 FK → `area.area_codigo` (CASCADE), `jobs.job_id` (CASCADE).
