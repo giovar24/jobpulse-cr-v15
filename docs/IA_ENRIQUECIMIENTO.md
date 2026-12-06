@@ -182,6 +182,39 @@ avisos y llenó 0**).
   seguían excluidos aunque su texto no hubiera cambiado. Un archivo viejo sin
   `"reglas"` también se ignora.
 
+### Otro pase con IA: la VÍA ALTERNATIVA al título (2026-12-05)
+
+El pase de enriquecimiento rellena **campos del aviso**. Hay un segundo uso
+de la IA, en el **Paso 5**: clasificar si el texto del aviso abre una **segunda
+vía de calificar** que no es un título universitario ("or equivalent
+experience") o si el "equivalente" es **otro título** ("or equivalent field of
+study", que sigue exigiendo título).
+
+**Por qué la IA y no más regex**: el regex del motor acierta en las dos
+redacciones y no puede distinguirlas (medido: **8/18** en la batería real;
+Gemini 2.5 Flash **18/18**). El detalle y la medición están en
+`docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.1–R6.2.
+
+```powershell
+# Ver los casos abiertos y su clasificación
+.\.venv\Scripts\python.exe -X utf8 -m jobpulse_v15 via list
+
+# Clasificarlos (usar Gemini 2.5 Flash: el E2B local se queda en 12/18)
+.\.venv\Scripts\python.exe -X utf8 run_via_alternativa.py --proveedor google --modelo gemini-2.5-flash --confirmar-externo
+
+# Después: CORRIDA NUEVA del Paso 5 (la clasificación no cambia estados en sitio)
+.\.venv\Scripts\python.exe -X utf8 run_paso5.py
+```
+
+- La clasificación se guarda en **`job_match_via_ia`** (migración **031**),
+  anclada al **sha256 del texto** del aviso: si el aviso se re-raspa y su texto
+  cambia, deja de aplicar y el caso vuelve a quedar abierto.
+- **La IA nunca descarta una vacante** y **nunca firma**: como máximo deja de
+  BLOQUEAR (el requisito queda `faltante` y el hueco baja el ajuste). La firma
+  de la segunda persona (`jobpulse-v15 decision sign`) manda sobre ella.
+- El modelo usado queda guardado en la fila (`modelo`) para que la decisión sea
+  auditable.
+
 ### Caché de respuestas: vaciarla antes de una corrida
 
 `data/usuario/ia_cache/` guarda una respuesta por petición

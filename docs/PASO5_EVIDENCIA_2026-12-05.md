@@ -1,4 +1,4 @@
-# Paso 5 — Evidencia del bloqueante educativo (corrida `20261205_085503`)
+# Paso 5 — Evidencia del bloqueante educativo (corrida `20261205_151141`)
 
 > Documento GENERADO por `generar_evidencia_paso5.py` (no editado a mano).
 > Todo el texto citado es **literal** de `jobs.requirements_raw` +
@@ -96,10 +96,11 @@ resultados sin tocar el código.
 corrida          filas  valida=1
 20261203_154519  697    0
 20261203_183906  697    0
-20261205_085503  697    697
+20261205_085503  697    0
+20261205_151141  697    697
 ```
 
-## 3. Conteo por estado y motivo (corrida vigente `20261205_085503`)
+## 3. Conteo por estado y motivo (corrida vigente `20261205_151141`)
 
 ```
 calificada             | cumple_umbral                          | 24
@@ -109,8 +110,8 @@ datos_insuficientes    | skill_faltante                         | 24
 descartada             | titulo_universitario_en_curso_requerido | 14
 descartada             | titulo_universitario_requerido         | 33
 fuera_de_area          | fuera_de_area_del_perfil               | 365
-revisar_a_mano         | educacion_no_confirmada                | 3
-revisar_a_mano         | educacion_no_cumple                    | 51
+revisar_a_mano         | educacion_no_confirmada                | 2
+revisar_a_mano         | educacion_no_cumple                    | 52
 revisar_a_mano         | idioma_no_comparable                   | 2
 revisar_a_mano         | skill_faltante                         | 92
 ```
@@ -739,7 +740,7 @@ revisar_a_mano         | skill_faltante                         | 92
 >
 > contexto: ...up opportunities with HPE. Job Description: Job Family Definition: Students or recent graduates of college, university, or other accredited academic programs, pursuing diplomas or degrees (Associate, Bachelor’s, Master’s, or PhD) in any field. Assists in various tasks aligned with their field of study, including research, collaboration on team initiatives and projects, problem-solving, and creative thinking...
 
-## 5. Las 3 `revisar_a_mano / educacion_no_confirmada` — por qué el MOTOR no las descarta
+## 5. Las 2 `revisar_a_mano / educacion_no_confirmada` — por qué el MOTOR no las descarta
 
 Son requisitos universitarios **obligatorios** que el TEXTO no confirma
 (negación o alternativa). Van a revisión manual y a la HOJA DE REVISIÓN
@@ -761,18 +762,7 @@ persona firme en esa hoja.
 >
 > contexto: ...r application process. Please complete it within 72 hours of application, otherwise the application will be assumed as Withdrawn (the assessment takes 20–30 minutes to complete). Basic Qualifications Bachelor's degree or equivalent in Computer Science, Engineering, Information Systems Management, Information Security or other related fields 2+ years of technical support, or 2+ years of software development...
 
-### 2. `workday-Senior-Client-Services-Executive_R2025-244318` — Senior Client Services Executive
-
-- detección textual: `alternativa` (término: `'Bachelor’s'`)
-- requisitos `education` extraídos:
-  - `value_text='Bachelor'` · `requirement_level='required'` · `education_status='unspecified'`
-    - evidencia literal del requisito: > must be able to take active measures to solve problems and commit to a high level of service · Effective time management and ability to multi-task in a fast-paced environment · Superior written and spoken communication skills in English Required Experience and Qualifications: · Experience in customer service · Minimum Bachelor’s degree or its equivalent · Strong MS Office/computer skills
-
-> Minimum Bachelor’s degree or its equivalent
->
-> contexto: ...and ability to multi-task in a fast-paced environment · Superior written and spoken communication skills in English Required Experience and Qualifications: · Experience in customer service · Minimum Bachelor’s degree or its equivalent · Strong MS Office/computer skills...
-
-### 3. `workday-TnF-Manager-Systems---Software_1214477-2` — TnF Manager Systems / Software
+### 2. `workday-TnF-Manager-Systems---Software_1214477-2` — TnF Manager Systems / Software
 
 - detección textual: `alternativa` (término: `"Bachelor's"`)
 - requisitos `education` extraídos:
@@ -851,7 +841,7 @@ corrida `20261029_171039` (106 vacantes en total):
   tres, ordenadas por `job_id`).
 
 Cada caso se revisó a mano contra la frase literal del aviso.
-`Estado final` es el de la corrida vigente `20261205_085503`.
+`Estado final` es el de la corrida vigente `20261205_151141`.
 
 | # | job_id | veredicto manual | por qué | estado final | motivo final |
 |---|---|---|---|---|---|
@@ -1005,7 +995,7 @@ Cada caso se revisó a mano contra la frase literal del aviso.
 - **B30 `workday-Technical-Project-Manager---HiredScore_JR-0108592-1`** — Preferred Qualifications + Bachelor's degree
   > (purgado en la limpieza 2026-10-31: sin frase verificable)
 
-## 8. DELTA vs. la corrida anterior `20261203_183906` (0 avisos cambian)
+## 8. DELTA vs. la corrida anterior `20261205_085503` (1 avisos cambian)
 
 Cada cambio se midió ANTES de escribir la corrida nueva (evaluación en
 seco contra la BD) y aquí queda documentado con la frase literal del
@@ -1013,6 +1003,9 @@ aviso.
 
 | # | job_id | antes | ahora | por qué |
 |---|---|---|---|---|
+| 1 | `workday-Senior-Client-Services-Executive_R2025-244318` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
 
 ### 7.1. Frase literal de cada cambio
 
+- **1. `workday-Senior-Client-Services-Executive_R2025-244318`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
+  > Minimum Bachelor’s degree or its equivalent

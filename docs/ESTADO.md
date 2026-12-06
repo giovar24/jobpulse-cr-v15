@@ -3,55 +3,55 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-05 (IA normalizada + huella de estancados; pase IA y Paso 5
-> re-corridos con evidencia verificada)**.
+> **2026-12-05 (vía alternativa clasificada por IA y conectada al motor;
+> migración 031; Paso 5 re-corrido con evidencia verificada)**.
 
 ## Cómo retomar (próxima sesión)
 
 1. **Verificar la suite antes de tocar nada**: `python -m pytest tests/ -q`
    (~10 min). Última corrida completa: **1326 passed + 2664 subtests**
-   (2026-12-04). El 2026-12-05 se corrieron solo los 3 archivos afectados
-   (`test_ia_enrichment`, `test_migraciones`, `test_pipeline_metricas`):
-   **153 passed + 2470 subtests**. La suite completa con estos cambios está
-   **pendiente**.
+   (2026-12-04). El 2026-12-05 se corrieron los archivos afectados por la vía
+   alternativa (`test_matching`, `test_decisiones`, `test_viabilidad`,
+   `test_via_alternativa`, `test_via_alternativa_ia`, `test_migraciones`,
+   `test_pipeline_metricas`, `test_cli_sitios`, `test_cli_viabilidad`):
+   **299 passed + 2421 subtests** (7 h 07 min: cada test crea una BD temporal
+   con 31 migraciones). La suite completa con estos cambios está **pendiente**.
 2. Después: seguir con "Pendientes en orden" de abajo (deuda del pase IA →
-   Workday en 429 → taxonomía → los 3 casos de educación).
+   Workday en 429 → taxonomía → los 2 casos de educación).
 
 ## Dónde estamos (una línea)
 
 Corpus reconstruido desde cero (**697 avisos**), pipeline completo procesado
-desde la UI v2. **Corrida vigente del Paso 5: `20261205_085503`** (evidencia
-**TODO CUADRA**, 71 literales). Las firmas educativas de la 2ª persona están
-aplicadas (16) y la regla de vía alternativa ya baja la compatibilidad en vez de
-promoverla; además, el reconocimiento de la vía alternativa se puede hacer
-**con IA** (`via_alternativa.py`, medido 18/18 con Gemini 2.5 Flash), que
-resuelve el hueco que dejaban las reglas por regex (8/18). La UI v2 se puede
-**apagar desde la CLI** (`jobpulse-v15 ui stop`) con cierre ordenado; el pase
-de IA **ya no está ciego** (`region` entra, el veredicto separa *hueco
-recuperable* de *la fuente no publica el dato*, la caché se vacía antes de cada
-corrida y los estancados se persisten); y desde el **2026-12-05** lo que
-devuelve el modelo se **normaliza al guardar** (`employment_type`, `languages`,
-`work_mode` por patrones) y los estancados se **invalidan solos** si cambian los
-prompts/patrones/modelo. Pase re-corrido: **541 huecos críticos, 0 recuperables
-críticos, 3 secundarios recuperables**. Falta: la deuda del pase IA (skills
-frase, salarios basura, idiomas viejos), reintentar 5 Workday en 429, curar la
-taxonomía y decidir los 3 casos de educación.
+desde la UI v2. **Corrida vigente del Paso 5: `20261205_151141`** (evidencia
+**TODO CUADRA**, 70 literales). **Desde el 2026-12-05 el programa resuelve por
+sí solo cuándo "educación equivalente" es una VÍA (experiencia/formación/
+combinación) y cuándo es OTRO TÍTULO**: la IA clasifica el texto (módulo
+`via_alternativa.py`, que existía pero **nadie invocaba**), la clasificación se
+guarda en `job_match_via_ia` (migración **031**) y **el motor la aplica** en la
+corrida nueva del Paso 5. La IA **nunca descarta** una vacante y la **firma de
+la 2ª persona manda** sobre ella. Con eso, `educacion_no_confirmada` bajó de
+**3 a 2** casos (el que sí tenía vía dejó de bloquear; `descartada` sigue en
+**47**). El pase de IA ya no está ciego (`region` entra, la caché se vacía
+antes de cada corrida, los estancados se invalidan solos si cambian las reglas)
+y lo que devuelve el modelo se **normaliza al guardar**. Falta: la deuda del
+pase IA (skills frase, salarios basura, idiomas viejos), reintentar 5 Workday
+en 429, curar la taxonomía y **firmar los 2 casos de educación** que quedan.
 
 ## Estado del corpus y del pipeline
 
-| Pieza | Estado (2026-12-03, cierre de sesión) |
+| Pieza | Estado (2026-12-05, cierre de sesión) |
 |---|---|
 | Avisos | **697** (barrido desde la UI v2: 129 sitios activos, 124 sin error) |
 | Análisis | 697/697 vigentes · **2.713 requisitos** · 1 sin `codigo_canonico` (`skill:matlab`, en cola) |
 | IA local | Gemma 4 E2B QAT · pase re-corrido 2026-12-05 (408 avisos, 1.630 s): 19 críticos + 8 secundarios enriquecidos. Snapshot: **541 huecos críticos**, **0 recuperables críticos**, **3 secundarios recuperables** (1 idioma, 2 salarios de Ashby); el resto es "la fuente no lo publica". `work_mode` sigue en **309 `unknown`** (las 13 mejoras salieron de los patrones nuevos + modelo) |
-| **Corrida vigente Paso 5** | **`20261205_085503`** (697 evaluadas, 1.449 requisitos): 24 calificadas · 365 fuera_de_area · 47 descartadas · 148 revisar_a_mano · 113 datos_insuficientes. **Misma distribución que la anterior** (`20261203_183906`): los campos normalizados de la IA no cambian veredictos (solo 6 avisos movieron cobertura, ninguno de estado) |
-| `educacion_no_confirmada` | **3 casos abiertos** (`linkedin-4492766023`, `workday-Senior-Client-Services-Executive_R2025-244318`, `workday-TnF-Manager-Systems---Software_1214477-2`) — su "or equivalent" es OTRO TÍTULO, no experiencia |
+| **Corrida vigente Paso 5** | **`20261205_151141`** (697 evaluadas): 24 calificadas · 365 fuera_de_area · 47 descartadas · 148 revisar_a_mano · 113 datos_insuficientes. Cambio vs. `20261205_085503`: `educacion_no_confirmada` **3 → 2** y `educacion_no_cumple` **51 → 52** (el caso con vía de experiencia dejó de bloquear); **`descartada` no cambió** (47) — la IA no descartó nada |
+| `educacion_no_confirmada` | **2 casos abiertos** (`linkedin-4492766023`, `workday-TnF-Manager-Systems---Software_1214477-2`): la IA confirmó que su "or equivalent" es **OTRO TÍTULO** (sigue exigiendo título) → esperan la **firma** de la 2ª persona. El tercero (`workday-Senior-Client-Services-Executive_R2025-244318`) **ya no está**: la IA vio una vía de experiencia |
 | Firmas de educación | **16 en la BD** (todas `no_bloqueo`) · hoja canónica `PASO5_FIRMA_EDUCACION.json` con **40 firmas** (29 de 2026-11-11 + 11 de 2026-12-03) |
-| Viabilidad | `aplicar 3 · revisar 2 · no_prioritario 248 · sin_datos 32 · veto 412` (corrida `20261205_085503`) |
-| Evidencia | `PASO5_EVIDENCIA_2026-12-05.md` · verificar: **TODO CUADRA** (71 literales: 47 descartadas + 3 abiertas + 16 firmas + 5 histology) |
-| BD | esquema **30** · `db check` ok · backups: `pre_relanzamiento_2026-12-03.db`, `pre_firma_16_2026-12-03.db`, `pre_030_20261205.db` |
-| Cola taxonomía | **2.272** variantes sin concepto (se atiende con `taxonomy curate`, NO es bug) |
-| **Vía alternativa (nuevo)** | `src/jobpulse_v15/via_alternativa.py` — la IA clasifica el texto (experiencia / formación / combinación) con **cita literal obligatoria**; la REGLA sigue aplicando la decisión |
+| Viabilidad | `aplicar 3 · revisar 2 · no_prioritario 248 · sin_datos 32 · veto 412` (corrida `20261205_151141`) — **sin cambios**: un hueco con vía alternativa **baja** el ajuste, no promueve la banda (R6) |
+| Evidencia | `PASO5_EVIDENCIA_2026-12-05.md` · verificar: **TODO CUADRA** (70 literales: 47 descartadas + 2 abiertas + 16 firmas + 5 histology) |
+| BD | esquema **31** · `db check` ok · backups: `pre_relanzamiento_2026-12-03.db`, `pre_firma_16_2026-12-03.db`, `pre_030_20261205.db`, `pre_031_20261205.db`, `pre_paso5_20261205.db` |
+| Cola taxonomía | **2.313** variantes sin concepto (se atiende con `taxonomy curate`, NO es bug) |
+| **Vía alternativa (IA)** | `job_match_via_ia` con **3 clasificaciones** (Gemini 2.5 Flash): 1 con vía de experiencia · 2 sin vía. Correr: `run_via_alternativa.py --proveedor google --modelo gemini-2.5-flash`; ver: `jobpulse-v15 via list` |
 
 ## Scraping (detalle en `docs/SCRAPING.md`)
 
@@ -82,12 +82,12 @@ taxonomía y decidir los 3 casos de educación.
 3. **Taxonomía**: `taxonomy curate --apply` (reconstruye la cola; después de
    curar hay que **re-analizar los avisos que ya integraron skills** con
    `enrich requirements-source --apply`, antes del backfill y del Paso 5).
-4. **Los 3 `educacion_no_confirmada`**: decidir con el usuario si el "or
-   equivalent" (otro título) bloquea o no. La hoja está en
-   `docs/PASO5_REVISION_PENDIENTES.md`.
-   **Dato nuevo**: el detector por IA puede revisarlos (dice que su "or
-   equivalent" es **otro título** → **no hay vía**, siguen abiertos), pero la
-   firma la pone **una segunda persona**, no la IA.
+4. **Los 2 `educacion_no_confirmada`**: la IA ya los clasificó y confirmó que
+   su "or equivalent" es **OTRO TÍTULO** (sigue exigiendo título → no hay vía):
+   quedan esperando la **firma de la 2ª persona** (`jobpulse-v15 decision
+   sign`). La hoja está en `docs/PASO5_REVISION_PENDIENTES.md`.
+   **El 3.º caso ya no está**: `workday-Senior-Client-Services-Executive_R2025-244318`
+   sí tenía vía (experiencia) y el motor ya lo aplicó.
 5. Postulaciones: la pestaña nueva de la UI v2 está lista (tablas
    `postulacion` + `postulacion_senal`); sin datos de uso todavía.
 
@@ -97,6 +97,18 @@ taxonomía y decidir los 3 casos de educación.
 > implementará**: era de una herramienta de **repostreo de CV**, no de este
 > proyecto. No volver a pedir el texto truncado ni a buscar dónde encajar esas
 > etiquetas.
+
+## Última sesión — qué se hizo y por qué (2026-12-05, vía alternativa por IA)
+
+| Se hizo | Por qué |
+|---|---|
+| **Conectada la IA de vía alternativa al motor** (`job_match_via_ia`, migración **031**; `matching.evaluar_educacion` la consulta; `run_via_alternativa.py`; `jobpulse-v15 via list`) | El usuario pidió *"que el programa pueda resolver cuándo es uno u otro"*. El módulo `via_alternativa.py` **ya existía** (prompt, cita literal, corrección del subtipo, medición 18/18) pero **nadie lo invocaba**: estaba desconectado. Ahora la IA clasifica el texto y **el motor aplica la regla** |
+| **El motor distingue vía de "otro título"** (con vía → `faltante`, el título NO bloquea; sin vía → el caso sigue abierto para la firma) | El regex `matching._tiene_alternativa` acierta igual en *"or equivalent experience"* y en *"or equivalent field of study"*: en ambos deja el caso abierto. **No puede** distinguirlos — esa era la causa de la confusión con "educación equivalente" |
+| **La clasificación se guarda anclada al `text_hash`** del aviso (como la firma) | El Paso 5 tiene que ser **determinista**: si la IA se consultara en vivo, el resultado dependería del modelo disponible ese día. Si el aviso se re-raspa y su texto cambia, la clasificación deja de aplicar y el caso vuelve a quedar abierto |
+| **La IA nunca descarta; la firma de la 2ª persona manda** | Regla dura del proyecto: la IA *clasifica el texto*, la *regla decide*. La clasificación se consulta **después** de `job_match_decision`, y como máximo deja de bloquear (el hueco baja el ajuste, R6) |
+| **3 casos clasificados con Gemini 2.5 Flash** (1 con vía de experiencia · 2 sin vía) + **Paso 5 re-corrido** (`20261205_151141`) + evidencia + verificación | Cerrar el círculo sobre el corpus real: `educacion_no_confirmada` **3 → 2**, `educacion_no_cumple` **51 → 52**, `descartada` **47 → 47** (la IA no descartó nada) y las bandas **sin cambios**. `verificar_evidencia.py`: **TODO CUADRA** (70 literales) |
+| Tests: `test_via_alternativa_ia` (nuevo, 15 tests) + los 8 archivos afectados | Fijar lo determinista: el ancla por hash, "la IA no pisa al motor", "la firma manda sobre la IA", "la IA nunca descarta" y la versión del esquema (30 → 31). **299 passed + 2421 subtests** |
+| Docs: `REGLAS_NEGOCIO_EDUCACION.md` (§R6.1.0 nuevo), `ESTRUCTURA_BD.md` (031), `PIPELINE.md` (paso 6-bis), `AGENTS.md` (esquema 31 + la regla) | Lo que debe sobrevivir: **por qué** la IA es el discriminador que el regex no puede ser, y qué NO puede hacer (nunca descartar, nunca firmar) |
 
 ## Última sesión — qué se hizo y por qué (2026-12-05, IA: normalización)
 
@@ -164,6 +176,12 @@ taxonomía y decidir los 3 casos de educación.
   documentada en `docs/REGLAS_NEGOCIO_EDUCACION.md` (R6) y
   `docs/MOTOR_VIABILIDAD.md`. No volver a discutir el `no_bloqueo`: está
   firmado y medido.
+- **La vía alternativa clasificada por IA (2026-12-05)**: ya está CONECTADA
+  (`job_match_via_ia` + `matching.evaluar_educacion` + `run_via_alternativa.py`).
+  No volver a "descubrir" que el regex no distingue "or equivalent experience"
+  de "or equivalent field of study": **medido**, y por eso existe la IA. No
+  volver a inventar un clasificador de "equivalencia" propio: el discriminador
+  es `via_alternativa.py`, con su prompt y su validación de cita literal.
 - **La regresión de scraping del 2026-12-01** (tests en verde).
 - **ANE**: sesión restaurada y guardada (`data/usuario/sesiones/ane.json`); si
   vuelve a caducar, `login_ane.py --mantener-abierto` y barrer de inmediato.

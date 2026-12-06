@@ -164,6 +164,40 @@ def _cmd_decision_list(repository: Repository, args) -> None:
     print("\n%d decision(es)." % len(filas))
 
 
+def _cmd_via_list(repository: Repository, args) -> None:
+    """Muestra los casos abiertos y su clasificacion de via alternativa (IA)."""
+    from jobpulse_v15 import via_alternativa
+
+    with repository.database.connection() as connection:
+        pendientes = via_alternativa.avisos_pendientes_via(connection)
+        guardados = via_alternativa.cargar_veredictos(connection)
+
+    job_id = getattr(args, "job", None)
+    if job_id:
+        pendientes = [j for j in pendientes if j == job_id]
+
+    if not pendientes:
+        print("No hay casos en `educacion_no_confirmada` (corrida vigente).")
+        return
+
+    print("Casos en `educacion_no_confirmada`: %d\n" % len(pendientes))
+    print("%-52s %-12s %-10s %s" % ("job_id", "via", "obligatoriedad", "cita"))
+    for jid in pendientes:
+        fila = guardados.get(jid)
+        if fila:
+            via = fila["tipo_via"] if fila["hay_via"] else "sin_via"
+            print(
+                "%-52s %-12s %-10s %s"
+                % (jid, via, fila["obligatoriedad"], (fila["cita"] or "")[:80])
+            )
+        else:
+            print("%-52s %-12s %-10s %s" % (jid, "SIN CLASIFICAR", "-", ""))
+    print(
+        "\nPara clasificar con la IA: python run_via_alternativa.py\n"
+        "La IA clasifica el texto; la REGLA decide. La IA nunca descarta."
+    )
+
+
 def _cmd_decision_sign(repository: Repository, args) -> None:
     """Registra la hoja de firma (JSON) en la tabla de decisiones del Paso 7."""
     from jobpulse_v15 import decisiones
@@ -1063,6 +1097,17 @@ def main() -> int:
         help="Comprobar la firma sin escribir nada en la base.",
     )
 
+    via = commands.add_parser(
+        "via",
+        help="Via alternativa al titulo universitario (clasificada por IA).",
+    )
+    via_commands = via.add_subparsers(dest="via_command", required=True)
+    via_list = via_commands.add_parser(
+        "list",
+        help="Listar los casos abiertos y su clasificacion de via alternativa.",
+    )
+    via_list.add_argument("--job", help="Mostrar solo un aviso.")
+
     quality = commands.add_parser(
         "quality", help="Consultar la calidad de datos de la base v1.5."
     )
@@ -1797,6 +1842,11 @@ def main() -> int:
                     _cmd_areas_classify(repository, args)
             elif args.command == "taxonomy" and args.taxonomy_command == "curate":
                 _cmd_taxonomia_curar(repository, args)
+            elif args.command == "via" and args.via_command == "list":
+                try:
+                    _cmd_via_list(repository, args)
+                except ValueError as exc:
+                    parser.error(str(exc))
             elif args.command == "decision" and args.decision_command == "list":
                 try:
                     _cmd_decision_list(repository, args)

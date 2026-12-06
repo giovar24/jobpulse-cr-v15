@@ -348,3 +348,240 @@ async def consultar_via_alternativa(
         logger.warning("Via alternativa: fallo la consulta a la IA: %s", exc)
         return None
     return validar_respuesta(datos, texto_aviso)
+
+
+# --------------------------------------------------------------------------
+# PERSISTENCIA de la clasificacion (tabla `job_match_via_ia`, migracion 031)
+# --------------------------------------------------------------------------
+# Por que se persiste y no se consulta en cada corrida del Paso 5:
+#
+# * El Paso 5 tiene que ser DETERMINISTA y reproducible: la misma BD + el
+#   mismo perfil -> la misma corrida. Si la IA se consultara en vivo, el
+#   resultado dependeria del modelo disponible ese dia.
+# * La clasificacion es un DATO del aviso (como el texto), no una opinion
+#   efimera: se ancla al sha256 del texto, igual que la firma de la segunda
+#   persona (`job_match_decision`). Si el aviso se re-raspa y su texto cambia,
+#   la clasificacion deja de aplicar y el caso vuelve a `educacion_no_confirmada`.
+# * Se puede revisar y auditar: la tabla guarda la CITA LITERAL que justifico
+#   el veredicto, el modelo que lo produjo y la fecha.
+
+#: Dimension del matching a la que aplica esta clasificacion.
+DIMENSION_EDUCACION = "educacion"
+
+#: Tipo de via que la IA puede declarar.
+TIPOS_VIA = ("experiencia", "formacion", "combinacion", "ninguna")
+
+
+def guardar_veredicto(
+    connection: Any,
+    *,
+    job_id: str,
+    veredicto: VeredictoVia,
+    text_hash: str,
+    modelo: str | None = None,
+    fecha: str | None = None,
+    dimension: str = DIMENSION_EDUCACION,
+    corrida_id: str | None = None,
+) -> None:
+    """Guarda (o reemplaza) la clasificacion de un aviso.
+
+    ``text_hash`` es el ancla: si el texto del aviso cambia, la fila vieja deja
+    de aplicar (el motor compara el hash del texto ACTUAL).
+    """
+    from datetime import date
+
+    connection.execute(
+        """
+        INSERT INTO job_match_via_ia (
+            job_id, dimension, hay_via, tipo_via, titulo_exigido,
+            obligatoriedad, cita, motivo, text_hash, modelo, fecha, corrida_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (job_id, dimension, text_hash) DO UPDATE SET
+            hay_via = excluded.hay_via,
+            tipo_via = excluded.tipo_via,
+            titulo_exigido = excluded.titulo_exigido,
+            obligatoriedad = excluded.obligatoriedad,
+            cita = excluded.cita,
+            motivo = excluded.motivo,
+            modelo = excluded.modelo,
+            fecha = excluded.fecha,
+            corrida_id = excluded.corrida_id
+        """,
+        (
+            job_id,
+            dimension,
+            1 if veredicto.hay_via else 0,
+            veredicto.tipo_via,
+            1 if veredicto.titulo_exigido else 0,
+            veredicto.obligatoriedad or "ninguno",
+            veredicto.cita or "",
+            veredicto.motivo or "",
+            text_hash,
+            modelo,
+            fecha or date.today().isoformat(),
+            corrida_id,
+        ),
+    )
+
+
+def cargar_veredictos(
+    connection: Any, dimension: str = DIMENSION_EDUCACION
+) -> dict[str, dict[str, Any]]:
+    """Clasificaciones guardadas, por aviso, SOLO las que anclan al texto actual.
+
+    Si el texto del aviso cambio (se re-raspo), su clasificacion vieja NO se
+    devuelve: el caso vuelve a quedar abierto (igual que una firma vieja).
+    """
+    import hashlib
+
+    try:
+        filas = connection.execute(
+            """
+            SELECT job_id, dimension, hay_via, tipo_via, titulo_exigido,
+                   obligatoriedad, cita, motivo, text_hash, modelo, fecha,
+                   corrida_id
+            FROM job_match_via_ia
+            WHERE dimension = ?
+            """,
+            (dimension,),
+        ).fetchall()
+    except Exception:  # la tabla todavia no existe (base anterior a la 031)
+        return {}
+
+    por_job: dict[str, dict[str, Any]] = {}
+    for fila in filas:
+        job_id = fila["job_id"]
+        texto = texto_aviso_en_base(connection, job_id)
+        if not texto:
+            continue
+        if hashlib.sha256(texto.encode("utf-8")).hexdigest() != fila["text_hash"]:
+            continue
+        por_job[job_id] = dict(fila)
+    return por_job
+
+
+def texto_aviso_en_base(connection: Any, job_id: str) -> str:
+    """Texto ACTUAL del aviso en la base (``requirements_raw`` + ``description_raw``).
+
+    Es el MISMO texto que lee el motor (`decisiones.texto_aviso`), para que el
+    ancla del hash sea comparable con la firma de la segunda persona.
+    """
+    fila = connection.execute(
+        "SELECT requirements_raw, description_raw FROM jobs WHERE job_id = ?",
+        (job_id,),
+    ).fetchone()
+    if fila is None:
+        return ""
+    partes = [fila["requirements_raw"] or "", fila["description_raw"] or ""]
+    return "\n".join(parte for parte in partes if parte)
+
+
+def hash_texto_aviso(texto: str) -> str:
+    """sha256 del texto del aviso (ancla de la clasificacion)."""
+    import hashlib
+
+    return hashlib.sha256((texto or "").encode("utf-8")).hexdigest()
+
+
+# --------------------------------------------------------------------------
+# PASE: clasificar con IA los avisos que el motor dejo ABIERTOS
+# --------------------------------------------------------------------------
+# El motor deja el caso en `educacion_no_confirmada` cuando el texto confirma
+# un titulo pero el motor no puede resolver si hay via alternativa. Este pase
+# consulta a la IA SOLO esos casos (no los 697 avisos: solo los que el motor
+# no pudo cerrar) y guarda la clasificacion.
+
+
+def avisos_pendientes_via(
+    connection: Any, dimension: str = DIMENSION_EDUCACION
+) -> list[str]:
+    """Avisos que el motor dejo en `educacion_no_confirmada` (ultima corrida).
+
+    Se apoya en la corrida VIGENTE de `job_match` (`valida = 1`): son los
+    casos que hoy esperan la firma de la segunda persona.
+    """
+    try:
+        filas = connection.execute(
+            """
+            SELECT DISTINCT job_id FROM job_match
+            WHERE valida = 1 AND motivo = 'educacion_no_confirmada'
+            ORDER BY job_id
+            """
+        ).fetchall()
+    except Exception:
+        return []
+    return [fila["job_id"] for fila in filas]
+
+
+async def clasificar_vias(
+    connection: Any,
+    client: Any,
+    *,
+    job_ids: list[str] | None = None,
+    dimension: str = DIMENSION_EDUCACION,
+    corrida_id: str | None = None,
+    on_event: Any = None,
+) -> dict[str, Any]:
+    """Clasifica con IA la via alternativa de los avisos indicados.
+
+    Guarda cada veredicto valido en `job_match_via_ia`. Un veredicto que la IA
+    no puede sostener (cita no literal, respuesta incoherente) NO se guarda:
+    el caso sigue abierto para la segunda persona.
+
+    Devuelve un resumen con los conteos por tipo de via.
+    """
+    from collections import Counter
+
+    def _log(texto: str) -> None:
+        if on_event:
+            try:
+                on_event(texto)
+            except Exception:  # el log nunca debe romper el pase
+                pass
+
+    if job_ids is None:
+        job_ids = avisos_pendientes_via(connection, dimension)
+    if not job_ids:
+        return {"consultados": 0, "guardados": 0, "sin_veredicto": 0, "vias": {}}
+
+    modelo = getattr(client, "modelo", None)
+    stats: Counter[str] = Counter()
+    guardados = 0
+    sin_veredicto = 0
+
+    for job_id in job_ids:
+        texto = texto_aviso_en_base(connection, job_id)
+        if not texto.strip():
+            continue
+        veredicto = await consultar_via_alternativa(client, texto)
+        if veredicto is None:
+            sin_veredicto += 1
+            _log("  %s: sin veredicto utilizable" % job_id)
+            continue
+        guardar_veredicto(
+            connection,
+            job_id=job_id,
+            veredicto=veredicto,
+            text_hash=hash_texto_aviso(texto),
+            modelo=modelo,
+            dimension=dimension,
+            corrida_id=corrida_id,
+        )
+        guardados += 1
+        stats[veredicto.tipo_via if veredicto.hay_via else "sin_via"] += 1
+        _log(
+            "  %s: %s (%s)"
+            % (
+                job_id,
+                veredicto.tipo_via if veredicto.hay_via else "sin via",
+                veredicto.obligatoriedad,
+            )
+        )
+
+    connection.commit()
+    return {
+        "consultados": len(job_ids),
+        "guardados": guardados,
+        "sin_veredicto": sin_veredicto,
+        "vias": dict(stats),
+    }

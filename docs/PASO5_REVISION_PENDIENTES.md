@@ -1,4 +1,4 @@
-# Paso 5 — HOJA DE REVISIÓN PENDIENTE (corrida `20261205_085503`)
+# Paso 5 — HOJA DE REVISIÓN PENDIENTE (corrida `20261205_151141`)
 
 > Documento GENERADO por `generar_revision_pendientes.py` — los textos
 > son **literales de la BD**; el veredicto es el de la **segunda
@@ -23,9 +23,9 @@ que se decida la cuestión de NEGOCIO que lo bloquea (con una fuente).
 
 | casos abiertos | con firma | firmados "dudoso" (siguen abiertos) | sin firma |
 |---|---|---|---|
-| 3 | 0 | 0 | 3 |
+| 2 | 0 | 0 | 2 |
 
-## Casos a revisar (3)
+## Casos a revisar (2)
 
 Columnas de la tabla de firmas: `veredicto` (bloqueo real / no bloqueo /
 dudoso), `criterio que lo justifica`, `revisor`, `fecha`.
@@ -47,24 +47,7 @@ citas son literales del texto de la oferta:
 
 ---
 
-### 2. `workday-Senior-Client-Services-Executive_R2025-244318` — Senior Client Services Executive
-
-| veredicto | criterio | revisor | fecha |
-|---|---|---|---|
-|   |   |   |   |
-
-**Texto 1 (verbatim):**
-
-> olving and analytical skills; must be able to take active measures to solve problems and commit to a high level of service · Effective time management and ability to multi-task in a fast-paced environment · Superior written and spoken communication skills in English Required Experience and Qualifications: · Experience in customer service · Minimum Bachelor’s degree or its equivalent · Strong MS Office/computer skills
-
-**Requisito(s) `education` extraído(s) por el extractor** — la
-citas son literales del texto de la oferta:
-
-- `value_text='Bachelor'` · `requirement_level='required'` · evidencia: > must be able to take active measures to solve problems and commit to a high level of service · Effective time management and ability to multi-task in a fast-paced environment · Superior written and spoken communication skills in English Required Experience and Qualifications: · Experience in customer service · Minimum Bachelor’s degree or its equivalent · Strong MS Office/computer skills
-
----
-
-### 3. `workday-TnF-Manager-Systems---Software_1214477-2` — TnF Manager Systems / Software
+### 2. `workday-TnF-Manager-Systems---Software_1214477-2` — TnF Manager Systems / Software
 
 | veredicto | criterio | revisor | fecha |
 |---|---|---|---|

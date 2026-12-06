@@ -108,6 +108,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from jobpulse_v15 import areas
 from jobpulse_v15 import decisiones
 from jobpulse_v15 import idiomas
+from jobpulse_v15 import via_alternativa
 
 UMBRAL_COBERTURA = 0.60
 UMBRAL_PUNTAJE = 0.80
@@ -1122,6 +1123,11 @@ class EvaluadorPaso5:
         # ``job_match_decision``): solo aplican si el texto del aviso es EXACTO
         # el que se reviso (se ancla al sha256 del texto).
         self.decisiones_por_job = self._cargar_decisiones()
+        # CLASIFICACION DE LA VIA ALTERNATIVA por IA (`job_match_via_ia`):
+        # la IA reconoce si el texto abre una SEGUNDA via de calificar (y cual
+        # es) cuando el motor no pudo resolverlo. La regla sigue aplicando la
+        # decision: la IA NUNCA descarta una vacante.
+        self.vias_ia_por_job = self._cargar_vias_ia()
         self.jobs_con_analisis = self._cargar_jobs_con_analisis()
         # Filtro por area de empleo: las areas marcadas por el usuario y el
         # area de cada oferta. Si el perfil no marca ninguna, no hay filtro.
@@ -1258,6 +1264,39 @@ class EvaluadorPaso5:
     def decision_educacion(self, job_id: str) -> dict[str, object] | None:
         """Decision firmada vigente para el aviso (o ``None``)."""
         return self.decisiones_por_job.get(job_id)
+
+    def _cargar_vias_ia(self) -> dict[str, dict[str, Any]]:
+        """Clasificaciones de VIA ALTERNATIVA hechas por la IA, por aviso.
+
+        Igual que las firmas, se anclan al sha256 del TEXTO que se leyo: si el
+        aviso se re-raspa y su texto cambia, la clasificacion deja de aplicar
+        (el caso vuelve a `educacion_no_confirmada` y hay que reclasificar).
+        """
+        return via_alternativa.cargar_veredictos(
+            self.connection, via_alternativa.DIMENSION_EDUCACION
+        )
+
+    def via_alternativa_ia(self, job_id: str) -> dict[str, Any] | None:
+        """Clasificacion de via alternativa vigente para el aviso (o ``None``)."""
+        return self.vias_ia_por_job.get(job_id)
+
+    def _via_ia_abre_via(self, job_id: str | None) -> bool:
+        """True si la IA vio una via alternativa NO universitaria en el aviso.
+
+        Solo cuenta si el texto exige el titulo (o lo prefiere: "preferred" no
+        bloquea, asi que la via tampoco cambia nada) y la via NO es un titulo
+        ("or equivalent degree" sigue exigiendo un titulo -> no hay via).
+        """
+        if not job_id:
+            return False
+        fila = self.vias_ia_por_job.get(job_id)
+        if not fila:
+            return False
+        if not fila.get("hay_via"):
+            return False
+        if fila.get("tipo_via") not in ("experiencia", "formacion", "combinacion"):
+            return False
+        return True
 
     def _cargar_jobs_con_analisis(self) -> list[str]:
         return [
@@ -1536,11 +1575,16 @@ class EvaluadorPaso5:
     def evaluar_educacion_con_decision(
         self, requisito: Requisito, texto: str, job_id: str | None = None
     ) -> tuple[str, ConfirmacionEducacion | None, bool]:
-        """Como `evaluar_educacion`, pero dice SI la firma `no_bloqueo` se aplico.
+        """Como `evaluar_educacion`, pero dice SI el aviso ABRE UNA VIA ALTERNATIVA.
 
         El tercer valor (``firmado_no_bloqueo``) es ``True`` cuando el motor no
-        pudo decidir ('no_confirmado') y una SEGUNDA persona firmo
-        ``no_bloqueo``: el titulo NO bloquea, pero el perfil NO lo tiene.
+        pudo decidir ('no_confirmado') y:
+
+        * una SEGUNDA persona firmo ``no_bloqueo``, o
+        * la IA clasifico el texto y vio una via alternativa NO universitaria
+          (``job_match_via_ia``).
+
+        En ambos casos el titulo NO bloquea, pero el perfil NO lo tiene.
 
         Ese caso NO es un *knockout* (el aviso ofrece via alternativa, p. ej.
         "or equivalent experience"), asi que la viabilidad lo cuenta como hueco
@@ -1555,6 +1599,10 @@ class EvaluadorPaso5:
             if decision:
                 veredicto = str(decision.get("veredicto") or "")
                 firmado = veredicto == decisiones.VEREDICTO_NO_BLOQUEO
+            if not firmado:
+                # Sin firma, la IA puede haber clasificado el texto y visto la
+                # via: mismo efecto (no bloquea, no promueve la banda).
+                firmado = self._via_ia_abre_via(job_id)
         return estado, confirmacion, firmado
 
     def evaluar_educacion(
@@ -1577,6 +1625,13 @@ class EvaluadorPaso5:
         La decision NUNCA pisa un veredicto del motor: solo cierra los casos
         que el motor dejo abiertos por prudencia.
 
+        SIN firma, si el aviso tiene una CLASIFICACION DE LA VIA ALTERNATIVA
+        hecha por la IA (``job_match_via_ia``) que dice que el texto abre una
+        segunda via NO universitaria, el requisito queda 'faltante' (R6): el
+        titulo no bloquea, pero el perfil no lo tiene (baja el ajuste). La IA
+        NUNCA descarta una vacante: si no vio via, el caso sigue abierto
+        esperando a la segunda persona.
+
         Regla (acordada 2026-10-29):
 
         * El TEXTO decide la obligatoriedad, no solo ``requirement_level``:
@@ -1594,14 +1649,25 @@ class EvaluadorPaso5:
         if estado != "no_confirmado" or not job_id:
             return estado, confirmacion
         decision = self.decisiones_por_job.get(job_id)
-        if not decision:
+        if decision:
+            # La FIRMA de la segunda persona es la autoritativa: manda sobre
+            # cualquier clasificacion automatica.
+            veredicto = str(decision.get("veredicto") or "")
+            if veredicto == decisiones.VEREDICTO_BLOQUEO_REAL:
+                return "bloqueante", confirmacion
+            if veredicto == decisiones.VEREDICTO_NO_BLOQUEO:
+                return "faltante", confirmacion
+            # 'dudoso' (o cualquier veredicto desconocido): el caso sigue ABIERTO.
             return estado, confirmacion
-        veredicto = str(decision.get("veredicto") or "")
-        if veredicto == decisiones.VEREDICTO_BLOQUEO_REAL:
-            return "bloqueante", confirmacion
-        if veredicto == decisiones.VEREDICTO_NO_BLOQUEO:
+        # SIN FIRMA: si la IA clasifico el texto y vio una via alternativa NO
+        # universitaria (experiencia / formacion / combinacion), el titulo NO
+        # bloquea (R6): el requisito queda `faltante` (baja el ajuste tecnico)
+        # y la vacante pasa de `revisar_a_mano` a `datos_insuficientes`.
+        #
+        # La IA NUNCA descarta: si no vio via (o su clasificacion no es
+        # utilizable), el caso sigue ABIERTO esperando a la segunda persona.
+        if self._via_ia_abre_via(job_id):
             return "faltante", confirmacion
-        # 'dudoso' (o cualquier veredicto desconocido): el caso sigue ABIERTO.
         return estado, confirmacion
 
     def _evaluar_educacion(

@@ -46,15 +46,15 @@ class TestVersionDelEsquema(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         version = self.database.initialize()
 
-        self.assertEqual(version, 30)
+        self.assertEqual(version, 31)
         with self.database.connection() as connection:
             actual = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(actual, 30)
+        self.assertEqual(actual, 31)
 
     def test_inicializar_de_nuevo_no_cambia_nada(self):
         self.database.initialize()
 
-        self.assertEqual(self.database.initialize(), 30)
+        self.assertEqual(self.database.initialize(), 31)
 
 
 class TestMigracion017(unittest.TestCase):
@@ -347,7 +347,7 @@ class TestMigracion020(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         with self.database.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(version, 30)
+        self.assertEqual(version, 31)
 
     def test_las_skills_que_pedia_el_corpus(self):
         for variante in (
@@ -622,7 +622,7 @@ class TestMigracion023(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         with self.database.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(version, 30)
+        self.assertEqual(version, 31)
 
     def test_los_alias_apuntan_al_canonico_correcto(self):
         for variante, canonico in (
@@ -885,7 +885,7 @@ class TestMigracion025(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         with self.database.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(version, 30)  # la 027 (decisiones), la 028 (escalera), la 029 (huecos descartados) y la 030 (tipos de empleo) van despues
+        self.assertEqual(version, 31)  # la 027 (decisiones), la 028 (escalera), la 029 (huecos descartados), la 030 (tipos de empleo) y la 031 (via IA) van despues
 
     def test_los_alias_apuntan_al_canonico_correcto(self):
         for variante, canonico in (
@@ -1029,7 +1029,7 @@ class TestMigracion026(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         with self.database.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(version, 30)
+        self.assertEqual(version, 31)
 
     def test_los_alias_apuntan_al_canonico_correcto(self):
         for variante, canonico in (
@@ -1191,7 +1191,7 @@ class TestMigracion027(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         with self.database.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(version, 30)
+        self.assertEqual(version, 31)
 
     def test_la_tabla_existe(self):
         with self.database.connection() as connection:
@@ -1304,7 +1304,7 @@ class TestMigracion028(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         with self.database.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(version, 30)
+        self.assertEqual(version, 31)
 
     def test_el_escalon_estudiante_avanzado_esta_entre_tecnico_y_universitario(self):
         niveles = self._niveles()

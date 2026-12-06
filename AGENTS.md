@@ -103,7 +103,7 @@ caro de descubrir**; lo puntual vive en los handoffs.
   pendientes; su help es "Crear la base y aplicar migraciones").
 - Esquema por migraciones: `src/jobpulse_v15/migrations/0NN_*.sql`. Cambio de
   esquema = **archivo nuevo**; nunca `ALTER` manual ni editar una migración ya
-  aplicada. Versionado con `PRAGMA user_version` (actual: **30**).
+  aplicada. Versionado con `PRAGMA user_version` (actual: **31**).
   Al añadir una migración hay que actualizar las aserciones de versión
   hardcodeadas en `tests/test_migraciones.py` y `tests/test_pipeline_metricas.py`
   (busca la versión actual), o la suite falla.
@@ -354,6 +354,18 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
     (`DesgloseRequisito.con_alternativa` / `es_knockout`,
     `Viabilidad.huecos_con_alternativa`). "or equivalent" **sin** nombrar
     experiencia = otro título → el caso **queda abierto**.
+  - **Vía alternativa CLASIFICADA POR IA (2026-12-05, migración 031)**: el
+    regex no distingue "or equivalent experience" de "or equivalent field of
+    study" (ambos dejan el caso abierto). Ahora la IA **clasifica el texto** y
+    el motor aplica la regla: con vía (`experiencia`/`formacion`/`combinacion`)
+    → el requisito queda **faltante** (el título NO bloquea, el hueco baja el
+    ajuste y **no** promueve la banda); sin vía → el caso **sigue abierto**
+    para la firma. La clasificación vive en **`job_match_via_ia`**, anclada al
+    `text_hash` del aviso (si el texto cambia, deja de aplicar). La IA
+    **nunca descarta** una vacante y la **firma de la 2ª persona manda** sobre
+    ella. Clasificar: `run_via_alternativa.py` (usar **Gemini 2.5 Flash**:
+    18/18 medidos; el E2B local 12/18 no alcanza) → después **corrida nueva**
+    del Paso 5. Ver `docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.1.0.
 - **Regla de negocio del nivel educativo** (decidida y firmada 2026-11-08;
   reglas y **todas las fuentes** en `docs/REGLAS_NEGOCIO_EDUCACION.md`):
   - **Escalera** (de mayor a menor): posgrado > título universitario >

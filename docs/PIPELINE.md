@@ -45,6 +45,15 @@ $py = ".\.venv\Scripts\python.exe"
 # 6. MATCHING — SIEMPRE corrida nueva (nunca UPDATE de la anterior)
 & $py -X utf8 run_paso5.py [--dry] [--evaluar-todo]
 
+# 6-bis. VÍA ALTERNATIVA (opcional, antes del paso 6 si hay casos abiertos)
+#   La IA clasifica si el aviso abre una vía NO universitaria ("or equivalent
+#   experience") o si el "equivalente" es OTRO TÍTULO (sigue exigiendo título).
+#   Usa Gemini 2.5 Flash (18/18 medidos); el E2B local (12/18) no alcanza.
+& $py -X utf8 -m jobpulse_v15 via list        # ver los casos abiertos
+& $py -X utf8 run_via_alternativa.py --proveedor google --modelo gemini-2.5-flash --confirmar-externo
+#   -> guarda la clasificación en `job_match_via_ia`; después hay que correr
+#      OTRA vez el paso 6 (corrida nueva) para que el motor la aplique.
+
 # 7. EVIDENCIA + verificación + hoja de revisión
 & $py -X utf8 generar_evidencia_paso5.py
 & $py -X utf8 verificar_evidencia.py        # exit 0 = TODO CUADRA
@@ -65,6 +74,10 @@ $py = ".\.venv\Scripts\python.exe"
 - Si se cambia la **taxonomía** (migración `02x_taxonomia_*`): re-analizar
   TODOS los avisos con `enrich requirements-source --apply` antes del
   backfill y del Paso 5.
+- La **vía alternativa clasificada por IA** (paso 6-bis) es OPCIONAL y va
+  **antes** del paso 6: la clasificación se guarda en `job_match_via_ia` y la
+  aplica la corrida **nueva** del Paso 5. La IA nunca descarta una vacante y
+  la firma de la 2ª persona manda sobre ella.
 
 ## Orquestador (equivalente a los pasos 2-7)
 

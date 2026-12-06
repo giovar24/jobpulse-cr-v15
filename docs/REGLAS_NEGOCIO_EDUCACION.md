@@ -180,6 +180,10 @@ Qué significa en el motor:
    in Computer Science", "Minimum Bachelor's degree or its equivalent",
    "Bachelor's or Master's degree ... or equivalent"), el caso **queda abierto**
    (`educacion_no_confirmada`) para revisión manual: no se firma a ciegas.
+   **Desde el 2026-12-05** el programa **distingue los dos casos por sí solo**
+   con la IA (ver §R6.1.0): clasifica el texto y, si ve una vía de experiencia,
+   el título deja de bloquear; si ve que es otro título, el caso sigue abierto
+   para la firma de la segunda persona.
 
 **Medición (corpus de 697 avisos, 2026-12-03).** Los 19 casos de
 `educacion_no_confirmada` se clasificaron uno por uno leyendo el texto:
@@ -196,6 +200,75 @@ Después de firmar los 16: `educacion_no_confirmada` = **3**,
 (antes los promovía el tope de obligatorios).
 
 ### R6.1 · Reconocer la vía alternativa con IA, no con una lista de frases
+
+#### R6.1.0 · ESTADO: la IA YA ESTÁ CONECTADA al motor (2026-12-05)
+
+> **Lo que pedía el usuario**: *"lo que busco es que el programa pueda resolver
+> cuándo es uno u otro"* (2026-12-05). Esto ya está implementado.
+
+**El problema medido que faltaba resolver.** El regex del motor
+(`matching._tiene_alternativa`) acierta en *"or equivalent experience"* **y en**
+*"or equivalent field of study"*: en los dos casos devuelve `confirmada=False`
+y deja el caso ABIERTO (`educacion_no_confirmada`). **El regex no puede
+distinguir una vía de experiencia de un título equivalente** — de ahí la
+confusión con "educación equivalente".
+
+**Lo que se hizo** (migración **031**, tabla `job_match_via_ia`):
+
+1. El módulo `via_alternativa.py` (que ya existía con su prompt, su validación
+   de cita literal y su corrección determinista del subtipo) **estaba
+   desconectado**: nada lo invocaba. Ahora:
+2. **Un pase clasifica** con la IA los avisos que el motor dejó abiertos
+   (`run_via_alternativa.py` / `jobpulse-v15 via list` para inspeccionar).
+   La clasificación se guarda en `job_match_via_ia`, anclada al **sha256 del
+   texto** del aviso (como la firma): si el aviso se re-raspa y su texto cambia,
+   deja de aplicar y el caso vuelve a quedar abierto.
+3. **El motor la aplica** en `matching.evaluar_educacion`:
+   - **"hay vía"** (experiencia / formación / combinación) → el requisito queda
+     **`faltante`** (`educacion_no_cumple`): el título **NO bloquea** y el hueco
+     **baja** el ajuste (R6, puntos 2 y 3). En viabilidad cuenta como
+     `huecos_con_alternativa` → **NO** activa el tope de banda.
+   - **"sin vía"** (el "equivalente" es otro título) → el caso **sigue ABIERTO**
+     esperando la firma de la segunda persona.
+4. **La IA NUNCA descarta una vacante**, y **la firma de la segunda persona
+   MANDA** sobre la clasificación de la IA (`job_match_decision` se consulta
+   primero). La IA solo *clasifica el texto*; la regla *decide*.
+
+**Medición real (corpus de 697 avisos, 2026-12-05).** Los 3 casos abiertos se
+clasificaron con **Gemini 2.5 Flash** (18/18 en la batería de §R6.2; el local
+E2B se queda en 12/18 y **no** alcanza):
+
+| Aviso | Cita literal de la IA | Vía | Resultado |
+|---|---|---|---|
+| `workday-Senior-Client-Services-Executive_R2025-244318` | «Minimum Bachelor’s degree or its equivalent» | **experiencia** | `educacion_no_cumple` (ya no bloquea) |
+| `linkedin-4492766023` | — | **ninguna** | sigue abierto (firma) |
+| `workday-TnF-Manager-Systems---Software_1214477-2` | — | **ninguna** | sigue abierto (firma) |
+
+Corrida `20261205_151141`: `educacion_no_confirmada` **3 → 2**,
+`educacion_no_cumple` **51 → 52**, `descartada` **47 → 47** (la IA no descartó
+nada) y las bandas **no cambiaron** (`aplicar 3 · revisar 2 · no_prioritario
+248 · sin_datos 32 · veto 412`).
+
+**Cómo se usa:**
+
+```powershell
+# 1) Ver los casos abiertos y su clasificacion
+.\.venv\Scripts\python.exe -X utf8 -m jobpulse_v15 via list
+
+# 2) Clasificarlos con la IA (Gemini 2.5 Flash: 18/18 medidos)
+.\.venv\Scripts\python.exe -X utf8 run_via_alternativa.py --proveedor google --modelo gemini-2.5-flash --confirmar-externo
+
+# 3) Corrida NUEVA del Paso 5 (la clasificación NO cambia estados en sitio)
+.\.venv\Scripts\python.exe -X utf8 run_paso5.py
+```
+
+**Sobre la calidad del modelo.** La clasificación depende del modelo: E2B local
+12/18, E4B local 16/18, Gemini 2.5 Flash 18/18. La tabla guarda **qué modelo**
+produjo cada veredicto (`modelo`) para que la decisión sea auditable. Si el
+modelo no está disponible, el pase no guarda nada y los casos **siguen
+abiertos** (el motor funciona igual, con el regex).
+
+
 
 El punto 4 de R6 es el difícil: **"or equivalent" cambia de significado según
 lo que siga**, y el corpus real usa el concepto de **formas muy distintas**:

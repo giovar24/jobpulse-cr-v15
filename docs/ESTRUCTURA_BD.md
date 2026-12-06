@@ -1,6 +1,6 @@
 # Estructura de la BD — `jobpulse_v15`
 
-> Creado **2026-11-26** a partir de `data/jobpulse_v15.db` (esquema **30**).
+> Creado **2026-11-26** a partir de `data/jobpulse_v15.db` (esquema **31**).
 >
 > **⚠️ Regla de mantenimiento**: este documento describe el **esquema**.
 > **Hay que actualizarlo con cada migración nueva**
@@ -21,9 +21,9 @@
 | | |
 |---|---|
 | Archivo | `data/jobpulse_v15.db` (no está en git) |
-| Esquema (`PRAGMA user_version`) | **30** |
-| Tablas | **28** |
-| Índices | **39** |
+| Esquema (`PRAGMA user_version`) | **31** |
+| Tablas | **29** |
+| Índices | **40** |
 | Vistas / triggers | 0 / 0 |
 
 ---
@@ -50,8 +50,9 @@ source_platforms (14)
 candidate_profile_facts (87) ──┐
    candidate_profile_imports(2)│
    candidate_profile_import_snapshots(0)
-                               ├─→ job_match (7367 = 10 corridas × ~737)
-                               │        └─ job_match_decision (29)
+                               ├─→ job_match (2788 = 4 corridas × 697)
+                               │        ├─ job_match_decision (16)   ← firmas 2ª persona
+                               │        └─ job_match_via_ia (3)      ← clasificación IA
                                └─→ (viabilidad se calcula al vuelo, sin tabla)
 
 postulacion(0) · postulacion_senal(0) · applications(0)   ← Fase D, vacías
@@ -69,7 +70,7 @@ pipeline_etapa (23)                                        ← métricas por eta
 | 3 | **Análisis** | `job_analysis` · `job_requirements` · `job_field_status` | Análisis vigente, requisitos extraídos, estado por campo del pase IA |
 | 4 | **Taxonomía** | `concepto` · `concepto_no_normalizado` · `nivel_escala` | Variantes → código canónico + cola de pendientes + escalas ordenadas |
 | 5 | **Perfil** | `candidate_profile_facts` · `candidate_profile_imports` · `candidate_profile_import_snapshots` | Hechos del candidato (singleton) e importaciones de CV + `profile_hole_decision` (huecos «no aplica») |
-| 6 | **Matching (Paso 5)** | `job_match` · `job_match_decision` | Corridas del matching + firmas de la 2ª persona |
+| 6 | **Matching (Paso 5)** | `job_match` · `job_match_decision` · `job_match_via_ia` | Corridas del matching + firmas de la 2ª persona + clasificación de la vía alternativa por IA |
 | 7 | **Postulaciones** | `postulacion` · `postulacion_senal` · `applications` | Estado de postulación, señales derivadas, aplicaciones (⚠️ 3 tablas, ver §6) |
 | 8 | **Estado / métricas** | `user_job_state` · `pipeline_etapa` · `job_manual_overrides` | Descartes manuales, métricas por etapa, sobrescrituras |
 
@@ -218,6 +219,19 @@ FK → `jobs.job_id` (CASCADE).
 `id` PK · `job_id` NN · `dimension` NN · `veredicto` NN · `criterio` NN ·
 `revisor` NN · `fecha` NN · `text_hash` NN · `corrida_id`.
 
+**`job_match_via_ia`** (13 col) — clasificación de la **vía alternativa** por IA.
+FK → `jobs.job_id` (CASCADE).
+`id` PK · `job_id` NN · `dimension` NN · `hay_via` NN · `tipo_via` NN ·
+`titulo_exigido` NN · `obligatoriedad` NN · `cita` NN `DEFAULT=''` ·
+`motivo` NN `DEFAULT=''` · `text_hash` NN · `modelo` · `fecha` NN ·
+`corrida_id`.
+> **Migración 031 (2026-12-05)**: la IA **clasifica el texto** (¿el aviso abre
+> una segunda vía no universitaria?); la **regla** decide (con vía → el título
+> no bloquea; sin vía → el caso sigue abierto para la firma). Se ancla al
+> `text_hash` como la firma: si el texto del aviso cambia, deja de aplicar.
+> La IA **nunca** descarta una vacante. Detalle en
+> `docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.1.0.
+
 ### 4.7 Postulaciones
 
 **`postulacion`** (5 col). FK → `jobs.job_id` (CASCADE).
@@ -253,47 +267,38 @@ FK → `jobs.job_id` (CASCADE).
 
 ---
 
-## 5. Instantánea de datos — **2026-11-29** (corrida `20261129_205406`)
+## 5. Instantánea de datos — **2026-12-05** (corrida `20261205_151141`)
 
 > Los recuentos cambian en cada corrida; reproduce con
 > `tools\esquema_bd.py` y `tools\checkpoint_objetivos.py`.
 
 **Tablas (filas)**: `applications` 0 · `area` 20 · `area_regla` 51 ·
 `candidate_profile_facts` 87 · `candidate_profile_import_snapshots` 0 ·
-`candidate_profile_imports` 2 · `concepto` 775 · `concepto_no_normalizado` 1184 ·
-`job_analysis` 752 · `job_area` 753 · `job_field_status` 3760 ·
-`job_manual_overrides` 0 · `job_match` 7367 · `job_match_decision` 29 ·
-`job_requirements` 3011 · `job_source_records` 753 · `jobs` 753 ·
-`nivel_escala` 11 · `pipeline_etapa` 25 · `postulacion` 0 ·
-`postulacion_senal` 0 · `profile_hole_decision` 242 · `source_job_memory` 753 ·
+`candidate_profile_imports` 2 · `concepto` 775 · `concepto_no_normalizado` 2313 ·
+`job_analysis` 697 · `job_area` 697 · `job_field_status` 3485 ·
+`job_manual_overrides` 0 · `job_match` 2788 · `job_match_decision` 16 ·
+`job_match_via_ia` 3 · `job_requirements` 2723 · `job_source_records` 697 ·
+`jobs` 697 · `nivel_escala` 11 · `pipeline_etapa` 13 · `postulacion` 0 ·
+`postulacion_senal` 0 · `profile_hole_decision` 242 · `source_job_memory` 697 ·
 `source_platforms` 14 ·
-`source_run_sites` 135 · `source_runs` 135 · `source_sites` 129 ·
+`source_run_sites` 129 · `source_runs` 129 · `source_sites` 129 ·
 `user_job_state` 8.
 
-**Corpus (`jobs`, 753)**: título/empresa/país 753 · ciudad 586 (**167 sin
-ciudad**) · `salary_min` 126 · `expires_at` 120 (**32 vencidos**) ·
-`skills` 750 · `languages` 726 · `description_raw` 752 ·
-`requirements_raw` 186 · `dup_of` 0.
+**Corpus (`jobs`, 697)**: corpus reconstruido desde cero (barrido desde la
+UI v2). Requisitos: **2723** (1 sin `codigo_canonico`: `skill:matlab`, en cola).
 
-**Áreas**: 20 activas; las 753 vacantes **todas clasificadas** —
-`otros` 185 · `ventas` 113 · `informatica` 91 · `produccion` 55 ·
-`administracion` 54 · `ingenieria` 46 · `almacenamiento` 41 ·
-`alimentacion` 29 · `servicio_cliente` 29 (resto ≤ 19).
-`area_regla`: **51 reglas, todas `fuente='titulo'`**.
+**Taxonomía**: `concepto` — 775 variantes. La cola
+`concepto_no_normalizado` (2313) es mayor que en la instantánea anterior
+porque el corpus se reconstruyó desde cero (no es una regresión: son 697
+avisos nuevos).
 
-**Requisitos (3011)**: skill 1511 · language 846 · experience 318 ·
-education 263 · license 73 → **0 sin `codigo_canonico`**.
-
-**Taxonomía**: `concepto` — skill 679 variantes/319 códigos · education 35/4 ·
-language 33/11 · license 25/1 · experience 3/1. La cola
-`concepto_no_normalizado` (1184) es **100 % `skill`**.
-
-**Matching**: **10 corridas**, solo `20261129_205406` con `valida=1` (752
-filas; el aviso descartado por país `linkedin-4476184789` no se analiza).
+**Matching**: **4 corridas**, solo `20261205_151141` con `valida=1` (697 filas).
 Vigente, **con el filtro por área del perfil activo** (`informatica`,
-`servicio_cliente`): `fuera_de_area` 448 · `revisar_a_mano` 126 ·
-`datos_insuficientes` 108 · `descartada` 45 · `calificada` 21 ·
-`sin_requisitos` 4.
+`servicio_cliente`): `fuera_de_area` 365 · `revisar_a_mano` 148 ·
+`datos_insuficientes` 113 · `descartada` 47 · `calificada` 24.
+**Vía alternativa clasificada por IA** (`job_match_via_ia`, 3 filas): 1 con
+vía de experiencia (el título dejó de bloquear) · 2 sin vía (siguen abiertos
+para la firma de la 2ª persona).
 
 **Perfil (87 facts)**: skill **60** (0 sin código) · areas **2**
 (`informatica`, `servicio_cliente`) · education 2 · language 2; los hechos de
