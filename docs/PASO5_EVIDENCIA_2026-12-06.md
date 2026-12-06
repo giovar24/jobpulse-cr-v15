@@ -1,4 +1,4 @@
-# Paso 5 — Evidencia del bloqueante educativo (corrida `20261205_151141`)
+# Paso 5 — Evidencia del bloqueante educativo (corrida `20261206_091519`)
 
 > Documento GENERADO por `generar_evidencia_paso5.py` (no editado a mano).
 > Todo el texto citado es **literal** de `jobs.requirements_raw` +
@@ -97,10 +97,11 @@ corrida          filas  valida=1
 20261203_154519  697    0
 20261203_183906  697    0
 20261205_085503  697    0
-20261205_151141  697    697
+20261205_151141  697    0
+20261206_091519  697    697
 ```
 
-## 3. Conteo por estado y motivo (corrida vigente `20261205_151141`)
+## 3. Conteo por estado y motivo (corrida vigente `20261206_091519`)
 
 ```
 calificada             | cumple_umbral                          | 24
@@ -110,8 +111,8 @@ datos_insuficientes    | skill_faltante                         | 24
 descartada             | titulo_universitario_en_curso_requerido | 14
 descartada             | titulo_universitario_requerido         | 33
 fuera_de_area          | fuera_de_area_del_perfil               | 365
-revisar_a_mano         | educacion_no_confirmada                | 2
-revisar_a_mano         | educacion_no_cumple                    | 52
+revisar_a_mano         | educacion_no_confirmada                | 1
+revisar_a_mano         | educacion_no_cumple                    | 53
 revisar_a_mano         | idioma_no_comparable                   | 2
 revisar_a_mano         | skill_faltante                         | 92
 ```
@@ -740,7 +741,7 @@ revisar_a_mano         | skill_faltante                         | 92
 >
 > contexto: ...up opportunities with HPE. Job Description: Job Family Definition: Students or recent graduates of college, university, or other accredited academic programs, pursuing diplomas or degrees (Associate, Bachelor’s, Master’s, or PhD) in any field. Assists in various tasks aligned with their field of study, including research, collaboration on team initiatives and projects, problem-solving, and creative thinking...
 
-## 5. Las 2 `revisar_a_mano / educacion_no_confirmada` — por qué el MOTOR no las descarta
+## 5. Las 1 `revisar_a_mano / educacion_no_confirmada` — por qué el MOTOR no las descarta
 
 Son requisitos universitarios **obligatorios** que el TEXTO no confirma
 (negación o alternativa). Van a revisión manual y a la HOJA DE REVISIÓN
@@ -751,18 +752,7 @@ persona firme en esa hoja.
 > Los casos de esta lista **con firma "dudoso"** siguen ABIERTOS
 > (falta una decisión de negocio): ver la sección 6.
 
-### 1. `linkedin-4492766023` — Support Engineer, Veeqo, Veeqo
-
-- detección textual: `alternativa` (término: `"Bachelor's"`)
-- requisitos `education` extraídos:
-  - `value_text="Bachelor's degree"` · `requirement_level='preferred'` · `education_status='unspecified'`
-    - evidencia literal del requisito: > Basic Qualifications Bachelor's degree or equivalent in Computer Science, Engineering, Information Systems Management, Information Security or other related fields 2+ years of technical support, or 2+ years of software development experience Experience providing training and mentorship Advanced English (C1) Preferred Qualifications Experience with programming/scripting (Batch, VB, PowerShell, Java, C#, Chef, Perl, Ruby and/or PHP) Knowledge of general AI tools Previous experience working in a Support Desk environment and utilizing associated Support Desk software and processes would be an advantage.
-
-> ...Basic Qualifications Bachelor's degree or equivalent in Computer Science, Engineering, Information Systems Management, Information Security or other related fields 2+ years of technical support, or 2+ years of software de...
->
-> contexto: ...r application process. Please complete it within 72 hours of application, otherwise the application will be assumed as Withdrawn (the assessment takes 20–30 minutes to complete). Basic Qualifications Bachelor's degree or equivalent in Computer Science, Engineering, Information Systems Management, Information Security or other related fields 2+ years of technical support, or 2+ years of software development...
-
-### 2. `workday-TnF-Manager-Systems---Software_1214477-2` — TnF Manager Systems / Software
+### 1. `workday-TnF-Manager-Systems---Software_1214477-2` — TnF Manager Systems / Software
 
 - detección textual: `alternativa` (término: `"Bachelor's"`)
 - requisitos `education` extraídos:
@@ -773,7 +763,7 @@ persona firme en esa hoja.
 >
 > contexto: ...t and stakeholders. Encourages continuous improvement, innovation, and cost savings through in-house solutions that reduce reliance on external tools and equipment. Education and Experience Required: Bachelor's or Master's degree in Computer Science, Computer/Electronics Engineering, Information Systems, or equivalent. Typically 8+ years of software engineering experience, including at least 2–3 years leadi...
 
-## 6. Las 16 decisiones FIRMADAS (2ª persona) y su efecto
+## 6. Las 23 decisiones FIRMADAS (2ª persona) y su efecto
 
 El motor NO puede decidir, por sí solo, si un título universitario
 **bloquea** o no (la regla es conservadora: `descartada` solo si el texto
@@ -793,22 +783,29 @@ caso vuelve a `educacion_no_confirmada`.
 
 | aviso | veredicto | efecto en la corrida | revisor | fecha |
 |---|---|---|---|---|
-| `greenhouse-smartsheet-8399859` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `linkedin-4474547722` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `linkedin-4484728345` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `linkedin-4490299922` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `linkedin-4495046036` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `linkedin-4496685279` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `recruitee-transperfect-2770002` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `workday-Analyst--Business-Systems_Req-52014` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `workday-Associate-Manager--ERP-and-Manufacturing-Systems--Onsite-_R577039-1` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `workday-Cloud-Security-Engineer_R576329` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `workday-Coordinator--Contract---Billing_R2619867` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `workday-Microsoft-M365-AI-Engineer_R58495` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `workday-Network-Support-Engineer_1211197` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `workday-Security-Governance---Compliance-Specialist_2022361-1` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `workday-Security-Governance---Compliance-Specialist_2023168-1` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
-| `workday-Senior-Project-Manager_R13442` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | 2a persona (usuario - via alternativa aceptada) | 2026-12-03 |
+| `greenhouse-smartsheet-8399859` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `linkedin-4474547722` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `linkedin-4484728345` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `linkedin-4490299922` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `linkedin-4492766023` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `linkedin-4495046036` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `linkedin-4496685279` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `recruitee-transperfect-2770002` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `workday-Accounts-Payable-Representative_J-020440` | `no_bloqueo` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-12-06 |
+| `workday-Analyst--Business-Systems_Req-52014` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `workday-Associate-Manager--ERP-and-Manufacturing-Systems--Onsite-_R577039-1` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `workday-Buyer-Planner-Sr_31163601` | `no_bloqueo` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-12-06 |
+| `workday-Cloud-Security-Engineer_R576329` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `workday-Coordinator--Contract---Billing_R2619867` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `workday-Credit---Collections-Specialist--2_R232432` | `bloqueo_real` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-12-06 |
+| `workday-HR-Operations-Support-Lead-Analyst_25848722` | `no_bloqueo` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-12-06 |
+| `workday-Microsoft-M365-AI-Engineer_R58495` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `workday-Network-Support-Engineer_1211197` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `workday-Security-Governance---Compliance-Specialist_2022361-1` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `workday-Security-Governance---Compliance-Specialist_2023168-1` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `workday-Senior-Client-Services-Executive_R2025-244318` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `workday-Senior-Project-Manager_R13442` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
+| `workday-Senior-Specialist--Technical-Training_R576356` | `no_bloqueo` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-12-06 |
 
 ### Criterio firmado (cita literal del aviso)
 
@@ -816,18 +813,25 @@ caso vuelve a `educacion_no_confirmada`.
 - `linkedin-4474547722` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «EDUCATION AND EXPERIENCE Bachelor's or Master's degree in Computer Science or a related field or equivalent experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `linkedin-4484728345` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Qualifications Bachelor's degree in Computer Science, Information Systems, Engineering, or a related field, or equivalent practical experience 3+ years of experience in technical support, professional s». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `linkedin-4490299922` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Higher education (Bachelor or Master degree in electrical engineering or computer science or equivalent ) 3+ years of working experience in a network support role, 2-3 of these years would be spen». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `linkedin-4492766023` (no_bloqueo): El aviso abre una via alternativa NO universitaria al titulo: «2+ years of technical support, or 2+ years of software development experience». El titulo aparece como «Bachelor's degree or equivalent in Computer Science, Engineering, Information Systems Management, Information Security or other related fields». La via por EXPERIENCIA es lo que impide el descarte; los OTROS requisitos que no cumplo (desarrollo de software) siguen bajando el ajuste. Regla R6 de docs/REGLAS_NEGOCIO_EDUCACION.md: el requisito educativo NO bloquea, pero el hueco permanece y penaliza el score.
 - `linkedin-4495046036` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Additional equivalent work experience may be substituted for the degree requirement». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `linkedin-4496685279` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Bachelor's degree in Computer Science, Information Technology, Engineering or a related field, or equivalent professional experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `recruitee-transperfect-2770002` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Minimum Bachelor’s degree or its equivalent». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Accounts-Payable-Representative_J-020440` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «alternatively, 3+ years of relevant professional experience in Accounts Payable or Accounting may be considered in lieu of a degree». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `workday-Analyst--Business-Systems_Req-52014` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Bachelor's degree in computer science or related field, 4 years' experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `workday-Associate-Manager--ERP-and-Manufacturing-Systems--Onsite-_R577039-1` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Bachelor’s degree or equivalent education in a relevant discipline, such as Computer Science, Engineering, or equivalent experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Buyer-Planner-Sr_31163601` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Bachelor Degree, engineering, science or closely related discipline is desired, or equivalent technical». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `workday-Cloud-Security-Engineer_R576329` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «What you need: Bachelor’s degree in Computer Science, Information Security, Engineering, or a related field, or equivalent relevant professional experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `workday-Coordinator--Contract---Billing_R2619867` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Equivalent combination of education and relevant work experience may be considered». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Credit---Collections-Specialist--2_R232432` (bloqueo_real): El aviso pide «Required Associate’s or bachelor’s degree in business, Finance, or a related field». REGLA DE NEGOCIO (decidida el 2026-11-08; escalera de niveles y fuentes en docs/REGLAS_NEGOCIO_EDUCACION.md): el aviso ofrece DOS vias alternativas y la permisiva es «Associate’s» = titulo academico superior de ciclo corto (escalera: posgrado > titulo universitario > estudiante sin graduar con 80% o mas de creditos > diploma tecnico > bachillerato de secundaria; fuente: U.S. Department of State - InfoUSA, Structure of U.S. Education, usinfo.state.gov/infousa/education/overview/edlite-structure-us.html). El perfil SI tiene ese nivel (Diplomado en Electronica, INTEC) pero NO en el campo que pide el aviso (Electronica, no business/Finance): el NIVEL se cumple, el CAMPO no -> el requisito no se cumple -> BLOQUEO REAL -> la vacante se descarta.
+- `workday-HR-Operations-Support-Lead-Analyst_25848722` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Education: Bachelor’s degree/University degree or equivalent experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `workday-Microsoft-M365-AI-Engineer_R58495` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «What We’re Looking For: Education and Experience Bachelor's degree in Computer Science, Information Technology or a related field, or equivalent practical experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `workday-Network-Support-Engineer_1211197` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Higher education (Bachelor or Master degree in electrical engineering or computer science or equivalent )». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `workday-Security-Governance---Compliance-Specialist_2022361-1` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Bachelor’s degree plus 5+ years of experience in technical compliance, security, risk, audit, or a related field; equivalent practical experience may be considered.». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `workday-Security-Governance---Compliance-Specialist_2023168-1` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Must-have Qualifications Bachelor's degree or equivalent work experience required». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Senior-Client-Services-Executive_R2025-244318` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Minimum Bachelor’s degree or its equivalent». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `workday-Senior-Project-Manager_R13442` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Appropriate Education and Experience: A minimum of a Bachelor's degree or equivalent experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-Senior-Specialist--Technical-Training_R576356` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Bachelor’s degree in Business, Education, Human Resources, or related field (or equivalent experience)». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 
 ## 7. Medición AMPLIADA de `educacion_no_cumple` (43 casos)
 
@@ -841,7 +845,7 @@ corrida `20261029_171039` (106 vacantes en total):
   tres, ordenadas por `job_id`).
 
 Cada caso se revisó a mano contra la frase literal del aviso.
-`Estado final` es el de la corrida vigente `20261205_151141`.
+`Estado final` es el de la corrida vigente `20261206_091519`.
 
 | # | job_id | veredicto manual | por qué | estado final | motivo final |
 |---|---|---|---|---|---|
@@ -995,7 +999,7 @@ Cada caso se revisó a mano contra la frase literal del aviso.
 - **B30 `workday-Technical-Project-Manager---HiredScore_JR-0108592-1`** — Preferred Qualifications + Bachelor's degree
   > (purgado en la limpieza 2026-10-31: sin frase verificable)
 
-## 8. DELTA vs. la corrida anterior `20261205_085503` (1 avisos cambian)
+## 8. DELTA vs. la corrida anterior `20261205_151141` (1 avisos cambian)
 
 Cada cambio se midió ANTES de escribir la corrida nueva (evaluación en
 seco contra la BD) y aquí queda documentado con la frase literal del
@@ -1003,9 +1007,9 @@ aviso.
 
 | # | job_id | antes | ahora | por qué |
 |---|---|---|---|---|
-| 1 | `workday-Senior-Client-Services-Executive_R2025-244318` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
+| 1 | `linkedin-4492766023` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
 
 ### 7.1. Frase literal de cada cambio
 
-- **1. `workday-Senior-Client-Services-Executive_R2025-244318`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
-  > Minimum Bachelor’s degree or its equivalent
+- **1. `linkedin-4492766023`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
+  > Basic Qualifications Bachelor's degree or equivalent in Computer Science, Engineering, Information Systems Management, Information Security or other related fields 2+ years of technical support, or 2+ years of software development experience Experience providing training and mentorship Advanced English (C1) Preferred Qualifications Experience with programming/scripting (Batch, VB, PowerShell, Java

@@ -234,20 +234,54 @@ confusión con "educación equivalente".
    MANDA** sobre la clasificación de la IA (`job_match_decision` se consulta
    primero). La IA solo *clasifica el texto*; la regla *decide*.
 
-**Medición real (corpus de 697 avisos, 2026-12-05).** Los 3 casos abiertos se
+**Medición real (corpus de 697 avisos, 2026-12-05 → 2026-12-06).** Los 3 casos abiertos se
 clasificaron con **Gemini 2.5 Flash** (18/18 en la batería de §R6.2; el local
 E2B se queda en 12/18 y **no** alcanza):
 
 | Aviso | Cita literal de la IA | Vía | Resultado |
 |---|---|---|---|
 | `workday-Senior-Client-Services-Executive_R2025-244318` | «Minimum Bachelor’s degree or its equivalent» | **experiencia** | `educacion_no_cumple` (ya no bloquea) |
-| `linkedin-4492766023` | — | **ninguna** | sigue abierto (firma) |
+| `linkedin-4492766023` (Amazon) | — | **ninguna** | **firmado `no_bloqueo` el 2026-12-06** (ver abajo) |
 | `workday-TnF-Manager-Systems---Software_1214477-2` | — | **ninguna** | sigue abierto (firma) |
 
 Corrida `20261205_151141`: `educacion_no_confirmada` **3 → 2**,
 `educacion_no_cumple` **51 → 52**, `descartada` **47 → 47** (la IA no descartó
 nada) y las bandas **no cambiaron** (`aplicar 3 · revisar 2 · no_prioritario
 248 · sin_datos 32 · veto 412`).
+
+### R6.1.1 · El caso Amazon: la vía evita el descarte, el resto baja el score (2026-12-06)
+
+**Veredicto de la segunda persona: `no_bloqueo`.** Firma en
+`docs/PASO5_FIRMA_EDUCACION.json` (41 firmas) y en `job_match_decision`.
+
+El criterio (con las **dos** citas literales del aviso) es:
+
+> El aviso abre una via alternativa NO universitaria al titulo:
+> «2+ years of technical support, or 2+ years of software development experience».
+> El titulo aparece como «Bachelor's degree or equivalent in Computer Science,
+> Engineering, Information Systems Management, Information Security or other
+> related fields».
+
+**Lo que esta regla deja claro** (y que aplica a TODO caso con vía):
+
+| Efecto | Quién lo decide |
+|---|---|
+| **No se descarta** la vacante | La **vía** que abre el aviso (experiencia / formación / combinación) |
+| **El hueco educativo sigue bajando el ajuste** | La regla R6 (el requisito queda `faltante`, nunca `cumple`) |
+| **Los OTROS requisitos que no cumples siguen bajando el score** | El matching, requisito por requisito (skills, idiomas, años) |
+
+**Medición del caso** (corrida `20261206_091519`): `revisar_a_mano` /
+`educacion_no_cumple`, **ajuste 13.3**, banda `no_prioritario`, resumen
+`deseables 25%` (faltan **Java** y **C#**: el puesto es de **desarrollo de
+software**, no de *tech support* puro). `descartada` **47 → 47**: la firma
+**no descartó nada**.
+
+> **Por qué importa este caso**: es el **criterio de aceptación** de la capa
+> holística (la "regla C" del matching: la decisión se toma con **todo el
+> contexto de la oferta × todo el contexto del CV**, no con una frase). Con la
+> capa holística, Amazon debe quedar **igual**: sin descartar (la vía por
+> experiencia en el dominio `soporte-ti` que sí se cubre) y con **ajuste bajo**
+> (el dominio `desarrollo-software` no se cubre).
 
 **Cómo se usa:**
 

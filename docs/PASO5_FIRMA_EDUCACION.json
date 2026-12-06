@@ -2,9 +2,9 @@
   "formato": 1,
   "dimension": "educacion",
   "revisor": "Giovanni Vargas",
-  "fecha": "2026-12-03",
-  "corrida_revisada": "20261203_183906",
-  "nota": "Firma de una SEGUNDA persona (la revision previa la hizo el autor de la regla -> se descarta por sesgo). Cada decision queda anclada al sha256 del texto EXACTO que se reviso: si el aviso se re-scrapea y su texto cambia, la decision deja de aplicar y el caso vuelve a revisar_a_mano. La REGLA DE NEGOCIO que aplica a los casos educativo esta escrita y citada en docs/REGLAS_NEGOCIO_EDUCACION.md (escalera de niveles; fuente: U.S. Department of State - InfoUSA, Structure of U.S. Education). CONVENCION DE CITAS: lo que va entre comillas angulares «...» es SIEMPRE una cita LITERAL del aviso (la firma lo comprueba y la rechaza si no lo es); los nombres de escalones o de reglas van entre comillas simples ('...'). Re-firma del 2026-11-11: el caso de Abbott workday-Production-Supervisor-I_31163511 paso de 'dudoso' a 'bloqueo_real' porque la regla ya esta decidida y el motor ya la aplico (el requisito del 80% quedo 'faltante'); lo que faltaba era el veredicto de la segunda persona, no una decision de negocio. Re-firma del 2026-12-03: 16 avisos mas con via alternativa de EXPERIENCIA (\"or equivalent experience\" y variantes) se firman 'no_bloqueo' -> el titulo no bloquea pero el perfil NO lo tiene (queda faltante, baja el ajuste). Regla R6 de docs/REGLAS_NEGOCIO_EDUCACION.md. Los 3 casos cuyo \"or equivalent\" es OTRO TITULO (sin via de experiencia) se quedan ABIERTOS.",
+  "fecha": "2026-12-06",
+  "corrida_revisada": "20261205_151141",
+  "nota": "Firma de una SEGUNDA persona (la revision previa la hizo el autor de la regla -> se descarta por sesgo). Cada decision queda anclada al sha256 del texto EXACTO que se reviso: si el aviso se re-scrapea y su texto cambia, la decision deja de aplicar y el caso vuelve a revisar_a_mano. La REGLA DE NEGOCIO que aplica a los casos educativo esta escrita y citada en docs/REGLAS_NEGOCIO_EDUCACION.md (escalera de niveles; fuente: U.S. Department of State - InfoUSA, Structure of U.S. Education). CONVENCION DE CITAS: lo que va entre comillas angulares «...» es SIEMPRE una cita LITERAL del aviso (la firma lo comprueba y la rechaza si no lo es); los nombres de escalones o de reglas van entre comillas simples ('...'). Re-firma del 2026-11-11: el caso de Abbott workday-Production-Supervisor-I_31163511 paso de 'dudoso' a 'bloqueo_real' porque la regla ya esta decidida y el motor ya la aplico (el requisito del 80% quedo 'faltante'); lo que faltaba era el veredicto de la segunda persona, no una decision de negocio. Re-firma del 2026-12-03: 16 avisos mas con via alternativa de EXPERIENCIA (\"or equivalent experience\" y variantes) se firman 'no_bloqueo' -> el titulo no bloquea pero el perfil NO lo tiene (queda faltante, baja el ajuste). Regla R6 de docs/REGLAS_NEGOCIO_EDUCACION.md. Los 3 casos cuyo \"or equivalent\" es OTRO TITULO (sin via de experiencia) se quedan ABIERTOS. Firma del 2026-12-06 (41 firmas en total): se firma 'no_bloqueo' el caso Amazon 'linkedin-4492766023' (Support Engineer, Veeqo/Amazon) -> el aviso abre via por EXPERIENCIA («2+ years of technical support, or 2+ years of software development experience»), asi que el titulo NO bloquea (no se descarta) pero el hueco educativo sigue bajando el ajuste; los requisitos que NO cumplo (desarrollo de software) siguen penalizando el score. CASO DE CALIBRACION de la regla C (matching holistico). Los casos cuyo \"or equivalent\" es OTRO TITULO sin via de experiencia siguen ABIERTOS (1: workday-TnF-Manager-Systems---Software_1214477-2).",
   "decisiones": [
     {
       "job_id": "recruitee-transperfect-2770002",
@@ -209,6 +209,12 @@
       "veredicto": "no_bloqueo",
       "criterio": "El texto ofrece una via alternativa al titulo universitario: «Additional equivalent work experience may be substituted for the degree requirement». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.",
       "text_hash": "446fddaf733cf61b01cd90dea6729e8f04ef12f7aa8a9d794762f0606db0a23b"
+    },
+    {
+      "job_id": "linkedin-4492766023",
+      "veredicto": "no_bloqueo",
+      "criterio": "El aviso abre una via alternativa NO universitaria al titulo: «2+ years of technical support, or 2+ years of software development experience». El titulo aparece como «Bachelor's degree or equivalent in Computer Science, Engineering, Information Systems Management, Information Security or other related fields». La via por EXPERIENCIA es lo que impide el descarte; los OTROS requisitos que no cumplo (desarrollo de software) siguen bajando el ajuste. Regla R6 de docs/REGLAS_NEGOCIO_EDUCACION.md: el requisito educativo NO bloquea, pero el hueco permanece y penaliza el score.",
+      "text_hash": "7a17645967ad4d83c39a6e21eddb87053e7dac3c069fcc616c1b38355d36c4fd"
     },
     {
       "job_id": "linkedin-4496685279",

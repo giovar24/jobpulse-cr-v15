@@ -1137,6 +1137,66 @@ objetivo principal. Se borraron `search_engine.py`, `gate.py`,
 Si algún día se quiere un desempate semántico dentro de la banda, se
 reintroduce como **componente nuevo** con medición previa (ver §6.4).
 
+### 6.4 Matching holístico: el perfil por DOMINIOS + el concepto de la IA — 📋 DECIDIDO 2026-12-06 (pendiente de implementar)
+
+**Por qué** (decisión del usuario, 2026-12-06): *"es muy ambiguo para definir
+con solo 3 opciones… la opción C sería la que parece más fiable"* y *"no es
+que tenga una sola cosa, son varias, pueden ser muy variadas"* (una persona
+autodidacta con Coursera + portal IBM + proyectos publicados + años de trabajo
+es "el equivalente" de un título).
+
+**El diagnóstico medido**: hoy `matching.py` evalúa **requisito por
+requisito** y el perfil solo aporta 4 categorías (`skill`, `language`,
+`education`, `license`) + la **suma** total de años. Consecuencias:
+
+| Hecho del perfil | Categoría | ¿Lo ve el matching? |
+|---|---|---|
+| 4× **CCNA** (Cisco Networking Academy) | `certification` | ❌ no (es "informativa": `cv_comparativa.py` dice "bloquean nada") |
+| **9.4 años de soporte TI** repartidos en 5 puestos | `experience` | ❌ solo como parte de la suma de 16 años |
+| **Proyectos publicados** | `project` | ❌ (el modelo los soporta; no hay hechos cargados) |
+| **Resumen profesional** | `summary` | ❌ |
+
+→ `cumple_experience` (`total_anos >= minimum`) "cumple" por el **motivo
+equivocado**: cuenta años de *recepción de materiales* como si fueran de
+*soporte técnico*. Eso no es una puntuación: es un **dato falso**.
+
+**El diseño (3 capas + firma).** La IA **no decide**: clasifica
+**conceptos**. La **regla** decide con umbrales fijos. La **firma** humana
+queda solo para lo que la regla no puede resolver.
+
+| Capa | Qué hace | Dónde |
+|---|---|---|
+| **1 · Perfil por dominios** | Cada hecho `experience` / `certification` / `project` / `skill` recibe un **dominio canónico** (`soporte-ti`, `service-desk`, `networking`, `web-dev`, `logistica`…) + años + evidencia | `candidate_profile_facts` (migración nueva) + `matching` |
+| **2 · Concepto (IA)** | Lee el aviso **completo** + el CV **completo** → devuelve **conceptos**: dominio pedido, vía que abre, nivel que declara, **y si el CV cubre ese dominio** — con **cita literal** de cada afirmación | `via_alternativa.py` (extender) + `job_match_via_ia` (extender) |
+| **3 · Regla** | Umbrales **fijos y auditables**: el dominio pedido debe estar cubierto **y** los años ≥ mínimo **y** el nivel declarado ≤ nivel que alcanzas. Si falta algo → `revisar_a_mano`, **nunca** `descartada` | `matching.py` |
+| **4 · Firma** | Solo donde la regla no puede decidir (como hoy) | `job_match_decision` |
+
+**Sub-capas de la 1 (deterministas, empezar por aquí)**:
+
+- **1a · Escalón 3.5 "certificación profesional superior"** (CCNA / CCNP / CCIE /
+  CompTIA): hoy la escalera es `secundaria(1) < técnico(2) < estudiante
+  avanzado(3) < universitaria(4) < posgrado(5)` y **una CCIE/CCNP/CCNE no cabe
+  en ningún escalón** (no es universitaria, pero el mercado la trata casi como
+  título) → `nivel_escala` + `concepto`.
+- **1b · `certification` pasa a ser comparable**: hoy es informativa → el
+  motor no puede ver que tienes CCNA.
+- **1c · Experiencia por rol, no por suma**: `cumple_experience` pasa de
+  `total_anos ≥ n` a "años **en el dominio que pide el aviso** ≥ n".
+
+**Criterio de aceptación (caso real, no inventado)**: **Amazon**
+(`linkedin-4492766023`, firmado `no_bloqueo` el 2026-12-06). Con la capa
+holística debe quedar **sin descartar** (la vía por experiencia en el dominio
+`soporte-ti` que sí se cubre) y **con ajuste bajo** (el dominio
+`desarrollo-software` no se cubre → faltan Java/C#). Medido hoy: ajuste
+**13.3**, banda `no_prioritario`.
+
+**Embeddings: NO se reinstalan** (§6.3). El embedding puede servir como
+**mapa de dominios** (sugerir "technical support" ↔ "Service Desk Analyst" sin
+escribir 200 alias a mano), pero **no como juez**: un cosine 0.92 entre
+"Coursera + proyectos" y "desarrollador web" **no** significa "cumple el
+bachelor". Si 1–3 no cubren un caso, se reintroduce como **componente nuevo**
+con medición previa (y **nunca** mezclado con el score ATS).
+
 ---
 
 ---

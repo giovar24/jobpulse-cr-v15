@@ -3,8 +3,8 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-05 (vía alternativa clasificada por IA y conectada al motor;
-> migración 031; Paso 5 re-corrido con evidencia verificada)**.
+> **2026-12-06 (firma de Amazon como `no_bloqueo` + decisión de la regla C:
+> matching holístico — perfil por dominios + concepto de IA)**.
 
 ## Cómo retomar (próxima sesión)
 
@@ -16,40 +16,44 @@
    `test_pipeline_metricas`, `test_cli_sitios`, `test_cli_viabilidad`):
    **299 passed + 2421 subtests** (7 h 07 min: cada test crea una BD temporal
    con 31 migraciones). La suite completa con estos cambios está **pendiente**.
+   El 2026-12-06 **no se tocó código**: solo se firmó un caso (datos), así
+   que la suite sigue valiendo.
 2. Después: seguir con "Pendientes en orden" de abajo (deuda del pase IA →
-   Workday en 429 → taxonomía → los 2 casos de educación).
+   Workday en 429 → taxonomía → **la capa holística (regla C)** → el 1 caso de
+   educación abierto).
 
 ## Dónde estamos (una línea)
 
 Corpus reconstruido desde cero (**697 avisos**), pipeline completo procesado
-desde la UI v2. **Corrida vigente del Paso 5: `20261205_151141`** (evidencia
-**TODO CUADRA**, 70 literales). **Desde el 2026-12-05 el programa resuelve por
-sí solo cuándo "educación equivalente" es una VÍA (experiencia/formación/
-combinación) y cuándo es OTRO TÍTULO**: la IA clasifica el texto (módulo
-`via_alternativa.py`, que existía pero **nadie invocaba**), la clasificación se
-guarda en `job_match_via_ia` (migración **031**) y **el motor la aplica** en la
-corrida nueva del Paso 5. La IA **nunca descarta** una vacante y la **firma de
-la 2ª persona manda** sobre ella. Con eso, `educacion_no_confirmada` bajó de
-**3 a 2** casos (el que sí tenía vía dejó de bloquear; `descartada` sigue en
-**47**). El pase de IA ya no está ciego (`region` entra, la caché se vacía
-antes de cada corrida, los estancados se invalidan solos si cambian las reglas)
-y lo que devuelve el modelo se **normaliza al guardar**. Falta: la deuda del
-pase IA (skills frase, salarios basura, idiomas viejos), reintentar 5 Workday
-en 429, curar la taxonomía y **firmar los 2 casos de educación** que quedan.
+desde la UI v2. **Corrida vigente del Paso 5: `20261206_091519`** (evidencia
+**TODO CUADRA**, 76 literales). **Solo queda 1 caso `educacion_no_confirmada`
+** (HPE): el caso Amazon ya está **firmado `no_bloqueo`** y quedó **sin
+descartar pero con ajuste 13.3 / banda `no_prioritario`** — exactamente la
+política que el usuario definió: *"lo que impide el descarte es la vía por
+experiencia; lo que baja el score son los otros requisitos"*. El programa
+**ya resuelve por sí solo** cuándo el "equivalente" es una vía (IA +
+`job_match_via_ia`, migración 031) y cuándo es otro título. **Lo que falta es
+la capa holística (regla C)**: hoy el matching evalúa **requisito por
+requisito** y el perfil solo aporta 4 categorías (`skill`, `language`,
+`education`, `license`) + la **suma** de años; las certificaciones (4× CCNA),
+la experiencia **por rol** (9.4 años de soporte TI entre 5 puestos) y los
+proyectos son **invisibles** para el motor. Falta: la deuda del pase IA (P5–P9),
+reintentar 5 Workday en 429, curar la taxonomía, **firmar el caso HPE** y
+construir la capa holística.
 
 ## Estado del corpus y del pipeline
 
-| Pieza | Estado (2026-12-05, cierre de sesión) |
+| Pieza | Estado (2026-12-06, cierre de sesión) |
 |---|---|
 | Avisos | **697** (barrido desde la UI v2: 129 sitios activos, 124 sin error) |
 | Análisis | 697/697 vigentes · **2.713 requisitos** · 1 sin `codigo_canonico` (`skill:matlab`, en cola) |
-| IA local | Gemma 4 E2B QAT · pase re-corrido 2026-12-05 (408 avisos, 1.630 s): 19 críticos + 8 secundarios enriquecidos. Snapshot: **541 huecos críticos**, **0 recuperables críticos**, **3 secundarios recuperables** (1 idioma, 2 salarios de Ashby); el resto es "la fuente no lo publica". `work_mode` sigue en **309 `unknown`** (las 13 mejoras salieron de los patrones nuevos + modelo) |
-| **Corrida vigente Paso 5** | **`20261205_151141`** (697 evaluadas): 24 calificadas · 365 fuera_de_area · 47 descartadas · 148 revisar_a_mano · 113 datos_insuficientes. Cambio vs. `20261205_085503`: `educacion_no_confirmada` **3 → 2** y `educacion_no_cumple` **51 → 52** (el caso con vía de experiencia dejó de bloquear); **`descartada` no cambió** (47) — la IA no descartó nada |
-| `educacion_no_confirmada` | **2 casos abiertos** (`linkedin-4492766023`, `workday-TnF-Manager-Systems---Software_1214477-2`): la IA confirmó que su "or equivalent" es **OTRO TÍTULO** (sigue exigiendo título) → esperan la **firma** de la 2ª persona. El tercero (`workday-Senior-Client-Services-Executive_R2025-244318`) **ya no está**: la IA vio una vía de experiencia |
-| Firmas de educación | **16 en la BD** (todas `no_bloqueo`) · hoja canónica `PASO5_FIRMA_EDUCACION.json` con **40 firmas** (29 de 2026-11-11 + 11 de 2026-12-03) |
-| Viabilidad | `aplicar 3 · revisar 2 · no_prioritario 248 · sin_datos 32 · veto 412` (corrida `20261205_151141`) — **sin cambios**: un hueco con vía alternativa **baja** el ajuste, no promueve la banda (R6) |
-| Evidencia | `PASO5_EVIDENCIA_2026-12-05.md` · verificar: **TODO CUADRA** (70 literales: 47 descartadas + 2 abiertas + 16 firmas + 5 histology) |
-| BD | esquema **31** · `db check` ok · backups: `pre_relanzamiento_2026-12-03.db`, `pre_firma_16_2026-12-03.db`, `pre_030_20261205.db`, `pre_031_20261205.db`, `pre_paso5_20261205.db` |
+| IA local | Gemma 4 E2B QAT · pase re-corrido 2026-12-05 (408 avisos, 1.630 s): 19 críticos + 8 secundarios enriquecidos. Snapshot: **541 huecos críticos**, **0 recuperables críticos**, **3 secundarios recuperables** (1 idioma, 2 salarios de Ashby); el resto es "la fuente no lo publica". `work_mode` sigue en **309 `unknown`** |
+| **Corrida vigente Paso 5** | **`20261206_091519`** (697 evaluadas): 24 calificadas · 365 fuera_de_area · 47 descartadas · 148 revisar_a_mano · 113 datos_insuficientes. Cambio vs. `20261205_151141`: `educacion_no_confirmada` **2 → 1** (Amazon firmado), `educacion_no_cumple` **52 → 56**; **`descartada` no cambió** (47) — la firma no descartó nada |
+| `educacion_no_confirmada` | **1 caso abierto** (`workday-TnF-Manager-Systems---Software_1214477-2` — HPE): la IA confirmó que su "or equivalent" es **OTRO TÍTULO** (puesto senior de gestión de ingeniería: 8+ años liderando equipos) → espera la **firma** de la 2ª persona |
+| Firmas de educación | **23 en la BD** (22 `no_bloqueo` + 1 `bloqueo_real`) · hoja canónica `PASO5_FIRMA_EDUCACION.json` con **41 firmas** (las 18 con texto cambiado del corpus reconstruido **no aplican**: quedan ancladas a un texto que ya no existe → aviso "desconocidas" al firmar) |
+| Viabilidad | `aplicar 3 · revisar 2 · no_prioritario 248 · sin_datos 32 · veto 412` (corrida `20261206_091519`) — **sin cambios**: Amazon sigue en `no_prioritario` |
+| Evidencia | `PASO5_EVIDENCIA_2026-12-06.md` · verificar: **TODO CUADRA** (76 literales: 47 descartadas + 1 abierta + 23 firmas + 5 histology). Se borraron las de 2026-12-02/03/05 (solo queda la vigente) |
+| BD | esquema **31** · `db check` ok · backups: `pre_relanzamiento_2026-12-03.db`, `pre_firma_16_2026-12-03.db`, `pre_030_20261205.db`, `pre_031_20261205.db`, `pre_paso5_20261205.db`, `pre_firma_amazon_20261206.db` |
 | Cola taxonomía | **2.313** variantes sin concepto (se atiende con `taxonomy curate`, NO es bug) |
 | **Vía alternativa (IA)** | `job_match_via_ia` con **3 clasificaciones** (Gemini 2.5 Flash): 1 con vía de experiencia · 2 sin vía. Correr: `run_via_alternativa.py --proveedor google --modelo gemini-2.5-flash`; ver: `jobpulse-v15 via list` |
 
@@ -82,13 +86,10 @@ en 429, curar la taxonomía y **firmar los 2 casos de educación** que quedan.
 3. **Taxonomía**: `taxonomy curate --apply` (reconstruye la cola; después de
    curar hay que **re-analizar los avisos que ya integraron skills** con
    `enrich requirements-source --apply`, antes del backfill y del Paso 5).
-4. **Los 2 `educacion_no_confirmada`**: la IA ya los clasificó y confirmó que
-   su "or equivalent" es **OTRO TÍTULO** (sigue exigiendo título → no hay vía):
-   quedan esperando la **firma de la 2ª persona** (`jobpulse-v15 decision
-   sign`). La hoja está en `docs/PASO5_REVISION_PENDIENTES.md`.
-   **El 3.º caso ya no está**: `workday-Senior-Client-Services-Executive_R2025-244318`
-   sí tenía vía (experiencia) y el motor ya lo aplicó.
-5. Postulaciones: la pestaña nueva de la UI v2 está lista (tablas
+4. **El 1 `educacion_no_confirmada` que queda** (`workday-TnF-Manager-Systems---Software_1214477-2` — HPE): la IA confirmó que su "or equivalent" es **OTRO TÍTULO** (puesto senior de gestión de ingeniería: 8+ años liderando equipos de software → la vía por experiencia **no aplica**) → espera la **firma** de la 2ª persona (`jobpulse-v15 decision sign`). La hoja está en `docs/PASO5_REVISION_PENDIENTES.md`.
+   **Los otros 2 ya no están**: Amazon (firmado `no_bloqueo` el 2026-12-06) y `workday-Senior-Client-Services-Executive_R2025-244318` (la IA vio vía de experiencia).
+5. **La capa holística (regla C)** — decidido por el usuario el 2026-12-06: el matching debe leer **el contexto completo del CV**, no requisito por requisito. Ver el plan en "Última sesión — 2026-12-06" abajo y en `docs/PLAN_MEJORAS.md` §6.4.
+6. Postulaciones: la pestaña nueva de la UI v2 está lista (tablas
    `postulacion` + `postulacion_senal`); sin datos de uso todavía.
 
 > **Descartado (2026-12-04)**: el borrador de reglas con las etiquetas
@@ -97,6 +98,38 @@ en 429, curar la taxonomía y **firmar los 2 casos de educación** que quedan.
 > implementará**: era de una herramienta de **repostreo de CV**, no de este
 > proyecto. No volver a pedir el texto truncado ni a buscar dónde encajar esas
 > etiquetas.
+
+## Última sesión — qué se hizo y por qué (2026-12-06, firma de Amazon + regla C)
+
+| Se hizo | Por qué |
+|---|---|
+| **Firmado Amazon `linkedin-4492766023` como `no_bloqueo`** (hoja canónica `PASO5_FIRMA_EDUCACION.json` → 41 firmas; 23 aplicadas a la BD) | Veredicto del usuario: *"en el caso de Amazon no descarta"* → el aviso abre vía por experiencia (`«2+ years of technical support, or 2+ years of software development experience»`) → el título **no bloquea**. Criterio con las **dos citas literales** del aviso (el título y la vía) |
+| **Corrida nueva del Paso 5** `20261206_091519` + evidencia + verificación + hoja de pendientes | Regla dura: cada cambio de veredicto = **corrida nueva** (nunca `UPDATE`). Resultado: `educacion_no_confirmada` **2 → 1**, `descartada` **47 → 47** (la firma no descartó nada), bandas **sin cambios**. `verificar_evidencia.py`: **TODO CUADRA** (76 literales) |
+| **Amazon medido**: `revisar_a_mano` / `educacion_no_cumple`, **ajuste 13.3**, banda `no_prioritario`, resumen `deseables 25%` (faltan **Java** y **C#**) | Confirma la política del usuario al pie de la letra: *"lo que hace que no se descarte es la vía por experiencia; lo que baja el score son los otros requisitos"*. El título no bloquea, pero **el ajuste baja por lo que no cumples** (desarrollo de software) |
+| **Decidida la "regla C"** (la más equilibrada) para el matching holístico: la decisión se toma con **todo el contexto de la oferta × todo el contexto del CV**, no con una frase | El usuario: *"es muy ambiguo para definir con solo 3 opciones… la opción C sería la que parece más fiable"* y *"no es que tenga una sola cosa, son varias, pueden ser muy variadas"* (Coursera + portal IBM + proyectos publicados + años de trabajo = "el equivalente") |
+| **Diseñado el plan de la capa holística** (3 capas + firma): (1) perfil por **dominios** canónicos, (2) IA que lee **aviso + CV** y devuelve **conceptos** (dominio pedido, vía, nivel que declara), (3) **regla** con umbrales auditables, (4) **firma humana** solo para lo que no se puede decidir | Hoy el motor evalúa **requisito por requisito** y el perfil solo aporta 4 categorías + la **suma** de años: tus 4× **CCNA**, tus **9.4 años de soporte TI** (5 puestos) y los proyectos son **invisibles**. `total_anos ≥ 2` "cumple" por el motivo equivocado (cuenta años de recepción de materiales) |
+| **Embeddings: NO se reinstalan** (el modelo primario estaba *gated* 401; el fallback solo movía el **orden**, 0 cambios de banda) | El embedding ayuda como **mapa de dominios** (sugerir "technical support" ↔ "Service Desk Analyst"), no como juez: un cosine 0.92 entre "Coursera + proyectos" y "desarrollador web" **no** significa "cumple el bachelor". Queda como **componente opcional**, solo si el mapeo por dominio deja huecos, con medición previa (`PLAN_MEJORAS.md` §6.3/§6.4) |
+
+### El plan de la capa holística (regla C) — para la próxima tanda
+
+**Principio**: la IA **no decide**; clasifica **conceptos**. La **regla** decide con umbrales
+fijos. La **firma** humana queda solo para lo que la regla no puede resolver.
+
+| Capa | Qué hace | Dónde |
+|---|---|---|
+| **1 · Perfil por dominios** | Cada hecho `experience` / `certification` / `project` / `skill` recibe un **dominio canónico** (`soporte-ti`, `service-desk`, `networking`, `web-dev`, `logistica`…) + años + evidencia. Hoy `certification`/`project`/`experience` **no tienen código canónico** y el motor **no los lee** | `candidate_profile_facts` (migración nueva) + `matching` |
+| **2 · Concepto (IA)** | Lee el aviso **completo** + el CV **completo** → devuelve **conceptos**: dominio pedido, vía que abre, nivel que declara, **y si el CV cubre ese dominio** — con **cita literal** de cada afirmación | `via_alternativa.py` (extender) + `job_match_via_ia` (extender) |
+| **3 · Regla** | Umbrales **fijos y auditables**: el dominio pedido debe estar cubierto **y** los años ≥ mínimo **y** el nivel declarado ≤ nivel que alcanzas. Si falta algo → `revisar_a_mano`, **nunca** `descartada` | `matching.py` |
+| **4 · Firma** | Solo donde la regla no puede decidir (como hoy) | `job_match_decision` |
+
+**Sub-capas dentro de la 1 (deterministas, empezar por aquí)**:
+- **1a · Escalón 3.5 "certificación profesional superior"** (CCNA / CCNP / CCIE / CompTIA): hoy la escalera es `secundaria(1) < técnico(2) < estudiante avanzado(3) < universitaria(4) < posgrado(5)` y **una CCIE/CCNP/CCNE no cabe en ningún escalón** (no es universitaria, pero el mercado la trata casi como título) → `nivel_escala` + `concepto`
+- **1b · `certification` pasa a ser comparable**: hoy es **informativa** (`cv_comparativa.py` dice "bloquean nada") → el motor no puede ver que tienes CCNA
+- **1c · Experiencia por rol, no por suma**: `cumple_experience` pasa de `total_anos ≥ n` a "años **en el dominio que pide el aviso** ≥ n" → Amazon: "2+ years of technical support" → **9.4 años** ✅ (hoy "cumple" por el motivo equivocado)
+
+**Caso de calibración real (no inventado)**: Amazon. Con la regla C debe quedar **sin descartar**
+(vía por experiencia en el dominio `soporte-ti` que sí cubres) y **con ajuste bajo** (te faltan
+Java/C# y el dominio `desarrollo-software`). Es el criterio de aceptación de la capa 3.
 
 ## Última sesión — qué se hizo y por qué (2026-12-05, vía alternativa por IA)
 
@@ -167,10 +200,11 @@ en 429, curar la taxonomía y **firmar los 2 casos de educación** que quedan.
 - **La limpieza + barrido + pipeline desde la UI v2** (2026-12-03): hechos de
   punta a punta sobre los 697 avisos. No repetir salvo que se scrapeen avisos
   nuevos (solo los pasos sobre lo nuevo).
-- **Las 16 firmas educativas**: están en la BD y en la hoja canónica. Si un
-  `clean_run.py SI` borra `job_match_decision`, restaurarlas con
-  `decision sign --file docs/PASO5_FIRMA_EDUCACION.json` (aplica solo las
-  firmas cuyo texto siga idéntico).
+- **Las firmas educativas** (23 en la BD; hoja canónica con 41): están en la BD
+  y en `docs/PASO5_FIRMA_EDUCACION.json`. Si un `clean_run.py SI` borra
+  `job_match_decision`, restaurarlas con `decision sign --file
+  docs/PASO5_FIRMA_EDUCACION.json` (aplica solo las firmas cuyo texto siga
+  idéntico: las 18 del corpus viejo ya **no aplican** porque el texto cambió).
 - **La regla de vía alternativa**: ya está en el código
   (`matching.evaluar_educacion_con_decision`, `viabilidad.es_knockout`) y
   documentada en `docs/REGLAS_NEGOCIO_EDUCACION.md` (R6) y
@@ -182,6 +216,16 @@ en 429, curar la taxonomía y **firmar los 2 casos de educación** que quedan.
   de "or equivalent field of study": **medido**, y por eso existe la IA. No
   volver a inventar un clasificador de "equivalencia" propio: el discriminador
   es `via_alternativa.py`, con su prompt y su validación de cita literal.
+- **La firma de Amazon (2026-12-06)**: ya está en la BD y en la hoja canónica
+  (41 firmas). **No volver a discutir** si ese caso descarta: el veredicto es
+  `no_bloqueo` y el criterio está escrito con las dos citas literales. Es
+  además el **caso de calibración** de la capa holística (regla C): sin
+  descartar, con ajuste bajo por los requisitos de *desarrollo de software*.
+- **La decisión de la "regla C" (2026-12-06)**: el usuario descartó las
+  opciones conservadoras/liberal por puras y eligió la **más equilibrada**
+  (concepto + regla con umbrales + firma para lo que no se puede decidir).
+  No volver a proponer "cuánto vale el equivalente" como un número global:
+  **no lo hay**, y esa era la raíz de la ambigüedad.
 - **La regresión de scraping del 2026-12-01** (tests en verde).
 - **ANE**: sesión restaurada y guardada (`data/usuario/sesiones/ane.json`); si
   vuelve a caducar, `login_ane.py --mantener-abierto` y barrer de inmediato.

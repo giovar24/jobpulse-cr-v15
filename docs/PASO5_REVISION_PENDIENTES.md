@@ -1,4 +1,4 @@
-# Paso 5 — HOJA DE REVISIÓN PENDIENTE (corrida `20261205_151141`)
+# Paso 5 — HOJA DE REVISIÓN PENDIENTE (corrida `20261206_091519`)
 
 > Documento GENERADO por `generar_revision_pendientes.py` — los textos
 > son **literales de la BD**; el veredicto es el de la **segunda
@@ -23,31 +23,14 @@ que se decida la cuestión de NEGOCIO que lo bloquea (con una fuente).
 
 | casos abiertos | con firma | firmados "dudoso" (siguen abiertos) | sin firma |
 |---|---|---|---|
-| 2 | 0 | 0 | 2 |
+| 1 | 0 | 0 | 1 |
 
-## Casos a revisar (2)
+## Casos a revisar (1)
 
 Columnas de la tabla de firmas: `veredicto` (bloqueo real / no bloqueo /
 dudoso), `criterio que lo justifica`, `revisor`, `fecha`.
 
-### 1. `linkedin-4492766023` — Support Engineer, Veeqo, Veeqo
-
-| veredicto | criterio | revisor | fecha |
-|---|---|---|---|
-|   |   |   |   |
-
-**Texto 1 (verbatim):**
-
-> in English to be eligible for consideration. Candidates who do not currently work at Amazon will receive an online assessment as a first stage of their application process. Please complete it within 72 hours of application, otherwise the application will be assumed as Withdrawn (the assessment takes 20–30 minutes to complete). Basic Qualifications Bachelor's degree or equivalent in Computer Science, Engineering, Information Systems Management, Information Security or other related fields 2+ years of technical support, or 2+ years of software development experience Experience providing training and mentorship Advanced English (C1) Preferred Qualifications Experience with programming/scripting (Batch, VB, PowerShell, Java, C#, Chef, Perl, Ruby and/or PHP) Knowledge of general AI tools Previous experience working in a Support Desk environment and utilizing associated Support Desk software and processes would be an advantage. Our inclusive culture empowers Amazonians to deliver the best results for our customers. If you have a disability and need a workplace accommodation or adjustment during the application and hiring process, including support for the interview or onboarding process, please visit https://ama
-
-**Requisito(s) `education` extraído(s) por el extractor** — la
-citas son literales del texto de la oferta:
-
-- `value_text="Bachelor's degree"` · `requirement_level='preferred'` · evidencia: > Basic Qualifications Bachelor's degree or equivalent in Computer Science, Engineering, Information Systems Management, Information Security or other related fields 2+ years of technical support, or 2+ years of software development experience Experience providing training and mentorship Advanced English (C1) Preferred Qualifications Experience with programming/scripting (Batch, VB, PowerShell, Java, C#, Chef, Perl, Ruby and/or PHP) Knowledge of general AI tools Previous experience working in a Support Desk environment and utilizing associated Support Desk software and processes would be an advantage.
-
----
-
-### 2. `workday-TnF-Manager-Systems---Software_1214477-2` — TnF Manager Systems / Software
+### 1. `workday-TnF-Manager-Systems---Software_1214477-2` — TnF Manager Systems / Software
 
 | veredicto | criterio | revisor | fecha |
 |---|---|---|---|

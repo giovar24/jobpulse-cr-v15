@@ -427,10 +427,11 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
    Curar la taxonomía = **migración de datos** nueva (`02x_taxonomia_*`),
    nunca `UPDATE` a mano. **Para medir la demanda usa
    `taxonomia.demanda_corpus`**, no el `veces` de la cola (se reescribe en
-   cada curación). Estado verificado **2026-12-02** (`docs/ESTADO.md` manda):
-   corpus **558 avisos**, 2.343 requisitos (1 sin código), cola **1.818**,
-   **14 casos abiertos** de `educacion_no_confirmada`, 13 firmas restauradas
-   de la hoja canónica de 29, corrida vigente `20261202_115023`.
+   cada curación). Estado verificado **2026-12-06** (`docs/ESTADO.md` manda):
+   corpus **697 avisos**, 2.713 requisitos (1 sin código), cola **2.313**,
+   **1 caso abierto** de `educacion_no_confirmada`, **23 firmas** en la BD
+   (41 en la hoja canónica: 18 del corpus viejo ya no aplican),
+   corrida vigente `20261206_091519`.
 3. **Nunca insertar requisitos por SQL directo**: `job_requirements` tiene
    `analysis_id` (FK a `job_analysis`), no `job_id`. Usa `Repository.save_analysis`.
 4. `jobs.posting_language` es NOT NULL (tests: `undetermined`); `mixed` es
@@ -568,6 +569,40 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
   **16/18** · **Gemini 2.5 Flash 18/18 (4 s/aviso)**. La IA **clasifica el
   texto**; la **regla** sigue aplicando la decisión y la **firma** es siempre
   de una **segunda persona**.
+- **Vía alternativa CONECTADA al motor (2026-12-05, migración 031)**: la
+  clasificación se guarda en **`job_match_via_ia`**, anclada al `text_hash` del
+  aviso (como la firma: si el texto cambia, deja de aplicar). Con vía →
+  el requisito queda **`faltante`** (el título NO bloquea, el hueco baja el
+  ajuste y **no** promueve la banda); sin vía → el caso **sigue abierto**
+  para la firma. La firma de la 2ª persona se consulta **primero** y **manda**
+  sobre la IA. Clasificar: `run_via_alternativa.py --proveedor google --modelo
+  gemini-2.5-flash`; ver: `jobpulse-v15 via list`; después, **corrida nueva**
+  del Paso 5. Ver `docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.1.0.
+- **"No bloquea" ≠ "cumple" (caso Amazon, 2026-12-06)**: la firma
+  `no_bloqueo` significa **que la vacante NO se descarta**, porque el aviso
+  abre una vía por experiencia («2+ years of technical support, or 2+ years of
+  software development experience»). El **hueco educativo sigue bajando el
+  ajuste** y **los otros requisitos que no cumples siguen bajando el score**
+  (a Amazon le faltan Java/C# → ajuste **13.3**, banda `no_prioritario`).
+  Medido: `descartada` **47 → 47** al firmar. **Caso de calibración** de la
+  capa holística (abajo).
+- **REGLA C · matching holístico (DECIDIDO 2026-12-06, pendiente de
+  implementar)**: la decisión se toma con **todo el contexto de la oferta ×
+  todo el contexto del CV**, no requisito por requisito ni con una frase.
+  *"El equivalente" no tiene un valor global*: es un **concepto** (puede ser
+  experiencia, formación no universitaria —Certificación, diplomado—, una
+  combinación, o un conjunto: cursos + proyectos publicados + años de
+  trabajo). Diseño de 3 capas + firma: **(1)** perfil por **dominios**
+  canónicos (`soporte-ti`, `service-desk`, `networking`, `web-dev`…),
+  **(2)** IA que lee aviso **y** CV y devuelve **conceptos** con cita
+  literal, **(3)** **regla** con umbrales auditables, **(4)** **firma**
+  solo para lo que no se puede decidir. La IA **no decide**: clasifica.
+  **Embeddings NO se reinstalan** (§6.3 de `PLAN_MEJORAS`): sirven como mapa
+  de dominios, no como juez. Plan completo: `docs/PLAN_MEJORAS.md` §6.4.
+  **Gotcha medido**: `matching.cumple_experience` hoy compara
+  `total_anos >= minimum` → cuenta años de *recepción de materiales* como
+  *soporte técnico*; las certificaciones (`certification`) y los proyectos
+  (`project`) **no tienen código canónico** y el motor **no los lee**.
 
 ## UI
 

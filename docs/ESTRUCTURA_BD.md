@@ -267,7 +267,7 @@ FK → `jobs.job_id` (CASCADE).
 
 ---
 
-## 5. Instantánea de datos — **2026-12-05** (corrida `20261205_151141`)
+## 5. Instantánea de datos — **2026-12-06** (corrida `20261206_091519`)
 
 > Los recuentos cambian en cada corrida; reproduce con
 > `tools\esquema_bd.py` y `tools\checkpoint_objetivos.py`.
@@ -276,7 +276,7 @@ FK → `jobs.job_id` (CASCADE).
 `candidate_profile_facts` 87 · `candidate_profile_import_snapshots` 0 ·
 `candidate_profile_imports` 2 · `concepto` 775 · `concepto_no_normalizado` 2313 ·
 `job_analysis` 697 · `job_area` 697 · `job_field_status` 3485 ·
-`job_manual_overrides` 0 · `job_match` 2788 · `job_match_decision` 16 ·
+`job_manual_overrides` 0 · `job_match` 3485 · `job_match_decision` 23 ·
 `job_match_via_ia` 3 · `job_requirements` 2723 · `job_source_records` 697 ·
 `jobs` 697 · `nivel_escala` 11 · `pipeline_etapa` 13 · `postulacion` 0 ·
 `postulacion_senal` 0 · `profile_hole_decision` 242 · `source_job_memory` 697 ·
@@ -292,13 +292,16 @@ UI v2). Requisitos: **2723** (1 sin `codigo_canonico`: `skill:matlab`, en cola).
 porque el corpus se reconstruyó desde cero (no es una regresión: son 697
 avisos nuevos).
 
-**Matching**: **4 corridas**, solo `20261205_151141` con `valida=1` (697 filas).
+**Matching**: **5 corridas**, solo `20261206_091519` con `valida=1` (697 filas).
 Vigente, **con el filtro por área del perfil activo** (`informatica`,
 `servicio_cliente`): `fuera_de_area` 365 · `revisar_a_mano` 148 ·
 `datos_insuficientes` 113 · `descartada` 47 · `calificada` 24.
 **Vía alternativa clasificada por IA** (`job_match_via_ia`, 3 filas): 1 con
-vía de experiencia (el título dejó de bloquear) · 2 sin vía (siguen abiertos
-para la firma de la 2ª persona).
+vía de experiencia (el título dejó de bloquear) · 2 sin vía (de esos, Amazon
+ya está firmado `no_bloqueo` → queda **1** `educacion_no_confirmada` abierto).
+**Firmas** (`job_match_decision`, 23 filas): 22 `no_bloqueo` + 1
+`bloqueo_real`; la hoja canónica `docs/PASO5_FIRMA_EDUCACION.json` tiene 41
+(las 18 del corpus viejo **no aplican**: su texto cambió).
 
 **Perfil (87 facts)**: skill **60** (0 sin código) · areas **2**
 (`informatica`, `servicio_cliente`) · education 2 · language 2; los hechos de
