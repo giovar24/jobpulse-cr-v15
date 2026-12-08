@@ -452,7 +452,7 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
    corpus **697 avisos**, 2.713 requisitos (1 sin código), cola **2.313**,
    **1 caso abierto** de `educacion_no_confirmada`, **23 firmas** en la BD
    (41 en la hoja canónica: 18 del corpus viejo ya no aplican),
-   corrida vigente `20261206_091519`.
+   corrida vigente `20261208_113924`.
 3. **Nunca insertar requisitos por SQL directo**: `job_requirements` tiene
    `analysis_id` (FK a `job_analysis`), no `job_id`. Usa `Repository.save_analysis`.
 4. `jobs.posting_language` es NOT NULL (tests: `undetermined`); `mixed` es

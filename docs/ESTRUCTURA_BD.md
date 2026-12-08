@@ -322,7 +322,7 @@ Sin grupos, el motor degradaba avisos (medido: 15 cambios, 2 degradaciones).
 
 ---
 
-## 5. Instantánea de datos — **2026-12-06** (corrida `20261206_091519`)
+## 5. Instantánea de datos — **2026-12-08** (corrida `20261208_113924`)
 
 > Los recuentos cambian en cada corrida; reproduce con
 > `tools\esquema_bd.py` y `tools\checkpoint_objetivos.py`.
@@ -330,33 +330,54 @@ Sin grupos, el motor degradaba avisos (medido: 15 cambios, 2 degradaciones).
 **Tablas (filas)**: `applications` 0 · `area` 20 · `area_regla` 51 ·
 `candidate_profile_facts` 87 · `candidate_profile_import_snapshots` 0 ·
 `candidate_profile_imports` 2 · `concepto` 775 · `concepto_no_normalizado` 2313 ·
-`job_analysis` 697 · `job_area` 697 · `job_field_status` 3485 ·
-`job_manual_overrides` 0 · `job_match` 3485 · `job_match_decision` 23 ·
-`job_match_via_ia` 3 · `job_requirements` 2723 · `job_source_records` 697 ·
-`jobs` 697 · `nivel_escala` 11 · `pipeline_etapa` 13 · `postulacion` 0 ·
-`postulacion_senal` 0 · `profile_hole_decision` 242 · `source_job_memory` 697 ·
-`source_platforms` 14 ·
-`source_run_sites` 129 · `source_runs` 129 · `source_sites` 129 ·
-`user_job_state` 8.
+`dominio` 22 · `dominio_alias` 149 · `dominio_grupo` 5 ·
+`dominio_grupo_miembro` 17 · `job_analysis` 697 · `job_area` 697 ·
+`job_dominio` 1401 · `job_field_status` 3485 · `job_manual_overrides` 0 ·
+`job_match` 4182 · `job_match_decision` 23 · `job_match_via_ia` 3 ·
+`job_requirements` 2723 · `job_source_records` 697 · `jobs` 697 ·
+`nivel_escala` 12 · `pipeline_etapa` 13 · `postulacion` 0 ·
+`postulacion_senal` 0 · `profile_fact_dominio` 29 ·
+`profile_hole_decision` 242 · `source_job_memory` 697 ·
+`source_platforms` 14 · `source_run_sites` 129 · `source_runs` 129 ·
+`source_sites` 129 · `user_job_state` 8.
 
 **Corpus (`jobs`, 697)**: corpus reconstruido desde cero (barrido desde la
 UI v2). Requisitos: **2723** (1 sin `codigo_canonico`: `skill:matlab`, en cola).
 
-**Taxonomía**: `concepto` — 775 variantes. La cola
-`concepto_no_normalizado` (2313) es mayor que en la instantánea anterior
-porque el corpus se reconstruyó desde cero (no es una regresión: son 697
-avisos nuevos).
+**Taxonomía**: `concepto` — 775 variantes; cola
+`concepto_no_normalizado` 2313.
 
-**Matching**: **5 corridas**, solo `20261206_091519` con `valida=1` (697 filas).
+**Matching**: **6 corridas**, solo `20261208_113924` con `valida=1` (697 filas).
 Vigente, **con el filtro por área del perfil activo** (`informatica`,
-`servicio_cliente`): `fuera_de_area` 365 · `revisar_a_mano` 148 ·
-`datos_insuficientes` 113 · `descartada` 47 · `calificada` 24.
+`servicio_cliente`) y **con la regla C conectada** (experiencia evaluada por
+DOMINIO, no por la suma total): `fuera_de_area` 365 · `revisar_a_mano` 139 ·
+`datos_insuficientes` 124 · `descartada` 47 · `calificada` 22.
+
+**Cambio vs `20261206_091519`** (primera corrida con regla C): **11 cambios
+de estado, 0 avisos nuevos en `descartada`** (47 → 47):
+9 `revisar_a_mano` → `datos_insuficientes` y 2 `calificada` →
+`datos_insuficientes`. Los 11 son la regla C corrigiendo el dato falso de
+la suma global: su requisito de experiencia ahora se evalúa en el DOMINIO
+que pide el aviso (`administracion`, `datos` con min 5-7 años…), la cobertura
+baja y el estado refleja que no se puede verificar con el perfil. Amazon
+(`linkedin-4492766023`) sigue **sin descartar**: `revisar_a_mano`,
+puntaje 0.25, cobertura 0.67.
 **Vía alternativa clasificada por IA** (`job_match_via_ia`, 3 filas): 1 con
-vía de experiencia (el título dejó de bloquear) · 2 sin vía (de esos, Amazon
-ya está firmado `no_bloqueo` → queda **1** `educacion_no_confirmada` abierto).
+vía de experiencia · 2 sin vía (Amazon firmado `no_bloqueo`) → **1**
+`educacion_no_confirmada` abierto (HPE `workday-TnF-Manager-Systems---Software_1214477-2`).
 **Firmas** (`job_match_decision`, 23 filas): 22 `no_bloqueo` + 1
 `bloqueo_real`; la hoja canónica `docs/PASO5_FIRMA_EDUCACION.json` tiene 41
 (las 18 del corpus viejo **no aplican**: su texto cambió).
+Evidencia de la corrida: `docs/PASO5_EVIDENCIA_2026-12-08.md` —
+**TODO CUADRA** (76 verificaciones con frase literal + 23/23 firmas).
+
+**Dominios (regla C)**: **688 de 697 ofertas clasificadas** por IA
+(`job_dominio`, 1401 filas; 1399 con `gemma4-e2b-qat` local + 2 de Amazon
+con `gemini-2.5-flash`); 9 ofertas sin dominios (la IA no vio ninguno).
+Más pedidos: `atencion-cliente` 276 · `soporte-ti` 211 · `ventas` 135 ·
+`administracion` 121 · `logistica` 119 · `desarrollo-software` 105.
+Lado del perfil: `profile_fact_dominio` 29 (asignados con
+`jobpulse-v15 dominio asignar`, determinista).
 
 **Perfil (87 facts)**: skill **60** (0 sin código) · areas **2**
 (`informatica`, `servicio_cliente`) · education 2 · language 2; los hechos de
@@ -373,10 +394,11 @@ greenhouse 8 · ashby 7 · successfactors 4 · recruitee 3 · lever 3 ·
 +1 cada uno (procomer, linkedin, indeed, harvie, elempleo, cinde, ane).
 `review_required` = 0 en todos.
 
-**Pipeline**: `pipeline_etapa` — analisis 4 (ok 3) · backfill 4 · evidencia 4 ·
-ia 2 · paso5 4 · reanalisis 4 · scrape 1.
+**Pipeline**: `pipeline_etapa` — analisis 3 · backfill 2 · evidencia 2 ·
+ia 2 · paso5 2 · reanalisis 2 (el Paso 5 corrito con `run_paso5.py` no
+escribe `pipeline_etapa`: solo lo hace `pipeline.ejecutar`).
 
-**Estado usuario**: `user_job_state` 7, todas `dismissed`.
+**Estado usuario**: `user_job_state` 8, todas `dismissed`.
 
 ---
 

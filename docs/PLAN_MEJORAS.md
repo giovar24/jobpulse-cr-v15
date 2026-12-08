@@ -1198,7 +1198,7 @@ holística debe quedar **sin descartar** (la vía por experiencia en el dominio
 | **2 · Concepto (IA)** | ✅ Hecho: `dominios_ia.py` lee el aviso completo y devuelve dominios + `minimo_anos` + `peso` + **cita literal** (sin cita → no se guarda). Persiste en `job_dominio` anclado al `text_hash`. Script `run_dominios.py` (local E2B por defecto; Gemini como alternativa). Salta ya clasificadas; commit cada 10 | `dominios_ia.py`, `run_dominios.py` |
 | **3 · Regla** | ✅ Hecho: `matching.dominios_item_requisito` empareja cada requisito con los dominios **cuya cita casa con su evidencia** (si ninguno casa → alias sobre la evidencia; **nunca** la suma total); `cumple_experience_en_dominio` usa el mínimo **más estricto** entre requisito y texto. Dominio sin años en el CV → `no_verificable` (nunca `descartada`) | `matching.py`, `viabilidad.py` |
 | **4 · Firma** | ⬜ Pendiente (solo si aparecen casos que la regla no puede decidir) | `job_match_decision` |
-| **Medición** | ⬜ Pendiente: pase completo + Paso 5 corrida nueva + criterio de aceptación Amazon | — |
+| **Medición** | ✅ Hecho (2026-12-08): pase completo **688/697 ofertas** clasificadas (9 sin dominios vistos por la IA) + corrida nueva del Paso 5 `20261208_113924` + evidencia **TODO CUADRA**. Criterio de aceptación: **descartada 47 → 47** (sin descartes nuevos) y Amazon **sin descartar** (revisar_a_mano, puntaje 0.25). 11 cambios de estado, todos `→ datos_insuficientes` (la experiencia ya se evalúa por dominio, no por la suma global) | `docs/ESTRUCTURA_BD.md` §5 |
 
 **Embeddings: NO se reinstalan** (§6.3). El embedding puede servir como
 **mapa de dominios** (sugerir "technical support" ↔ "Service Desk Analyst" sin
