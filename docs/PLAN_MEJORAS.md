@@ -1137,7 +1137,7 @@ objetivo principal. Se borraron `search_engine.py`, `gate.py`,
 Si algún día se quiere un desempate semántico dentro de la banda, se
 reintroduce como **componente nuevo** con medición previa (ver §6.4).
 
-### 6.4 Matching holístico: el perfil por DOMINIOS + el concepto de la IA — 📋 DECIDIDO 2026-12-06 (pendiente de implementar)
+### 6.4 Matching holístico: el perfil por DOMINIOS + el concepto de la IA — 🔄 EN CURSO (capas 1–3 implementadas 2026-12-08)
 
 **Por qué** (decisión del usuario, 2026-12-06): *"es muy ambiguo para definir
 con solo 3 opciones… la opción C sería la que parece más fiable"* y *"no es
@@ -1189,6 +1189,16 @@ holística debe quedar **sin descartar** (la vía por experiencia en el dominio
 `soporte-ti` que sí se cubre) y **con ajuste bajo** (el dominio
 `desarrollo-software` no se cubre → faltan Java/C#). Medido hoy: ajuste
 **13.3**, banda `no_prioritario`.
+
+**Estado de implementación (2026-12-08)**:
+
+| Capa | Estado | Dónde |
+|---|---|---|
+| **1 · Perfil por dominios** | ✅ Hecho (migraciones **032/033**, esquema 33): catálogo `dominio` (22) + `dominio_alias` (149) + grupos ponderados `dominio_grupo` (5) + hechos `profile_fact_dominio` (29) + años por dominio en `matching._cargar_dominios`. Escala ×2 con escalón `certificacion_profesional`(7). Comando `jobpulse-v15 dominio list/asignar` | `dominios.py`, `matching.py` |
+| **2 · Concepto (IA)** | ✅ Hecho: `dominios_ia.py` lee el aviso completo y devuelve dominios + `minimo_anos` + `peso` + **cita literal** (sin cita → no se guarda). Persiste en `job_dominio` anclado al `text_hash`. Script `run_dominios.py` (local E2B por defecto; Gemini como alternativa). Salta ya clasificadas; commit cada 10 | `dominios_ia.py`, `run_dominios.py` |
+| **3 · Regla** | ✅ Hecho: `matching.dominios_item_requisito` empareja cada requisito con los dominios **cuya cita casa con su evidencia** (si ninguno casa → alias sobre la evidencia; **nunca** la suma total); `cumple_experience_en_dominio` usa el mínimo **más estricto** entre requisito y texto. Dominio sin años en el CV → `no_verificable` (nunca `descartada`) | `matching.py`, `viabilidad.py` |
+| **4 · Firma** | ⬜ Pendiente (solo si aparecen casos que la regla no puede decidir) | `job_match_decision` |
+| **Medición** | ⬜ Pendiente: pase completo + Paso 5 corrida nueva + criterio de aceptación Amazon | — |
 
 **Embeddings: NO se reinstalan** (§6.3). El embedding puede servir como
 **mapa de dominios** (sugerir "technical support" ↔ "Service Desk Analyst" sin

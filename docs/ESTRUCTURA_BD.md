@@ -1,6 +1,7 @@
 # Estructura de la BD — `jobpulse_v15`
 
-> Creado **2026-11-26** a partir de `data/jobpulse_v15.db` (esquema **31**).
+> Creado **2026-11-26** a partir de `data/jobpulse_v15.db` (esquema **31**;
+> actualizado a **33** el 2026-12-08 con las migraciones 032/033 de dominios).
 >
 > **⚠️ Regla de mantenimiento**: este documento describe el **esquema**.
 > **Hay que actualizarlo con cada migración nueva**
@@ -21,9 +22,9 @@
 | | |
 |---|---|
 | Archivo | `data/jobpulse_v15.db` (no está en git) |
-| Esquema (`PRAGMA user_version`) | **31** |
-| Tablas | **29** |
-| Índices | **40** |
+| Esquema (`PRAGMA user_version`) | **33** |
+| Tablas | **35** |
+| Índices | **45** |
 | Vistas / triggers | 0 / 0 |
 
 ---
@@ -33,30 +34,35 @@
 ```
 source_platforms (14)
    └─ source_sites (129)
-         ├─ source_runs (135) ── source_run_sites (135)
-         ├─ source_job_memory (753)          ← memoria de dedupe
-         └─ job_source_records (753)         ← crudo por sitio
+         ├─ source_runs (129) ── source_run_sites (129)
+         ├─ source_job_memory (697)          ← memoria de dedupe
+         └─ job_source_records (697)         ← crudo por sitio
                 ↓
-             jobs (753)  ◄── job_manual_overrides (0)
+             jobs (697)  ◄── job_manual_overrides (0)
           ↙        ↓         ↘
-   job_area(753)  user_job_state(8)   job_analysis (752, is_current)
+   job_area(697)  user_job_state(8)   job_analysis (697, is_current)
    area(20)←area_regla(51)                 │
                                     ↙               ↘
-                       job_requirements(3011)   job_field_status(3760)
+                       job_requirements(2723)   job_field_status(3485)
                                     ↑
-                 concepto(775) ↔ concepto_no_normalizado(1184)
-                 nivel_escala(11)
+                 concepto(775) ↔ concepto_no_normalizado(2313)
+                 nivel_escala(12)
 
-candidate_profile_facts (87) ──┐
+candidate_profile_facts (87) ──┬─ profile_fact_dominio (29)  ← hechos por dominio
    candidate_profile_imports(2)│
    candidate_profile_import_snapshots(0)
-                               ├─→ job_match (2788 = 4 corridas × 697)
-                               │        ├─ job_match_decision (16)   ← firmas 2ª persona
-                               │        └─ job_match_via_ia (3)      ← clasificación IA
+                               ├─→ job_match (3485 = 5 corridas × 697)
+                               │        ├─ job_match_decision (23)  ← firmas 2ª persona
+                               │        └─ job_match_via_ia (3)     ← clasificación IA
                                └─→ (viabilidad se calcula al vuelo, sin tabla)
 
+dominio (22) ──┬─ dominio_alias (149)              ← catálogo + alias (regla C)
+               ├─ dominio_grupo (5) ── dominio_grupo_miembro (17)
+               ├─ profile_fact_dominio (29)        ← lado del PERFIL
+               └─ job_dominio (72+)                ← lado de la OFERTA (IA)
+
 postulacion(0) · postulacion_senal(0) · applications(0)   ← Fase D, vacías
-pipeline_etapa (23)                                        ← métricas por etapa
+pipeline_etapa (13)                                        ← métricas por etapa
 ```
 
 ---
@@ -69,10 +75,11 @@ pipeline_etapa (23)                                        ← métricas por eta
 | 2 | **Corpus** | `jobs` · `job_area` · `area` · `area_regla` | El aviso crudo + su clasificación de área |
 | 3 | **Análisis** | `job_analysis` · `job_requirements` · `job_field_status` | Análisis vigente, requisitos extraídos, estado por campo del pase IA |
 | 4 | **Taxonomía** | `concepto` · `concepto_no_normalizado` · `nivel_escala` | Variantes → código canónico + cola de pendientes + escalas ordenadas |
-| 5 | **Perfil** | `candidate_profile_facts` · `candidate_profile_imports` · `candidate_profile_import_snapshots` | Hechos del candidato (singleton) e importaciones de CV + `profile_hole_decision` (huecos «no aplica») |
-| 6 | **Matching (Paso 5)** | `job_match` · `job_match_decision` · `job_match_via_ia` | Corridas del matching + firmas de la 2ª persona + clasificación de la vía alternativa por IA |
+| 5 | **Perfil** | `candidate_profile_facts` · `candidate_profile_imports` · `candidate_profile_import_snapshots` · `profile_fact_dominio` | Hechos del candidato (singleton) e importaciones de CV + `profile_hole_decision` (huecos «no aplica») + años por dominio |
+| 6 | **Matching (Paso 5)** | `job_match` · `job_match_decision` · `job_match_via_ia` · `job_dominio` | Corridas del matching + firmas de la 2ª persona + clasificación de la vía alternativa por IA + dominios que pide cada oferta (IA, regla C) |
 | 7 | **Postulaciones** | `postulacion` · `postulacion_senal` · `applications` | Estado de postulación, señales derivadas, aplicaciones (⚠️ 3 tablas, ver §6) |
 | 8 | **Estado / métricas** | `user_job_state` · `pipeline_etapa` · `job_manual_overrides` | Descartes manuales, métricas por etapa, sobrescrituras |
+| 9 | **Dominios (regla C)** | `dominio` · `dominio_alias` · `dominio_grupo` · `dominio_grupo_miembro` | Catálogo de dominios canónicos, alias de resolución, grupos de mercado con peso |
 
 ---
 
@@ -176,8 +183,13 @@ FK → `job_analysis.analysis_id` (CASCADE).
 `(categoria, texto, origen)` PK · `veces` NN `DEFAULT=1` ·
 `codigo_canonico_sugerido`.
 
-**`nivel_escala`** (3 col) — escalas ordenadas (educación, idioma…).
+**`nivel_escala`** (3 col, 12 filas) — escalas ordenadas (educación, idioma…).
 `(categoria, codigo)` PK · `orden` NN.
+> **Escala de educación ×2 (migración 032, 2026-12-07)**: los `orden` se
+> duplicaron para poder insertar el escalón intermedio
+> `certificacion_profesional` (7): `secundaria 2 < tecnico 4 <
+> estudiante_avanzado 6 < certificacion_profesional 7 < universitaria 8 <
+> posgrado 10`. Idiomas sin cambios (A1=1 … C2=6).
 
 ### 4.5 Perfil del candidato
 
@@ -205,6 +217,14 @@ evitan que el flujo «Completar perfil» vuelva a preguntarlos.
 `skill`/`language`/`education`/`license` (las únicas que el motor lee).
 `clear_candidate_profile_facts` (reemplazar perfil) borra también estas filas.
 
+**`profile_fact_dominio`** (5 col, migración 032) — lado del **perfil** de la
+regla C: a qué **dominio** corresponde cada hecho y con cuántos años.
+FK → `dominio.dominio` (CASCADE) y → `candidate_profile_facts.profile_fact_id`
+(CASCADE).
+`(profile_fact_id, dominio)` PK · `anos` · `confianza` NN `DEFAULT=1.0` ·
+`fuente` NN `DEFAULT='regla'`. Índices `idx_pfd_dominio`, `idx_pfd_anos`.
+Se llena con `jobpulse-v15 dominio asignar` (alias determinista, sin IA).
+
 ### 4.6 Matching (Paso 5)
 
 **`job_match`** (16 col) — resultado por (aviso, corrida).
@@ -231,6 +251,17 @@ FK → `jobs.job_id` (CASCADE).
 > `text_hash` como la firma: si el texto del aviso cambia, deja de aplicar.
 > La IA **nunca** descarta una vacante. Detalle en
 > `docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.1.0.
+
+**`job_dominio`** (8 col, migración 032) — lado de la **oferta** de la regla C:
+qué **dominio** de trabajo pide cada aviso, con cita literal.
+FK → `dominio.dominio` (CASCADE) y → `jobs.job_id` (CASCADE).
+`(job_id, dominio)` PK · `peso` NN `DEFAULT=1.0` · `minimo_anos` ·
+`cita` NN `DEFAULT=''` · `text_hash` NN · `modelo` · `fecha` NN
+`DEFAULT=date('now')`. Índice `idx_job_dominio_dominio`.
+Lo llena `python run_dominios.py` (IA, capa 2) y lo aplica la **regla**
+(capa 3) en la siguiente corrida del Paso 5. **Anclado al `text_hash`** como
+la firma: si el texto cambia, deja de aplicar. La IA **clasifica**; la regla
+decide; la IA nunca descarta.
 
 ### 4.7 Postulaciones
 
@@ -264,6 +295,30 @@ FK → `jobs.job_id` (SET NULL).
 FK → `jobs.job_id` (CASCADE).
 `(job_id, field_name)` PK · `source_value_json` NN · `override_value_json` NN ·
 `updated_at` NN.
+
+### 4.9 Catálogo de dominios (regla C, migraciones 032/033)
+
+> Regla C (`docs/PLAN_MEJORAS.md` §6.4): la decisión se toma con todo el
+> contexto de la oferta × todo el contexto del CV. La **IA clasifica** qué
+> dominio pide cada aviso; la **regla** decide con umbrales auditables; la
+> **firma** queda para lo que no se puede decidir.
+
+**`dominio`** (6 col) — dominios canónicos (`soporte-ti`, `service-desk`,
+`networking`, `web-dev`, `logistica`…). 22 filas.
+`codigo` PK · `nombre` NN · `descripcion` · `categoria` NN
+`DEFAULT='tecnico'` · `orden` NN `DEFAULT=0` · `activa` NN `DEFAULT=1`.
+
+**`dominio_alias`** (3 col, 149 filas) — resolución determinista texto →
+dominio (capa 1). `alias` + `dominio` PK (FK → `dominio` CASCADE) ·
+`peso` NN `DEFAULT=1.0`. Un alias más largo gana (más específico).
+Índice `idx_dominio_alias_dominio`.
+
+**`dominio_grupo`** (3 col, 5 filas) + **`dominio_grupo_miembro`** (3 col,
+17 filas, migración 033) — grupos de mercado con peso: el mapa de dominios
+es más fino que el mercado (`soporte-ti` + `service-desk` + `atencion-cliente`
+= «atencion de usuario»). `grupo` + `dominio` PK · `peso` NN `DEFAULT=1.0`
+(FKs → `dominio` y `dominio_grupo`, CASCADE). Índice `idx_dgm_dominio`.
+Sin grupos, el motor degradaba avisos (medido: 15 cambios, 2 degradaciones).
 
 ---
 

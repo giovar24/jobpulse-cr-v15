@@ -54,9 +54,13 @@ caro de descubrir**; lo puntual vive en los handoffs.
 - Núcleo: `pipeline.py` (orquestador), `matching.py` (Paso 5), `repository.py`
   (persistencia), `db.py` + `migrations/` (esquema), `analysis_flow.py`
   (análisis por reglas, implementación única), `perfil_huecos.py` (huecos del
-  perfil vs. corpus, implementación única **sin Tk**).
+  perfil vs. corpus, implementación única **sin Tk**), `dominios.py`
+  (dominios del perfil y de la oferta, regla C, sin Tk) y `dominios_ia.py`
+  (capa 2: la IA clasifica qué dominio pide cada aviso — la IA clasifica, la
+  regla decide).
 - Scripts de raíz = operaciones manuales del pipeline: `run_full_flow.py`,
-  `run_enriquecimiento.py`, `run_paso5.py`, `generar_evidencia_paso5.py`,
+  `run_enriquecimiento.py`, `run_paso5.py`, `run_dominios.py`,
+  `run_via_alternativa.py`, `generar_evidencia_paso5.py`,
   `verificar_evidencia.py`, `generar_revision_pendientes.py`, `clean_run.py`.
 - `tools/` = estado y medición (`corrida_medicion.py` y `limpiar_null.py`
   **escriben datos** en la BD; los `estado_*`/`comparar_*` son de lectura). Ojo:
@@ -103,12 +107,12 @@ caro de descubrir**; lo puntual vive en los handoffs.
   pendientes; su help es "Crear la base y aplicar migraciones").
 - Esquema por migraciones: `src/jobpulse_v15/migrations/0NN_*.sql`. Cambio de
   esquema = **archivo nuevo**; nunca `ALTER` manual ni editar una migración ya
-  aplicada. Versionado con `PRAGMA user_version` (actual: **31**).
+  aplicada. Versionado con `PRAGMA user_version` (actual: **33**).
   Al añadir una migración hay que actualizar las aserciones de versión
   hardcodeadas en `tests/test_migraciones.py` y `tests/test_pipeline_metricas.py`
   (busca la versión actual), o la suite falla.
 - **…y actualizar `docs/ESTRUCTURA_BD.md`** con cada cambio de BD (mapa
-  completo: 27 tablas, columnas, FK, índices y recuentos). Regenerar el
+  completo: 35 tablas, columnas, FK, índices y recuentos). Regenerar el
   listado con `… -X utf8 tools\esquema_bd.py` (solo lectura). Un esquema
   cambiado sin tocar ese doc deja a la siguiente sesión con el mapa viejo.
 - Si una migración tiene que **recrear una tabla** (cambiar un `CHECK`), SQLite
@@ -402,6 +406,23 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
     caso abierto de Abbott (su requisito del 80 % pasa de `no_confirmado` a
     `faltante` y su banda se topa en `revisar`). Ver
     `docs/PLAN_MEJORAS.md` §6.2.
+- **Regla C · matching holístico (DECIDIDO 2026-12-06)**: la decisión se toma
+  con **todo el contexto de la oferta × todo el contexto del CV**, no
+  requisito por requisito ni con una frase. *"El equivalente" no tiene un
+  valor global*: es un **concepto** (puede ser experiencia, formación no
+  universitaria —Certificación, diplomado—, una combinación, o un conjunto:
+  cursos + proyectos publicados + años de trabajo). Diseño de 3 capas +
+  firma: **(1)** perfil por **dominios** canónicos (`soporte-ti`,
+  `service-desk`, `networking`, `web-dev`…), **(2)** IA que lee aviso **y**
+  CV y devuelve **conceptos** con cita literal, **(3)** **regla** con
+  umbrales auditables, **(4)** **firma** solo para lo que no se puede
+  decidir. La IA **no decide**: clasifica. **Embeddings NO se reinstalan**
+  (§6.3 de `PLAN_MEJORAS`): sirven como mapa de dominios, no como juez.
+  Plan completo: `docs/PLAN_MEJORAS.md` §6.4.
+  - **Gotcha medido**: `matching.cumple_experience` hoy compara
+    `total_anos >= minimum` → cuenta años de *recepción de materiales* como
+    *soporte técnico*; las certificaciones (`certification`) y los proyectos
+    (`project`) **no tienen código canónico** y el motor **no los lee**.
 - **Viabilidad ≠ contratación**: `viabilidad.py` dice si el perfil **cumple lo
   que pide el aviso** (ajuste técnico 0-100 + banda). **Ser rechazado NO
   significa que el perfil no califique**: el reclutador decide por presupuesto,

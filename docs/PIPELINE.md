@@ -54,6 +54,18 @@ $py = ".\.venv\Scripts\python.exe"
 #   -> guarda la clasificación en `job_match_via_ia`; después hay que correr
 #      OTRA vez el paso 6 (corrida nueva) para que el motor la aplique.
 
+# 6-ter. DOMINIOS DE CADA OFERTA (regla C, opcional; también antes del paso 6)
+#   La IA lee el aviso COMPLETO y devuelve QUÉ dominio de trabajo pide
+#   (soporte-ti, desarrollo-software, logistica...) con años y cita literal.
+#   El motor (capa 3) los aplica SOLO a los requisitos cuya evidencia casa
+#   con la cita; si no casa, se resuelve por alias (capa 1). La IA clasifica;
+#   la regla decide; la IA nunca descarta.
+& $py -X utf8 -m jobpulse_v15 dominio ofertas  # ver lo clasificado
+& $py -X utf8 run_dominios.py                  # local (E2B) por defecto
+#    externa: --proveedor google --modelo gemini-2.5-flash --confirmar-externo
+#    ya clasificadas se saltan; --reclasificar las vuelve a consultar.
+#   -> guarda en `job_dominio` (anclado al text_hash); después: paso 6 nuevo.
+
 # 7. EVIDENCIA + verificación + hoja de revisión
 & $py -X utf8 generar_evidencia_paso5.py
 & $py -X utf8 verificar_evidencia.py        # exit 0 = TODO CUADRA
@@ -78,6 +90,11 @@ $py = ".\.venv\Scripts\python.exe"
   **antes** del paso 6: la clasificación se guarda en `job_match_via_ia` y la
   aplica la corrida **nueva** del Paso 5. La IA nunca descarta una vacante y
   la firma de la 2ª persona manda sobre ella.
+- Los **dominios de cada oferta** (paso 6-ter, regla C) también van **antes**
+  del paso 6: se guardan en `job_dominio` anclados al `text_hash` (si el aviso
+  cambia, dejan de aplicar). Solo se saltan los ya clasificados (`--reclasificar`
+  los reconsulta). **Primero** los dominios del PERFIL con
+  `jobpulse-v15 dominio asignar` (sin eso el motor no tiene años que comparar).
 
 ## Orquestador (equivalente a los pasos 2-7)
 

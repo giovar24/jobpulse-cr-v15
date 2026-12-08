@@ -46,15 +46,15 @@ class TestVersionDelEsquema(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         version = self.database.initialize()
 
-        self.assertEqual(version, 31)
+        self.assertEqual(version, 33)
         with self.database.connection() as connection:
             actual = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(actual, 31)
+        self.assertEqual(actual, 33)
 
     def test_inicializar_de_nuevo_no_cambia_nada(self):
         self.database.initialize()
 
-        self.assertEqual(self.database.initialize(), 31)
+        self.assertEqual(self.database.initialize(), 33)
 
 
 class TestMigracion017(unittest.TestCase):
@@ -101,11 +101,12 @@ class TestMigracion017(unittest.TestCase):
         self.assertEqual(
             niveles,
             {
-                "secundaria": 1,
-                "tecnico": 2,
-                "estudiante_avanzado": 3,
-                "universitaria": 4,
-                "posgrado": 5,
+                "secundaria": 2,
+                "tecnico": 4,
+                "estudiante_avanzado": 6,
+                "certificacion_profesional": 7,
+                "universitaria": 8,
+                "posgrado": 10,
             },
         )
 
@@ -347,7 +348,7 @@ class TestMigracion020(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         with self.database.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(version, 31)
+        self.assertEqual(version, 33)
 
     def test_las_skills_que_pedia_el_corpus(self):
         for variante in (
@@ -622,7 +623,7 @@ class TestMigracion023(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         with self.database.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(version, 31)
+        self.assertEqual(version, 33)
 
     def test_los_alias_apuntan_al_canonico_correcto(self):
         for variante, canonico in (
@@ -885,7 +886,7 @@ class TestMigracion025(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         with self.database.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(version, 31)  # la 027 (decisiones), la 028 (escalera), la 029 (huecos descartados), la 030 (tipos de empleo) y la 031 (via IA) van despues
+        self.assertEqual(version, 33)  # la 027 (decisiones), la 028 (escalera), la 029 (huecos descartados), la 030 (tipos de empleo) y la 031 (via IA) van despues
 
     def test_los_alias_apuntan_al_canonico_correcto(self):
         for variante, canonico in (
@@ -1029,7 +1030,7 @@ class TestMigracion026(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         with self.database.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(version, 31)
+        self.assertEqual(version, 33)
 
     def test_los_alias_apuntan_al_canonico_correcto(self):
         for variante, canonico in (
@@ -1191,7 +1192,7 @@ class TestMigracion027(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         with self.database.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(version, 31)
+        self.assertEqual(version, 33)
 
     def test_la_tabla_existe(self):
         with self.database.connection() as connection:
@@ -1304,29 +1305,32 @@ class TestMigracion028(unittest.TestCase):
     def test_la_base_nueva_llega_a_la_ultima_migracion(self):
         with self.database.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-        self.assertEqual(version, 31)
+        self.assertEqual(version, 33)
 
     def test_el_escalon_estudiante_avanzado_esta_entre_tecnico_y_universitario(self):
         niveles = self._niveles()
-        self.assertEqual(niveles["tecnico"], 2)
-        self.assertEqual(niveles["estudiante_avanzado"], 3)
-        self.assertEqual(niveles["universitaria"], 4)
-        self.assertEqual(niveles["posgrado"], 5)
+        self.assertEqual(niveles["tecnico"], 4)
+        self.assertEqual(niveles["estudiante_avanzado"], 6)
+        self.assertEqual(niveles["universitaria"], 8)
+        self.assertEqual(niveles["posgrado"], 10)
 
     def test_los_conceptos_educativos_suben_un_escalon(self):
-        self.assertEqual(self._nivel_concepto("bachelor"), 4)
-        self.assertEqual(self._nivel_concepto("master"), 5)
-        self.assertEqual(self._nivel_concepto("tecnico"), 2)
-        self.assertEqual(self._nivel_concepto("high school"), 1)
+        # ESCALA x2 (migracion 032, 2026-12-06): la escalera va a 2, 4, 6,
+        # (7 = certificacion profesional), 8, 10 para poder meter el escalon
+        # 3.5. El ORDEN es el mismo; solo se duplican los numeros.
+        self.assertEqual(self._nivel_concepto("bachelor"), 8)
+        self.assertEqual(self._nivel_concepto("master"), 10)
+        self.assertEqual(self._nivel_concepto("tecnico"), 4)
+        self.assertEqual(self._nivel_concepto("high school"), 2)
 
     def test_no_se_aplica_dos_veces(self):
         """Reabrir la base (esquema ya al dia) no vuelve a correr la escalera."""
         self.database.initialize()
         niveles = self._niveles()
-        self.assertEqual(niveles["universitaria"], 4)
-        self.assertEqual(niveles["posgrado"], 5)
-        self.assertEqual(self._nivel_concepto("bachelor"), 4)
-        self.assertEqual(self._nivel_concepto("master"), 5)
+        self.assertEqual(niveles["universitaria"], 8)
+        self.assertEqual(niveles["posgrado"], 10)
+        self.assertEqual(self._nivel_concepto("bachelor"), 8)
+        self.assertEqual(self._nivel_concepto("master"), 10)
 
     def test_no_toca_el_matching(self):
         """Es una migracion de DATOS: no crea ni cambia columnas de `job_match`."""
@@ -1337,6 +1341,112 @@ class TestMigracion028(unittest.TestCase):
             ]
         self.assertNotIn("nivel_efectivo", columnas)
         self.assertNotIn("education_status", columnas)
+
+
+class TestMigracion032Dominios(unittest.TestCase):
+    """Migracion 032: el perfil por DOMINIOS + el escalon 3.5.
+
+    Regla C (decidida el 2026-12-06, `docs/PLAN_MEJORAS.md` §6.4): el matching
+    evalua requisito por requisito y el perfil solo aportaba 4 categorias +
+    la SUMA total de anos. Eso producia un DATO FALSO (anos de recepcion de
+    materiales contados como soporte tecnico).
+    """
+
+    def setUp(self):
+        from jobpulse_v15.db import Database
+        import tempfile
+        from pathlib import Path
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db_path = str(Path(self.tmp.name) / "test.db")
+        self.database = Database(self.db_path)
+        self.database.initialize()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_la_base_nueva_llega_a_la_ultima_migracion(self):
+        with self.database.connection() as connection:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+        self.assertEqual(version, 33)
+
+    def test_las_tablas_de_dominios_existen(self):
+        with self.database.connection() as connection:
+            tablas = {
+                fila["name"]
+                for fila in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+        for tabla in (
+            "dominio",
+            "dominio_alias",
+            "profile_fact_dominio",
+            "job_dominio",
+            "dominio_grupo",
+            "dominio_grupo_miembro",
+        ):
+            self.assertIn(tabla, tablas)
+
+    def test_la_semilla_de_dominios_esta_cargada(self):
+        with self.database.connection() as connection:
+            n_dominios = connection.execute("SELECT COUNT(*) FROM dominio").fetchone()[0]
+            n_alias = connection.execute("SELECT COUNT(*) FROM dominio_alias").fetchone()[0]
+            n_grupos = connection.execute("SELECT COUNT(*) FROM dominio_grupo").fetchone()[0]
+        self.assertGreaterEqual(n_dominios, 20)
+        self.assertGreaterEqual(n_alias, 100)
+        self.assertGreaterEqual(n_grupos, 5)
+
+    def test_el_escalon_de_certificacion_profesional_esta_entre_avanzado_y_universitario(self):
+        """El escalon 3.5 (CCNA/CCNP/CCIE): no es universitario, pero el
+        mercado lo trata casi como un titulo."""
+        with self.database.connection() as connection:
+            niveles = {
+                fila["codigo"]: fila["orden"]
+                for fila in connection.execute(
+                    "SELECT codigo, orden FROM nivel_escala "
+                    "WHERE categoria='education'"
+                )
+            }
+        self.assertIn("certificacion_profesional", niveles)
+        self.assertGreater(
+            niveles["certificacion_profesional"], niveles["estudiante_avanzado"]
+        )
+        self.assertLess(
+            niveles["certificacion_profesional"], niveles["universitaria"]
+        )
+
+    def test_la_escala_conserva_el_orden(self):
+        with self.database.connection() as connection:
+            niveles = [
+                fila["orden"]
+                for fila in connection.execute(
+                    "SELECT orden FROM nivel_escala WHERE categoria='education' "
+                    "ORDER BY orden"
+                )
+            ]
+        self.assertEqual(niveles, sorted(niveles))
+        self.assertEqual(len(set(niveles)), len(niveles))
+
+    def test_no_toca_el_matching(self):
+        """Solo prepara el terreno: los estados del Paso 5 cambian con una
+        CORRIDA NUEVA, no con una migracion."""
+        with self.database.connection() as connection:
+            columnas = [
+                fila["name"]
+                for fila in connection.execute("PRAGMA table_info(job_match)")
+            ]
+            filas = connection.execute("SELECT COUNT(*) FROM job_match").fetchone()[0]
+        self.assertNotIn("dominio", columnas)
+        self.assertEqual(filas, 0)
+
+    def test_no_se_aplica_dos_veces(self):
+        with self.database.connection() as connection:
+            antes = connection.execute("SELECT COUNT(*) FROM dominio").fetchone()[0]
+        self.database.initialize()
+        with self.database.connection() as connection:
+            despues = connection.execute("SELECT COUNT(*) FROM dominio").fetchone()[0]
+        self.assertEqual(antes, despues)
 
 
 if __name__ == "__main__":

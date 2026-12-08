@@ -107,6 +107,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from jobpulse_v15 import areas
 from jobpulse_v15 import decisiones
+from jobpulse_v15 import dominios
 from jobpulse_v15 import idiomas
 from jobpulse_v15 import via_alternativa
 
@@ -170,13 +171,33 @@ PRIORIDAD_MOTIVOS = (
 
 # Escalera educativa (de menor a mayor). El escalon "estudiante avanzado" esta
 # entre el superior de ciclo corto y el titulo universitario: un hecho en curso
-# NO confiere titulo (regla de negocio 2026-11-08, R2). Los numeros son los
-# mismos que ``nivel_escala.orden`` y ``concepto.nivel_orden``.
-NIVEL_SECUNDARIA = 1
-NIVEL_SUPERIOR_CORTO = 2
-NIVEL_ESTUDIANTE_AVANZADO = 3
-NIVEL_UNIVERSITARIO = 4
-NIVEL_POSGRADO = 5
+# NO confiere titulo (regla de negocio 2026-11-08, R2).
+#
+# ESCALA x2 (migracion 032, 2026-12-06): los numeros son los mismos que
+# ``nivel_escala.orden`` y ``concepto.nivel_orden``, y esa tabla ahora esta
+# en ESCALA x2 para poder meter el escalon intermedio "certificacion
+# profesional superior" (3.5 -> 7). O sea:
+#
+#   2 secundaria              (antes 1)
+#   4 superior de ciclo corto (antes 2)
+#   6 estudiante avanzado     (antes 3)
+#   7 certificacion profesional SUPERIOR  <-- NUEVO (3.5)
+#   8 titulo universitario    (antes 4)
+#  10 posgrado                (antes 5)
+#
+# Por que el escalon 3.5: una certificacion profesional superior (CCNA, CCNP,
+# CCIE/CCNE, CompTIA) NO es un titulo universitario, pero el mercado la trata
+# casi como uno (decidido por el usuario el 2026-12-06). Sin el escalon, esas
+# certificaciones no cabian en NINGUN nivel y el motor no podia ponderarlas.
+#
+# La comparacion de niveles sigue siendo "mayor o igual", asi que el factor
+# x2 no cambia ninguna relacion: solo permite el punto medio.
+NIVEL_SECUNDARIA = 2
+NIVEL_SUPERIOR_CORTO = 4
+NIVEL_ESTUDIANTE_AVANZADO = 6
+NIVEL_CERTIFICACION_PROFESIONAL = 7
+NIVEL_UNIVERSITARIO = 8
+NIVEL_POSGRADO = 10
 
 # "Estudiante avanzado" = la mayor parte de la carrera finalizada: 80 % o mas
 # de los creditos (regla del usuario, referencia del sistema educativo de
@@ -1116,6 +1137,10 @@ class EvaluadorPaso5:
         self._niveles: dict[tuple[str, str], int | None] = {}
         self.facts = self._cargar_facts()
         self.total_anos = self._cargar_experiencia()
+        # DOMINIOS (regla C, capa 1): el perfil por dominios + los dominios
+        # que pide cada oferta. Permite comparar los anos de experiencia en
+        # el dominio que la oferta PIDE, no en la suma global.
+        self._cargar_dominios()
         self.requisitos_por_job = self._cargar_requisitos()
         self.idioma_aviso_por_job = self._cargar_idioma_aviso()
         self.textos_por_job = self._cargar_textos()
@@ -1176,6 +1201,207 @@ class EvaluadorPaso5:
             """
         ).fetchone()
         return row["numeric_value"] if row else None
+
+    # -- dominios (regla C, capa 1) ---------------------------------------
+    def _cargar_dominios(self) -> None:
+        """Carga el perfil POR DOMINIOS y los dominios que pide cada oferta.
+
+        Antes (migracion 032) el motor solo tenia la SUMA total de anos:
+        ``cumple_experience`` comparaba ``total_anos >= minimum``, asi que
+        contaba los 9 anos de *recepcion de materiales* como si fueran de
+        *soporte tecnico*. Eso no es una puntuacion: es un DATO FALSO.
+
+        Con dominios, los anos se comparan en el dominio que la OFERTA
+        PIDE. Si el aviso no declara ningun dominio (o el perfil no tiene
+        dominios asignados), se mantiene el comportamiento anterior (la
+        suma total): **nunca se pierde informacion por no tener dominios**.
+        """
+        self.anios_por_dominio = dominios.anios_por_dominio(self.connection)
+        self.dominios_por_oferta = dominios.dominios_de_oferta(self.connection)
+        self._aliases_dominio = dominios.cargar_aliases(self.connection)
+        # GRUPOS (campos de mercado): el mapa de dominios es mas fino que el
+        # mercado ("soporte-ti" + "service-desk" = atencion de usuario). Sin
+        # agrupar, el motor penaliza por la artificialidad del mapa.
+        self.grupos_dominio = dominios.cargar_grupos(self.connection)
+        self.anios_por_grupo = dominios.anios_por_grupo(
+            self.anios_por_dominio, self.grupos_dominio
+        )
+        # Inversa: que grupos contienen cada dominio.
+        self.grupos_de_dominio: dict[str, list[str]] = {}
+        for codigo, grupo in self.grupos_dominio.items():
+            miembros = grupo.get("miembros")
+            if miembros is None:
+                miembros = {d: 1.0 for d in grupo.get("primarios", [])}
+                for par in grupo.get("secundarios", []):
+                    if isinstance(par, (tuple, list)) and len(par) == 2:
+                        miembros[par[0]] = float(par[1])
+            for dominio in miembros:
+                self.grupos_de_dominio.setdefault(dominio, []).append(codigo)
+
+    def _anos_en_dominios(self, dominios_pedidos: Sequence[str]) -> float:
+        """Años del perfil que cubren los dominios pedidos.
+
+        Se compara el dominio EXACTO y los GRUPOS a los que pertenece (con
+        su peso). El maximo gana: si el aviso pide "desktop support" y el
+        perfil tiene 6.5 anos de soporte-ti + 3.3 de service-desk (ambos en
+        el grupo `soporte-usuario`), el perfil llega a 9.8 anos utiles.
+        """
+        mejor = 0.0
+        for dominio in dominios_pedidos:
+            directo = float(self.anios_por_dominio.get(dominio, 0.0))
+            mejor = max(mejor, directo)
+            for grupo in self.grupos_de_dominio.get(dominio, []):
+                mejor = max(mejor, float(self.anios_por_grupo.get(grupo, 0.0)))
+        return mejor
+
+    def dominios_de_requisito(self, requisito: Requisito, job_id: str) -> list[str]:
+        """Dominios que nombra UN requisito de experiencia concreto.
+
+        Se busca primero en la EVIDENCIA del requisito (la frase literal que
+        nombra los anos: "2+ years of technical support"), que es donde esta
+        la informacion precisa. Solo si ahi no hay nada se recurre a los
+        dominios guardados para la oferta o al texto completo.
+
+        OJO (regla C, capa 3): cuando hay dominios GUARDADOS por la IA, no
+        se usan todos para todos los requisitos. Cada dominio guardado lleva
+        su `cita` (la frase literal del aviso que lo sostiene) y su `peso`.
+        Un dominio SOLO aplica a un requisito si su cita coincide con la
+        EVIDENCIA de ese requisito (o la evidencia nombra el dominio). Asi
+        un aviso que pide "logistica" (peso 1.0) y "atencion-cliente"
+        (peso 0.6, citado en otra frase) no hace que CADA requisito de
+        experiencia se evalue contra los dos dominios.
+        """
+        return [
+            str(item["dominio"])
+            for item in self.dominios_item_requisito(requisito, job_id)
+        ]
+
+    def dominios_item_requisito(
+        self, requisito: Requisito, job_id: str
+    ) -> list[Mapping[str, Any]]:
+        """Como ``dominios_de_requisito``, pero con los DATOS del dominio.
+
+        Devuelve los items completos (dominio, peso, minimo_anos, cita) para
+        que la regla pueda usar el minimo de anos que la IA leyo en el texto.
+        """
+        guardados = self.dominios_por_oferta.get(job_id) or []
+        evidencia = requisito.evidence or ""
+
+        if guardados:
+            casados = self._dominios_casados_con_requisito(guardados, evidencia)
+            if casados:
+                return list(casados)
+            # La IA guardo dominios pero ninguno casa con ESTE requisito:
+            # su clasificacion es del aviso COMPLETO y este requisito puede
+            # nombrar un area que no clasifico. Se resuelve la EVIDENCIA por
+            # alias (la capa 1, determinista). NUNCA se cae a la suma total
+            # (ese es el bug que la regla C corrije).
+
+        if evidencia:
+            encontrados = dominios.resolver(evidencia, self._aliases_dominio)
+            if encontrados:
+                return [
+                    {"dominio": d, "peso": p, "minimo_anos": None, "cita": ""}
+                    for d, p in sorted(encontrados.items(), key=lambda i: -i[1])
+                ]
+        return []
+
+    def _dominios_casados_con_requisito(
+        self, guardados: Sequence[Mapping[str, Any]], evidencia: str
+    ) -> list[Mapping[str, Any]]:
+        """Dominios guardados que APLICA a un requisito, por su cita.
+
+        Criterio (del mas fuerte al mas debil):
+
+        1. La CITA del dominio aparece dentro de la EVIDENCIA del requisito
+           (o al reves): es el mismo texto -> casan.
+        2. La EVIDENCIA nombra el dominio por alias: "desktop support" con
+           `soporte-ti` guardado -> casan (la IA y el alias coinciden).
+        3. La CITA del dominio aparece en el texto COMPLETO del requisito
+           (p.ej. un requisito sin evidencia propia pero cuya `value_text`
+           incluye la frase): casan.
+        """
+        if not evidencia:
+            return []
+        ev = dominios.normalizar_evidencia(evidencia)
+        casados: list[Mapping[str, Any]] = []
+        for item in guardados:
+            dominio = str(item.get("dominio") or "")
+            if not dominio:
+                continue
+            cita = dominios.normalizar_evidencia(str(item.get("cita") or ""))
+            if cita and (cita in ev or ev in cita):
+                casados.append(item)
+                continue
+            # El alias del dominio aparece en la evidencia del requisito.
+            alias_peso = dominios.resolver(
+                evidencia, self._aliases_dominio, minimo_peso=0.3
+            )
+            if dominio in alias_peso:
+                casados.append(item)
+        return casados
+
+    def cumple_experience_en_dominio(
+        self,
+        minimum: float | None,
+        dominios_pedidos: Sequence[str] | Sequence[Mapping[str, Any]],
+    ):
+        """Cumple el requisito de experiencia EN EL DOMINIO QUE PIDE la oferta.
+
+        Devuelve:
+          * ``True``: hay anos suficientes en AL MENOS uno de los dominios
+            pedidos (o, si el aviso no declara dominio, en la suma total).
+          * ``False``: hay informacion suficiente y NO alcanza (el CV tiene
+            anos en el dominio, pero menos de los pedidos) -> "no cumple".
+          * ``"no_verificable"``: no se puede afirmar (sin datos).
+
+        La diferencia con la version anterior es el MOTIVO: con dominios, un
+        "2+ years of technical support" se cumple (o no) por los anos de
+        SOPORTE, no por los anos totales.
+
+        ``dominios_pedidos`` admite codigos sueltos o los items completos
+        (con ``minimo_anos``). Cuando traen item, se usa el minimo MAS
+        ESTRICTO entre el del requisito y el que la IA leyo en el texto: los
+        dos describen el MISMO requisito, y quedarse con el mas blando seria
+        subevaluar la exigencia de la oferta.
+        """
+        if minimum is None:
+            return "no_verificable"
+        if not self.anios_por_dominio:
+            # El perfil no tiene dominios asignados: comportamiento anterior.
+            return self.cumple_experience(minimum)
+        if not dominios_pedidos:
+            # El aviso no declara dominio: no se puede acotar -> suma total.
+            return self.cumple_experience(minimum)
+
+        codigos: list[str] = []
+        minimo_efectivo = float(minimum)
+        for item in dominios_pedidos:
+            if isinstance(item, Mapping):
+                codigo = str(item.get("dominio") or "")
+                propio = item.get("minimo_anos")
+                if propio is not None:
+                    try:
+                        valor = float(propio)
+                    except (TypeError, ValueError):
+                        valor = 0.0
+                    if valor > minimo_efectivo:
+                        minimo_efectivo = valor
+            else:
+                codigo = str(item)
+            if codigo:
+                codigos.append(codigo)
+
+        if not codigos:
+            return self.cumple_experience(minimum)
+
+        mejor = self._anos_en_dominios(codigos)
+        if mejor <= 0:
+            # El aviso pide un dominio en el que el perfil no tiene NINGUN
+            # hecho. Ojo: esto NO es "no cumple" (el perfil puede tener
+            # experiencia que no esta mapeada a un dominio) -> no verificable.
+            return "no_verificable"
+        return mejor >= minimo_efectivo
 
     def _cargar_requisitos(self) -> dict[str, list[Requisito]]:
         por_job: dict[str, list[Requisito]] = {}
@@ -1822,7 +2048,13 @@ class EvaluadorPaso5:
                     ok = False
                     motivos.append(MOTIVO_EDUCACION_NO_CUMPLE)
             elif categoria == "experience":
-                ok = self.cumple_experience(req.minimum)
+                # REGLA C: los anos se comparan en el DOMINIO que nombra el
+                # REQUISITO ("2+ years of technical support" -> anos de
+                # soporte TI), no en la suma total. Sin dominios, se usa la
+                # suma (comportamiento anterior: nunca se pierde informacion).
+                ok = self.cumple_experience_en_dominio(
+                    req.minimum, self.dominios_item_requisito(req, job_id)
+                )
             elif categoria == "license":
                 # Licencia: si el perfil no registra ninguna, NO se puede
                 # afirmar que no la tenga -> 'no_verificable' (misma regla

@@ -164,6 +164,150 @@ def _cmd_decision_list(repository: Repository, args) -> None:
     print("\n%d decision(es)." % len(filas))
 
 
+def _cmd_dominio_list(repository: Repository, args) -> None:
+    """Muestra los dominios del perfil y los anos por dominio (regla C)."""
+    from jobpulse_v15 import dominios as dom
+
+    with repository.database.connection() as connection:
+        hay_tabla = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dominio'"
+        ).fetchone()
+        if not hay_tabla:
+            raise ValueError(
+                "La base no tiene la tabla 'dominio' (migracion 032): "
+                "actualiza el esquema con 'jobpulse-v15 init-db'."
+            )
+        anios = dom.anios_por_dominio(connection)
+        hechos = dom.hechos_por_dominio(connection)
+        nombres = {
+            str(f["codigo"]): str(f["nombre"])
+            for f in connection.execute("SELECT codigo, nombre FROM dominio")
+        }
+
+    if not hechos:
+        print(
+            "El perfil no tiene hechos asignados a dominios.\n"
+            "Ejecuta: jobpulse-v15 dominio asignar"
+        )
+        return
+
+    print("DOMINIOS DEL PERFIL (%d con hechos)\n" % len(hechos))
+    print("%-24s %-10s %-9s %s" % ("dominio", "nombre", "anos", "hechos"))
+    for codigo, lista in sorted(
+        hechos.items(), key=lambda item: -anios.get(item[0], 0.0)
+    ):
+        categorias: dict[str, int] = {}
+        for h in lista:
+            categorias[h["category"]] = categorias.get(h["category"], 0) + 1
+        resumen = ", ".join(
+            "%s x%d" % (cat, n) for cat, n in sorted(categorias.items())
+        )
+        print(
+            "%-24s %-10s %-9s %s"
+            % (
+                codigo,
+                (nombres.get(codigo) or "")[:10],
+                ("%.2f" % anios.get(codigo, 0.0)) if codigo in anios else "-",
+                resumen,
+            )
+        )
+
+    if getattr(args, "hechos", False):
+        print("\nHECHOS POR DOMINIO")
+        for codigo, lista in sorted(hechos.items()):
+            print("\n  %s (%s)" % (codigo, nombres.get(codigo) or ""))
+            for h in lista:
+                extra = ""
+                if h["anos"] is not None:
+                    extra = " | %.2f anos" % h["anos"]
+                print(
+                    "    [%-14s] %s%s"
+                    % (h["category"], (h["value_text"] or h["value_code"])[:70], extra)
+                )
+
+    print(
+        "\nCon esto, un requisito como '2+ years of technical support' se "
+        "compara\ncon los anos de SOPORTE TI, no con la suma total de anos."
+    )
+
+
+def _cmd_dominio_asignar(repository: Repository, args) -> None:
+    """Asigna los hechos del perfil a sus dominios, por alias."""
+    from jobpulse_v15 import dominios as dom
+
+    with repository.database.connection() as connection:
+        hay_tabla = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dominio'"
+        ).fetchone()
+        if not hay_tabla:
+            raise ValueError(
+                "La base no tiene la tabla 'dominio' (migracion 032): "
+                "actualiza el esquema con 'jobpulse-v15 init-db'."
+            )
+        resumen = dom.asignar_todo(
+            connection, sobrescribir=bool(getattr(args, "sobrescribir", False))
+        )
+        connection.commit()
+        anios = dom.anios_por_dominio(connection)
+
+    print("Asignaciones por categoria:")
+    for categoria, n in sorted(resumen.items()):
+        print("  %-16s %d" % (categoria, n))
+    if not resumen:
+        print("  (ninguna: los hechos no mencionan ningun dominio conocido)")
+        return
+    print("\nAnos por dominio:")
+    for codigo, valor in sorted(anios.items(), key=lambda item: -item[1]):
+        print("  %-24s %.2f anos" % (codigo, valor))
+    print(
+        "\nAhora el paso 5 compara los anos en el dominio que pide cada aviso."
+    )
+
+
+def _cmd_dominio_ofertas(repository: Repository, args) -> None:
+    """Muestra los dominios que pide cada oferta (capa 2, clasificados por IA)."""
+    from jobpulse_v15 import dominios as dom
+
+    with repository.database.connection() as connection:
+        hay_tabla = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_dominio'"
+        ).fetchone()
+        if not hay_tabla:
+            raise ValueError(
+                "La base no tiene la tabla 'job_dominio' (migracion 032): "
+                "actualiza el esquema con 'jobpulse-v15 init-db'."
+            )
+        por_oferta = dom.dominios_de_oferta(connection)
+
+    job_id = getattr(args, "job", None)
+    if job_id:
+        por_oferta = {j: v for j, v in por_oferta.items() if j == job_id}
+
+    if not por_oferta:
+        print("No hay ofertas con dominios clasificados todavia.")
+        print("Para clasificar con la IA: python run_dominios.py")
+        return
+
+    print("Ofertas con dominios clasificados: %d\n" % len(por_oferta))
+    limite = int(getattr(args, "limite", 50) or 50)
+    for jid, items in sorted(por_oferta.items())[:limite]:
+        resumen = ", ".join(
+            "%s%s"
+            % (
+                i["dominio"],
+                ("(%g)" % i["minimo_anos"]) if i["minimo_anos"] else "",
+            )
+            for i in items
+        )
+        print("  %-52s %s" % (jid, resumen))
+    if len(por_oferta) > limite:
+        print("  ... (%d mas; usa --limite)" % (len(por_oferta) - limite))
+    print(
+        "\nLa IA CLASIFICA el texto; la REGLA decide. "
+        "Corrida nueva del Paso 5 para aplicar: run_paso5.py"
+    )
+
+
 def _cmd_via_list(repository: Repository, args) -> None:
     """Muestra los casos abiertos y su clasificacion de via alternativa (IA)."""
     from jobpulse_v15 import via_alternativa
@@ -1108,6 +1252,44 @@ def main() -> int:
     )
     via_list.add_argument("--job", help="Mostrar solo un aviso.")
 
+    dominio = commands.add_parser(
+        "dominio",
+        help="Dominios del perfil (regla C: comparar por dominio, no por suma).",
+    )
+    dominio_commands = dominio.add_subparsers(dest="dominio_command", required=True)
+    dominio_list = dominio_commands.add_parser(
+        "list",
+        help="Listar los dominios del perfil y los anos por dominio.",
+    )
+    dominio_list.add_argument(
+        "--hechos",
+        action="store_true",
+        help="Mostrar tambien los hechos que hay en cada dominio.",
+    )
+    dominio_asignar = dominio_commands.add_parser(
+        "asignar",
+        help="Asignar los hechos del perfil a sus dominios (por alias).",
+    )
+    dominio_asignar.add_argument(
+        "--sobrescribir",
+        action="store_true",
+        help="Borrar las asignaciones actuales antes de recalcular.",
+    )
+    dominio_ofertas = dominio_commands.add_parser(
+        "ofertas",
+        help="Listar los dominios que pide cada oferta (clasificados por IA).",
+    )
+    dominio_ofertas.add_argument(
+        "--job",
+        help="Mostrar solo esta oferta.",
+    )
+    dominio_ofertas.add_argument(
+        "--limite",
+        type=int,
+        default=50,
+        help="Maximo de ofertas a mostrar (por defecto 50).",
+    )
+
     quality = commands.add_parser(
         "quality", help="Consultar la calidad de datos de la base v1.5."
     )
@@ -1845,6 +2027,21 @@ def main() -> int:
             elif args.command == "via" and args.via_command == "list":
                 try:
                     _cmd_via_list(repository, args)
+                except ValueError as exc:
+                    parser.error(str(exc))
+            elif args.command == "dominio" and args.dominio_command == "list":
+                try:
+                    _cmd_dominio_list(repository, args)
+                except ValueError as exc:
+                    parser.error(str(exc))
+            elif args.command == "dominio" and args.dominio_command == "asignar":
+                try:
+                    _cmd_dominio_asignar(repository, args)
+                except ValueError as exc:
+                    parser.error(str(exc))
+            elif args.command == "dominio" and args.dominio_command == "ofertas":
+                try:
+                    _cmd_dominio_ofertas(repository, args)
                 except ValueError as exc:
                     parser.error(str(exc))
             elif args.command == "decision" and args.decision_command == "list":

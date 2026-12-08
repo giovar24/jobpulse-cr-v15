@@ -302,7 +302,13 @@ def _evaluar_requisito(
                 motivo = MOTIVO_EDUCACION_ALTERNATIVA
                 con_alternativa = True
     elif categoria == "experience":
-        resultado = evaluador.cumple_experience(requisito.minimum)
+        # REGLA C: los anos se comparan en el DOMINIO que nombra el
+        # REQUISITO, no en la suma total (misma regla que el Paso 5 -> el
+        # veredicto auditable y la viabilidad no pueden discrepar).
+        resultado = evaluador.cumple_experience_en_dominio(
+            requisito.minimum,
+            evaluador.dominios_item_requisito(requisito, job_id or ""),
+        )
         if resultado is True:
             estado = ESTADO_CUMPLE
         elif resultado == "no_verificable":
