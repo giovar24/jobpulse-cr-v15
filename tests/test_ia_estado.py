@@ -86,6 +86,13 @@ class TestSinDato:
         assert ie._sin_dato("salary", _fila(salary_raw="₡1 - ₡1"))
         assert not ie._sin_dato("salary", _fila(salary_raw="$30,000 USD"))
 
+    def test_salary_de_relleno_variante_no_es_dato(self):
+        """La regla es la MISMA del extractor (`salario.es_salario_de_relleno`)."""
+        assert ie._sin_dato("salary", _fila(salary_raw="₡111 - ₡111"))
+        assert ie._sin_dato("salary", _fila(salary_raw="₡1 - ₡2"))
+        # un rango real (4+ cifras) NO es relleno
+        assert not ie._sin_dato("salary", _fila(salary_raw="₡1000 - ₡2000"))
+
     def test_languages_exige_nivel_cefr(self):
         assert ie._sin_dato(
             "languages",
@@ -183,6 +190,66 @@ class TestResumen:
         fallo = ie.evaluar_ia(antes, antes, {"error": "x"})
         assert "[OK]" in ie.resumen_linea(ok)
         assert "[FALLO]" in ie.resumen_linea(fallo)
+
+
+class TestPredicadoLanguages:
+    """`languages` lleno pero SIN idioma real sigue siendo un hueco.
+
+    Medido 2026-12-09: 3 avisos con `languages` contaminado (lenguajes de
+    programacion, "American English", lugares) quedaban sin requisito de
+    idioma para siempre: el motor ignora en silencio lo que no es un idioma.
+
+    El SQL usa la funcion `ES_IDIOMA` (la MISMA regla canonica que el
+    Python) para que el contador y el extractor no puedan discrepar.
+    """
+
+    def _ids_hueco(self, languages):
+        import sqlite3
+
+        con = sqlite3.connect(":memory:")
+        con.row_factory = sqlite3.Row
+        con.create_function(
+            "ES_IDIOMA", 1, ie._es_idioma_sql, deterministic=True
+        )
+        con.execute("CREATE TABLE jobs (job_id TEXT, languages TEXT)")
+        con.execute("INSERT INTO jobs VALUES (?, ?)", ("J-1", languages))
+        sql = ie.SECUNDARIOS["languages"]
+        ids = [r["job_id"] for r in con.execute(f"SELECT job_id FROM jobs WHERE {sql}")]
+        con.close()
+        return ids
+
+    def test_vacio_es_hueco(self):
+        assert self._ids_hueco(None) == ["J-1"]
+        assert self._ids_hueco("{}") == ["J-1"]
+
+    def test_los_lenguajes_de_programacion_son_hueco(self):
+        assert self._ids_hueco('{"Python": "B1", "Java": "B1"}') == ["J-1"]
+
+    def test_los_lugares_son_hueco(self):
+        assert self._ids_hueco('{"grecia": "nativo"}') == ["J-1"]
+
+    def test_un_idioma_real_no_es_hueco(self):
+        assert self._ids_hueco('{"ingles": "B2"}') == []
+        assert self._ids_hueco('{"espanol": "nativo"}') == []
+
+    def test_el_acentuado_de_ane_no_es_hueco(self):
+        """ANE escribe "español"; la variante canonica es "espanol"."""
+        assert self._ids_hueco('{"español": "nativo"}') == []
+
+    def test_coincide_con_el_python(self):
+        from jobpulse_v15 import ia_enrichment as iae
+
+        for languages in (
+            None,
+            "{}",
+            '{"Python": "B1"}',
+            '{"grecia": "nativo"}',
+            '{"ingles": "B2"}',
+            '{"español": "nativo"}',
+        ):
+            sql_hueco = bool(self._ids_hueco(languages))
+            py_hueco = not iae._languages_utiles(languages)
+            assert sql_hueco == py_hueco, languages
 
 
 def test_snapshot_real_no_revienta():

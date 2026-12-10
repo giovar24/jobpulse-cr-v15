@@ -393,6 +393,135 @@ class TestPuertaSalario(unittest.TestCase):
         }))
 
 
+class TestSalarioDeRelleno(unittest.TestCase):
+    """El rango "₡1 - ₡1" de ANE NO es un salario: no se extrae ni se guarda.
+
+    Medido 2026-12-09 en la BD real: 19 avisos quedaron con `salary_min`
+    entre 1 y 111 porque el EXTRACTOR consultaba al modelo (el `salary_raw`
+    era truthy) y el modelo respondia `salary_min=1`. El contador ya sabia
+    que era relleno; el extractor no.
+    """
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = str(Path(self.temp_dir.name) / "test.db")
+        self.database = Database(self.db_path)
+        self.database.initialize()
+        self.repo = Repository(self.database)
+        self.repo.register_platform("test", "Test", "directos")
+        self.repo.register_site(
+            "test-site", "test", "Sitio test",
+            "https://example.test/jobs", run_groups=("all",),
+        )
+        self.cliente = FakeIAClient()
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _job(self, job_id, salary_raw, description="Puesto de trabajo."):
+        self.repo.save_job(
+            {
+                "job_id": job_id, "title": "Puesto ANE",
+                "company": "Test Corp", "country": "CR",
+                "city": "Heredia", "region": "Heredia",
+                "work_mode": "onsite", "date_published": "2026-10-21",
+                "description_raw": description,
+                "salary_raw": salary_raw,
+            },
+            site_id="test-site", source_job_id=job_id,
+            source_url=f"https://example.test/jobs/{job_id}",
+        )
+
+    def _run(self):
+        with patch.object(iae, "get_ia_client", return_value=self.cliente):
+            return asyncio.run(iae.run_ia_enrichment(
+                db_path=self.db_path, limit=50, only_critical=False,
+            ))
+
+    def test_el_rango_de_relleno_no_dispara_el_prompt(self):
+        self._job("R-1", "₡1 - ₡1")
+        self._run()
+        self.assertNotIn(iae.SALARY_PROMPT, self.cliente.prompts_pedidos)
+        job = self.repo.get_job("R-1")
+        self.assertIsNone(job["salary_min"])
+
+    def test_el_rango_de_relleno_no_hace_pendiente_el_aviso(self):
+        """La puerta de seleccion usa la MISMA regla que la del prompt."""
+        self.assertFalse(iae.needs_secondary_enrichment({
+            "skills": ["SQL"], "languages": {"ingles": "B2"},
+            "employment_type": "Full-time",
+            "salary_min": None, "salary_raw": "₡1 - ₡1",
+            "description_raw": "Puesto sin declaracion de salario.",
+        }))
+
+    def test_un_salario_real_si_se_extrae(self):
+        self._job(
+            "R-2", "₡1000 - ₡2000",
+            "Puesto. Compensation: ₡ 1,000,000 CRC per month.",
+        )
+        self._run()
+        self.assertIn(iae.SALARY_PROMPT, self.cliente.prompts_pedidos)
+        self.assertIsNotNone(self.repo.get_job("R-2")["salary_min"])
+
+
+class TestPuertaLanguages(unittest.TestCase):
+    """`languages` lleno de basura NO es un dato de idioma: se re-extrae.
+
+    Medido 2026-12-09: 3 avisos quedaron con `languages` contaminado
+    (lenguajes de programacion de Elempleo; "American English" de Indeed;
+    "grecia"/"costa rica" de Workday). El guard viejo ("if not languages")
+    los dejaba sin requisito de idioma PARA SIEMPRE, aunque su texto dijera
+    "English B2".
+    """
+
+    def test_los_lenguajes_de_programacion_no_cuentan(self):
+        self.assertEqual(
+            iae._languages_utiles({"Python": "B1", "Java": "B1"}), {}
+        )
+
+    def test_los_lugares_no_cuentan(self):
+        self.assertEqual(
+            iae._languages_utiles({"grecia": "nativo", "costa rica": "nativo"}),
+            {},
+        )
+
+    def test_un_idioma_real_si_cuenta(self):
+        self.assertEqual(
+            iae._languages_utiles({"ingles": "B2"}), {"ingles": "B2"}
+        )
+
+    def test_acepta_el_json_crudo_de_la_bd(self):
+        """Lo que llega de la columna es texto JSON, no un dict."""
+        self.assertEqual(
+            iae._languages_utiles('{"ingles": "B2"}'), {"ingles": "B2"}
+        )
+        self.assertEqual(
+            iae._languages_utiles('{"Python": "B1"}'), {}
+        )
+
+    def test_el_acentuado_de_ane_si_cuenta(self):
+        """ANE escribe "español" con acento; la variante canonica es sin acento."""
+        self.assertEqual(
+            iae._languages_utiles('{"español": "nativo"}'), {"espanol": "nativo"}
+        )
+
+    def test_needs_secondary_re_extrae_el_idioma_contaminado(self):
+        self.assertTrue(iae.needs_secondary_enrichment({
+            "skills": ["SQL"], "languages": {"Python": "B1", "Java": "B1"},
+            "employment_type": "Full-time",
+            "salary_min": 1000000, "salary_raw": None,
+            "description_raw": "Requiere English B2.",
+        }))
+
+    def test_needs_secondary_no_re_extrae_un_idioma_real(self):
+        self.assertFalse(iae.needs_secondary_enrichment({
+            "skills": ["SQL"], "languages": {"ingles": "B2"},
+            "employment_type": "Full-time",
+            "salary_min": 1000000, "salary_raw": None,
+            "description_raw": "Requiere English B2.",
+        }))
+
+
 class TestCiudadDevueltaPorLaIA(unittest.TestCase):
     """La IA tambien devuelve basura: una planta no es una ciudad."""
 

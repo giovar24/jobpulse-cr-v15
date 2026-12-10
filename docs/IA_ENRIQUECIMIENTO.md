@@ -25,6 +25,26 @@ BD jobs ──> ia_enrichment.run_ia_enrichment ──> IAClient (OpenAI-compat)
   (solo idiomas que la taxonomía reconoce, con clave canónica: se descartan
   `Python`, `HTML`, `Grecia`…).
 
+### Dos puertas que miran el DATO, no el campo (corregido el 2026-12-10)
+
+Ambas reglas viven en el código como **fuente única**, y las usan el
+extractor **y** el contador de huecos (`ia_estado`), para que no puedan
+discrepar:
+
+| Puerta | Regla | Qué evita |
+|---|---|---|
+| **Salario** | `salario.es_salario_de_relleno(raw)` | El rango de relleno de ANE (`₡1 - ₡1`, `₡111 - ₡111`, `₡1 - ₡2`) **no** dispara el prompt: el modelo respondía `salary_min=1` y la basura quedaba guardada (18 avisos medidos). Un rango real (`₡852950 - ₡1758295`) sí se extrae. |
+| **Idiomas** | `ia_enrichment._languages_utiles(languages)` | La puerta mira si hay un **IDIOMA REAL**, no si el campo está lleno: un `languages` con lenguajes de programación (`Python`, `Java`) o con **lugares** (`grecia`, `costa rica`) no es un dato de idioma, y el motor lo ignoraba en silencio. Con la puerta vieja («if not languages») 3 avisos quedaron sin requisito de idioma **para siempre**, aunque su texto dijera «English B2». |
+
+> El predicado SQL del contador usa la función SQLite `ES_IDIOMA`, que
+> llama a la **misma** función canónica que el Python
+> (`idiomas.nombre_idioma_a_variante`): ANE escribe «español» con acento y
+> la variante canónica es «espanol». Medido: SQL y Python coinciden en los
+> 697 avisos.
+
+Los datos basura que ya estaban guardados se limpiaron con la migración
+**034** (`docs/ESTRUCTURA_BD.md` §4.10).
+
 ## Arranque del servidor
 
 | Modo | Qué hacer |

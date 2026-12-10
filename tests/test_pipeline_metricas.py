@@ -375,7 +375,7 @@ class TestEsquema(Base):
         base = Database(self.db_path)
         avisos = []
         version = pipeline_metricas.asegurar_esquema(base, avisos.append)
-        self.assertEqual(version, 33)
+        self.assertEqual(version, 34)
         # Ya estaba migrada: no avisa.
         self.assertEqual(avisos, [])
 
@@ -390,10 +390,10 @@ class TestEsquema(Base):
 
         avisos = []
         version = pipeline_metricas.asegurar_esquema(Database(viejo), avisos.append)
-        self.assertEqual(version, 33)
+        self.assertEqual(version, 34)
         self.assertTrue(avisos)
-        # El aviso nombra la ultima migracion aplicada (la 033).
-        self.assertIn("33", avisos[0])
+        # El aviso nombra la ultima migracion aplicada (la 034).
+        self.assertIn("34", avisos[0])
 
 
 if __name__ == "__main__":

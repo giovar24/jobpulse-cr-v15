@@ -270,3 +270,43 @@ def predicado_sql_hueco() -> str:
         "COALESCE(description_raw,'') || ' ' || COALESCE(requirements_raw,''))"
         ")"
     )
+
+
+# ─── El salario de RELLENO (no es un dato) ───
+#
+# ANE publica el rango "₡1 - ₡1" en casi todos sus avisos: es un MARCADOR
+# de posicion, no una compensacion. Antes el contador (``ia_estado``) lo
+# sabia (``_RE_SALARIO_FALSO``) pero el EXTRACTOR no: como ``salary_raw``
+# era truthy, se consultaba al modelo, que respondia ``salary_min=1`` y el
+# valor basura quedaba guardado en ``jobs.salary_min`` (18 avisos de ANE
+# medidos en la BD real el 2026-12-09; la migracion 034 los limpio).
+#
+# La regla vive AQUI (modulo de la fuente unica del salario) para que el
+# contador y el extractor no puedan discrepar: el mismo patron decide en los
+# dos lados.
+#
+# Que se considera relleno: un rango en colones/dolares/euros cuyo MINIMO
+# es un numero de un digito (o de menos de tres cifras). "₡1 - ₡1",
+# "₡111 - ₡111" y "₡1 - ₡2" son relleno. "₡1000 - ₡2000" NO lo es: son
+# mil colones, una cifra real (aunque modesta).
+_RE_RANGO_RELLENO = re.compile(
+    r"^[₡$€]?\s*(\d{1,3})\s*[-–—]\s*[₡$€]?\s*(\d{1,3})\s*$"
+)
+
+
+def es_salario_de_relleno(salary_raw: Optional[str]) -> bool:
+    """True si el ``salary_raw`` es un MARCADOR, no una compensacion real.
+
+    "₡1 - ₡1" (y sus variantes "₡111 - ₡111", "₡1 - ₡2") no son un dato:
+    ningun puesto paga 1 colon. El valor no debe extraerse ni guardarse.
+
+    OJO: un rango con minimo de 4+ cifras SI es real ("₡1000 - ₡2000").
+    Solo se descarta el relleno de hasta tres cifras.
+    """
+    if not salary_raw:
+        return False
+    match = _RE_RANGO_RELLENO.match(str(salary_raw).strip())
+    if match is None:
+        return False
+    # Ambas cifras del rango son de tres cifras o menos: relleno.
+    return len(match.group(1)) <= 3 and len(match.group(2)) <= 3

@@ -149,6 +149,40 @@ class TestContextoSalario(unittest.TestCase):
         self.assertEqual(salario.contexto_salario(texto), texto.strip())
 
 
+class TestSalarioDeRelleno(unittest.TestCase):
+    """El rango "₡1 - ₡1" de ANE es un MARCADOR, no una compensacion.
+
+    Medido 2026-12-09 en la BD real: 19 avisos quedaron con `salary_min`
+    entre 1 y 111 porque el EXTRACTOR consultaba al modelo (el `salary_raw`
+    era truthy) y el modelo respondia `salary_min=1`. El contador ya sabia
+    que era relleno; el extractor no. La regla vive en este modulo (fuente
+    unica) para que los dos no puedan discrepar.
+    """
+
+    def test_reconoce_el_rango_de_relleno_de_ane(self):
+        for texto in (
+            "₡1 - ₡1",
+            "₡111 - ₡111",
+            "₡1 - ₡2",
+            "₡1-₡1",
+            "₡ 1 - ₡ 1",
+        ):
+            with self.subTest(texto=texto):
+                self.assertTrue(salario.es_salario_de_relleno(texto))
+
+    def test_un_salario_real_no_es_relleno(self):
+        for texto in (
+            "₡1000 - ₡2000",
+            "₡ 625000",
+            "$30,000 USD",
+            "$19,984,600 CRC annually",
+            None,
+            "",
+        ):
+            with self.subTest(texto=texto):
+                self.assertFalse(salario.es_salario_de_relleno(texto))
+
+
 class TestPredicadoSql(unittest.TestCase):
     def test_usa_el_mismo_regex_que_python(self):
         import re

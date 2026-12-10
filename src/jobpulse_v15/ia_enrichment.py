@@ -24,7 +24,11 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
-from jobpulse_v15.salario import contexto_salario, declara_salario
+from jobpulse_v15.salario import (
+    contexto_salario,
+    declara_salario,
+    es_salario_de_relleno,
+)
 from jobpulse_v15.ubicaciones_cr import ciudad_es_valida, es_provincia_valida
 
 # Import IA client
@@ -396,6 +400,37 @@ def _limpiar_languages(valor: Any) -> Dict[str, Any]:
     return limpios
 
 
+def _languages_utiles(valor: Any) -> Dict[str, Any]:
+    """Los idiomas REALES que ya hay guardados (clave canónica de taxonomía).
+
+    Es la diferencia entre "el campo esta lleno" y "el campo tiene un idioma
+    que el motor puede comparar". Un ``jobs.languages`` lleno de lenguajes de
+    programacion (``{"Python": "B1", "Java": "B1"}``) o de lugares
+    (``{"grecia": "nativo", "costa rica": "nativo"}``) NO es un dato de
+    idioma: el motor lo ignora en silencio y el aviso queda sin requisito de
+    idioma aunque su texto diga "English B2".
+
+    Acepta el dict ya parseado o el JSON crudo de la columna (lo que llega
+    de la BD): usa el MISMO parser que `skills_fuente.parsear_languages`.
+    """
+    from jobpulse_v15.idiomas import nombre_idioma_a_variante
+    from jobpulse_v15.skills_fuente import parsear_languages
+
+    if isinstance(valor, str):
+        datos = parsear_languages(valor)
+    elif isinstance(valor, dict):
+        datos = {str(k): str(v) for k, v in valor.items()}
+    else:
+        return {}
+
+    utiles: Dict[str, Any] = {}
+    for nombre, nivel in datos.items():
+        variante = nombre_idioma_a_variante(str(nombre))
+        if variante:
+            utiles[variante] = nivel
+    return utiles
+
+
 async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, Any]:
     """Enriquece un job campo por campo (secuencial simple)."""
     filled = {}
@@ -477,8 +512,16 @@ async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, 
     # ("Estimated base salary: $19,984,600 CRC annually"). La señal es una
     # MARCA de salario + una MONEDA en el texto (jobpulse_v15.salario), que
     # es la MISMA regla que usa el contador de huecos (ia_estado).
+    #
+    # EXCEPTO el salario de RELLENO ("₡1 - ₡1" de ANE): no es un dato, es un
+    # marcador de posicion. Si se dejara pasar, el modelo responderia
+    # `salary_min=1` y la basura quedaria guardada (18 avisos de ANE medidos
+    # el 2026-12-09; la migracion 034 los limpio). La regla es la MISMA que
+    # usa el contador (`salario.es_salario_de_relleno`): si el `salary_raw` es
+    # relleno, el aviso no entra al prompt por el `salary_raw`; solo entra si
+    # el TEXTO declara un salario de verdad.
     if job.get("salary_min") is None and (
-        job.get("salary_raw")
+        (job.get("salary_raw") and not es_salario_de_relleno(job.get("salary_raw")))
         or declara_salario(
             job.get("description_raw"), job.get("requirements_raw")
         )
@@ -507,7 +550,13 @@ async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, 
             filled["skills"] = result["skills"]
     
     # Languages
-    if not job.get("languages"):
+    # La puerta mira si hay un IDIOMA REAL, no si el campo esta lleno: un
+    # `languages` con lenguajes de programacion ("Python", "Java") o con
+    # lugares ("grecia", "costa rica") no es un dato de idioma (el motor lo
+    # ignora en silencio). Con la puerta vieja ("if not languages") esos 3
+    # avisos quedaron sin requisito de idioma PARA SIEMPRE, aunque su texto
+    # dijera "English B2" (medido 2026-12-09).
+    if not _languages_utiles(job.get("languages")):
         result = await _extract_field(client, LANGUAGES_PROMPT, full_text, LANGUAGES_SCHEMA, "languages", 200)
         if result and result.get("languages"):
             limpios = _limpiar_languages(result["languages"])
@@ -572,14 +621,17 @@ def needs_secondary_enrichment(job: Dict[str, Any]) -> bool:
         (
             job.get("salary_min") is None
             and bool(
-                job.get("salary_raw")
+                (
+                    job.get("salary_raw")
+                    and not es_salario_de_relleno(job.get("salary_raw"))
+                )
                 or declara_salario(
                     job.get("description_raw"), job.get("requirements_raw")
                 )
             )
         ) or
         not job.get("skills") or
-        not job.get("languages")
+        not _languages_utiles(job.get("languages"))
     )
 
 

@@ -3,44 +3,43 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-08 (regla C conectada de punta a punta: capas 1-3 + pase IA
-> completo + corrida nueva del Paso 5 medida)**.
+> **2026-12-10 (deuda del pase IA: P6 · salarios de relleno y P8 ·
+> `languages` contaminado — corregidos en el código y limpiados con la
+> migración 034)**.
 
 ## Cómo retomar (próxima sesión)
 
 1. **Verificar la suite antes de tocar nada**: `python -m pytest tests/ -q`
-   (~21 min; cada test crea una BD temporal con 33 migraciones). Última
-   corrida completa: **1447 passed + 2689 subtests** (2026-12-08, 21m38s,
-   con todas las reglas C y el ancla de texto incluidos).
-2. Después: seguir con "Pendientes en orden" de abajo (firma HPE → deuda del
-   pase IA → Workday 429 → taxonomía).
+   (~13 min; cada test crea una BD temporal con 34 migraciones). Última
+   corrida completa: **1466 passed + 2700 subtests** (2026-12-10, 13m16s,
+   con P6 y P8 corregidos).
+2. Después: seguir con "Pendientes en orden" de abajo (firma HPE → Workday
+   429 → taxonomía).
 
 ## Dónde estamos (una línea)
 
 Corpus reconstruido desde cero (**697 avisos**), pipeline completo procesado
 desde la UI v2. **Corrida vigente del Paso 5: `20261208_113924`** (evidencia
-**TODO CUADRA**, 76 literales). **La regla C está CONECTADA y medida**: el
-perfil y las ofertas hablan por **dominios** (688/697 ofertas clasificadas
-por IA con cita literal), la experiencia se evalúa en el dominio que pide el
-aviso (nunca la suma total) y la clasificación de la oferta está **anclada al
-texto**. Criterio de aceptación cumplido: **`descartada` 47 → 47** y Amazon
-**sin descartar** (puntaje 0.25). **Solo queda 1 caso
-`educacion_no_confirmada`** (HPE): espera la **firma** de la 2ª persona.
+**TODO CUADRA**, 76 literales). **La regla C está CONECTADA y medida**:
+`descartada` 47 → 47 y Amazon **sin descartar** (puntaje 0.25). **Solo queda
+1 caso `educacion_no_confirmada`** (HPE): espera la **firma** de la 2ª
+persona. Esta sesión cerró **2 bugs reales** del pase IA (P6 y P8): el
+contador y el extractor ahora usan la **misma** regla.
 
 ## Estado del corpus y del pipeline
 
-| Pieza | Estado (2026-12-08, cierre de sesión) |
+| Pieza | Estado (2026-12-10, cierre de sesión) |
 |---|---|
 | Avisos | **697** (barrido desde la UI v2: 129 sitios activos, 124 sin error) |
 | Análisis | 697/697 vigentes · **2.713 requisitos** · 1 sin `codigo_canonico` (`skill:matlab`, en cola) |
 | IA local | Gemma 4 E2B QAT · pase de dominios **completo 2026-12-08** (696 consultas, ~2 h): **687 guardados** + 1 ya clasificado = **688/697 ofertas** (9 sin dominios: la IA no vio ninguno). Snapshot de enriquecimiento sin cambios desde 2026-12-05: **541 huecos críticos**, **0 recuperables críticos**; `work_mode` en **309 `unknown`** |
 | **Regla C (capas 1-3)** | ✅ **Conectada**: catálogo `dominio` 22 + `dominio_alias` 149 + `dominio_grupo` 5/17 + hechos `profile_fact_dominio` 29 + oferta `job_dominio` 1401 filas. Motor: requisito × dominio por **cita literal** (fallback alias, **nunca** la suma total), mínimo estricto, ancla al `text_hash`. Detalle: `PLAN_MEJORAS.md` §6.4 · `ESTRUCTURA_BD.md` §4.9 |
-| **Corrida vigente Paso 5** | **`20261208_113924`** (697 evaluadas): 22 calificadas · 365 fuera_de_area · 47 descartadas · 139 revisar_a_mano · 124 datos_insuficientes. Cambio vs. `20261206_091519`: **11 cambios, todos → `datos_insuficientes`**, **`descartada` sin cambios (47)** — la experiencia ya no se cuenta por la suma global. Amazon sigue `revisar_a_mano` / puntaje 0.25 |
+| **Corrida vigente Paso 5** | **`20261208_113924`** (697 evaluadas): 22 calificadas · 365 fuera_de_area · 47 descartadas · 139 revisar_a_mano · 124 datos_insuficientes. Cambio vs. `20261206_091519`: **11 cambios, todos → `datos_insuficientes`**, **`descartada` sin cambios (47)** — la experiencia ya no se cuenta por la suma global. Amazon sigue `revisar_a_mano` / puntaje 0.25. **SIN cambios en esta sesión**: la limpieza de datos basura (P6/P8) no toca reglas de matching |
 | `educacion_no_confirmada` | **1 caso abierto** (`workday-TnF-Manager-Systems---Software_1214477-2` — HPE): la IA confirmó que su "or equivalent" es **OTRO TÍTULO** (puesto senior de gestión de ingeniería: 8+ años liderando equipos) → espera la **firma** de la 2ª persona. Hoja: `docs/PASO5_REVISION_PENDIENTES.md` |
 | Firmas de educación | **23 en la BD** (22 `no_bloqueo` + 1 `bloqueo_real`) · hoja canónica `PASO5_FIRMA_EDUCACION.json` con **41 firmas** (las 18 con texto cambiado del corpus reconstruido **no aplican**) |
 | Viabilidad | Corrida `20261208_113924`: Amazon sigue en `no_prioritario` (sin descartar, ajuste bajo) |
 | Evidencia | `PASO5_EVIDENCIA_2026-12-08.md` · verificar: **TODO CUADRA** (76 literales + 23/23 firmas). Se borró la de 2026-12-06 (solo queda la vigente) |
-| BD | esquema **33** · 35 tablas · `db check` ok · backups: `pre_relanzamiento_2026-12-03.db`, `pre_firma_16_2026-12-03.db`, `pre_030_20261205.db`, `pre_031_20261205.db`, `pre_paso5_20261205.db`, `pre_firma_amazon_20261206.db` |
+| BD | esquema **34** · 35 tablas · 45 índices · `db check` ok · backups: `pre_relanzamiento_2026-12-03.db`, `pre_firma_16_2026-12-03.db`, `pre_030_20261205.db`, `pre_031_20261205.db`, `pre_paso5_20261205.db`, `pre_firma_amazon_20261206.db`, **`pre_p6_p8_20261210.db`** |
 | Cola taxonomía | **2.313** variantes sin concepto (se atiende con `taxonomy curate`, NO es bug) |
 | **Vía alternativa (IA)** | `job_match_via_ia` con **3 clasificaciones** (Gemini 2.5 Flash): 1 con vía de experiencia · 2 sin vía. Correr: `run_via_alternativa.py --proveedor google --modelo gemini-2.5-flash`; ver: `jobpulse-v15 via list` |
 
@@ -59,20 +58,25 @@ texto**. Criterio de aceptación cumplido: **`descartada` 47 → 47** y Amazon
 ## Pendientes en orden
 
 1. **El 1 `educacion_no_confirmada` que queda** (`workday-TnF-Manager-Systems---Software_1214477-2` — HPE): la IA confirmó que su "or equivalent" es **OTRO TÍTULO** → espera la **firma** de la 2ª persona (`jobpulse-v15 decision sign`). La hoja está en `docs/PASO5_REVISION_PENDIENTES.md`. (Los otros 2 ya no están: Amazon firmado y `workday-Senior-Client-Services-Executive` con vía de experiencia.)
-2. **Deuda del pase IA que sigue abierta**:
-   - **P5 · skills como frases**: 979 de 5.234 skills tienen >3 palabras y no
-     son encolables en la taxonomía (`conceptos.MAX_PALABRAS_VARIANTE`).
-   - **P6 · salarios basura**: `_RE_SALARIO_FALSO` solo atrapa `₡1 - ₡1`
-     exacto; hay ~18 filas CRC con `salary_min < 1000` (`₡1`, `₡100`…).
-   - **P8 · `languages` ya guardados**: las 2 filas con lenguajes de
-     programación/lugares no se re-extraen porque `languages` no está vacío.
-   - **P9 · punto ciego de `avisos_con_campos_sin_integrar`**: puede dejar
-     avisos sin re-analizar; revisar antes de confiar en el re-análisis.
-3. **Re-barrido de los 5 Workday en 429** (otro día, IP fría).
-4. **Taxonomía**: `taxonomy curate --apply` (reconstruye la cola; después de
+2. **Pase IA: re-consultar los 3 avisos con `languages` contaminado**
+   (P8, corregido pero **el dato real todavía no se ha extraído**):
+   `elempleo-880738` (texto: "B1"), `indeed-5ed5edcc15ef36a1` (texto: "C1"),
+   `workday-Manufacturing-Engineer--Orthopeadics--Grecia--Costa-Rica-_R-110515`
+   (texto: "English"). Con la corrección el pase los vuelve a consultar; si
+   el texto tiene nivel CEFR, el aviso gana su requisito de idioma. **No
+   afecta al Paso 5 hasta que se corra el pase + re-análisis + backfill + una
+   corrida nueva.**
+3. **P9 · punto ciego de `avisos_con_campos_sin_integrar`** (latente, **0
+   activos**): la SQL solo revisa los avisos con **0** requisitos
+   `source_field`, así que los **642** que ya tienen alguno nunca se
+   verifican. Medido el 2026-12-09: los 642 verificados uno por uno, **0 con
+   análisis obsoleto** (el dato está correcto). El riesgo es para futuros
+   scrapes: conviene ampliar la SQL.
+4. **Re-barrido de los 5 Workday en 429** (otro día, IP fría).
+5. **Taxonomía**: `taxonomy curate --apply` (reconstruye la cola; después de
    curar hay que **re-analizar los avisos que ya integraron skills** con
    `enrich requirements-source --apply`, antes del backfill y del Paso 5).
-5. **Refinamiento opcional de la capa 2**: las **9 ofertas sin dominios** (la
+6. **Refinamiento opcional de la capa 2**: las **9 ofertas sin dominios** (la
    IA no vio ninguno: `elempleo-879538`, `procomer-5630`, 3 `workday-*` HR,
    `workday-Payroll-Implementation…`, `workday-Sr-Packaging-Engineer`,
    `workday-Supervisor-de-Produccion-T2`, `recruitee-transperfect-2754024`)
@@ -81,9 +85,9 @@ texto**. Criterio de aceptación cumplido: **`descartada` 47 → 47** y Amazon
    `run_dominios.py --job <id> --proveedor google --modelo gemini-2.5-flash
    --confirmar-externo`. Opcional: reclasificar los ~688 con Gemini para
    comparar calidades (E2B sobre-clasifica con pesos bajos: inocuo).
-6. **Gemini saturado hoy** (503 "high demand" + 429): no es un bug nuestro;
+7. **Gemini saturado hoy** (503 "high demand" + 429): no es un bug nuestro;
    reintentar otro día.
-7. Postulaciones: la pestaña nueva de la UI v2 está lista (tablas
+8. Postulaciones: la pestaña nueva de la UI v2 está lista (tablas
    `postulacion` + `postulacion_senal`); sin datos de uso todavía.
 
 > **Descartado (2026-12-04)**: el borrador de reglas con las etiquetas
@@ -93,38 +97,41 @@ texto**. Criterio de aceptación cumplido: **`descartada` 47 → 47** y Amazon
 > proyecto. No volver a pedir el texto truncado ni a buscar dónde encajar esas
 > etiquetas.
 
-## Última sesión — qué se hizo y por qué (2026-12-08, regla C de punta a punta)
+## Última sesión — qué se hizo y por qué (2026-12-10, deuda del pase IA: P6 + P8)
 
 | Se hizo | Por qué |
 |---|---|
-| **Capas 1-3 de la regla C conectadas al motor** (migraciones **032/033**, esquema **33**, 35 tablas): catálogo `dominio` + alias + **grupos ponderados** + hechos `profile_fact_dominio` + oferta `job_dominio`; `matching` empareja cada requisito con los dominios **cuya cita casa con su evidencia** | Decisión del usuario 2026-12-06 (opción C): *"la decisión se toma con todo el contexto de la oferta × todo el contexto del CV"*. Los grupos existen porque medido **sin ellos** el motor degradaba 15 avisos (2 degradaciones): el mapa de dominios es más fino que el mercado |
-| **Pase IA completo de dominios: 688/697 ofertas** (`run_dominios.py`, E2B local, ~2 h, commit cada 10) | La IA **clasifica** qué dominio pide cada aviso (con años + peso + **cita literal**); la **regla** decide; la IA **nunca descarta**. Gemini saturado (503+429) → E2B local (citas 100% literales en medición; sobre-clasifica con pesos bajos, inocuo) |
-| **Tres bugs medidos y corregidos**: (a) `normalizar` no plegaba acentos → *"atención al cliente"* nunca casaba con el alias; (b) el hecho `total` del perfil se asignaba a dominios (arrastraba `administracion` por *"administración de Active Directory"*); (c) `dominios_del_aviso` era código muerto (0 llamadores, su docstring advertía que el fallback era ruidoso) | (a) 161 → 152 requisitos de experiencia sin dominio resueltos solo por el pliegue; (b) la suma global no es un puesto; (c) trampa para el futuro: hacía exactamente lo que la regla C corrige |
-| **Ancla de texto en `job_dominio`** (hallazgo de la sesión): `dominios_de_oferta` solo aplica filas cuyo sha256 casa con el texto **actual** del aviso, y `ofertas_clasificadas` hace que el pase **re-consulte** los avisos re-raspados | Mismo criterio que la firma y la vía alternativa. Sin el salto corregido, un aviso con texto cambiado quedaba **ni aplicado ni re-consultado**: sin dominios para siempre. Verificado contra la BD real: **181/181 hashes** casan |
-| **Corrida nueva del Paso 5** `20261208_113924` + evidencia + verificación + hoja de pendientes | Regla dura: cada cambio de regla = **corrida nueva** (nunca `UPDATE`). **Criterio de aceptación cumplido**: `descartada` **47 → 47** (cero descartes nuevos) y Amazon **sin descartar** (`revisar_a_mano`, puntaje 0.25). Los **11 cambios** son todos `→ datos_insuficientes`: su experiencia ahora se evalúa en el dominio pedido y la suma global ya no infla la cobertura. `verificar_evidencia.py`: **TODO CUADRA** (76 literales + 23/23 firmas) |
-| Tests: `test_dominios.py` (44) + `test_dominios_ia.py` (26) + tanda focal **183 passed** + suite completa **1441 passed + 2689 subtests** (previa al ancla) | Fijar lo determinista: resolver por alias con acentos, asignación del perfil (sin `total`), ancla de texto (vigente/cambiado/sin hash), salto del pase con re-consulta, mínimo estricto y la regla "la IA nunca descarta" |
-| Docs: `AGENTS.md` (esquema 33, núcleo con `dominios.py`/`dominios_ia.py`, sección Regla C), `PIPELINE.md` (**paso 6-ter**), `ESTRUCTURA_BD.md` (§4.9 + §5 instantánea nueva), `PLAN_MEJORAS.md` (§6.4 estado + medición) · bitácora: sesiones 12-03→12-06 archivadas en `docs/bitacora/HANDOFF_SESION_2026-12-03_2026-12-06.md` | Lo que debe sobrevivir: **por qué** cada capa existe, dónde se mide y qué NO rehacer. `ESTADO.md` se reescribe entero (regla del archivo); la historia queda en la bitácora |
+| **P6 · el salario de relleno ya no se extrae ni se guarda**: la regla `salario.es_salario_de_relleno(raw)` vive en `salario.py` (fuente única) y la usan el **extractor** (`ia_enrichment`, la puerta del prompt) y el **contador** (`ia_estado`) | El rango de ANE (`₡1 - ₡1`, `₡111 - ₡111`, `₡1 - ₡2`) **no** es una compensación: es un marcador de posición. El contador ya lo sabía (`_RE_SALARIO_FALSO` en `ia_estado`), pero el **extractor no**: como `salary_raw` era truthy, consultaba al modelo, que respondía `salary_min=1` y guardaba la basura (**18 avisos** medidos). Contra lo que parecía: el prompt de ANE con un rango real (`₡852950 - ₡1758295`) **sigue** disparando |
+| **P8 · la puerta de `languages` mira el DATO, no el campo**: `ia_enrichment._languages_utiles()` + la función SQLite `ES_IDIOMA` (que llama a la **misma** función canónica que el Python: `idiomas.nombre_idioma_a_variante`) | Un `languages` lleno de lenguajes de programación (`Python`, `Java`) o de **lugares** (`grecia`, `costa rica`) **no** es un dato de idioma: el motor lo ignora en silencio. Con la puerta vieja («if not languages») **3 avisos** quedaron sin requisito de idioma **para siempre**, aunque su texto dijera «English B2». Se guardaron el 2026-12-03, **antes** del fix `_limpiar_languages` (2026-12-05): el guard ya no los dejaba re-extraer |
+| **Migración 034** (de DATOS, el esquema no cambia): borra el `salary_min`/`salary_max` de relleno (18 avisos) y el `languages` contaminado (3 avisos) | Los datos basura ya estaban **guardados** y el motor los leía como reales. Se limpia con una migración (nunca `UPDATE` a mano) y la regla **preventiva** vive en el código, así que no puede volver a pasar |
+| **El contador y el extractor ahora dicen lo mismo** (SQL y Python verificados aviso por aviso: **12 = 12** huecos de `languages`) | Un contador que dice «lleno» mientras el extractor guarda basura (o al revés) hace que el panel mienta. La función `ES_IDIOMA` evita elektro problema de acentos: ANE escribe «español» y la variante canónica es «espanol» (comparar las claves en crudo marcaba **693** avisos como huecos: falso) |
+| **Medición de P5 y P9 antes de tocar nada**: P5 = **ya resuelto** (1492 skills de >3 palabras → 1485 las atrapa `ats.es_frase_de_tarea`; solo 7 llegan a la cola, y son candidatos legítimos: «Excel intermedio – avanzado»). P9 = **latente, 0 activos** (los 642 avisos ciegos verificados uno por uno: ninguno con análisis obsoleto) | Medir antes de arreglar: P5 no necesitaba código (la regla ya filtraba las frases) y P9 no tenía ningún dato corrupto (el riesgo es para futuros scrapes). **No tocar lo que ya funciona** |
+| Tests: `test_salario.py` (+2) + `test_ia_estado.py` (+6) + `test_ia_enrichment.py` (+11) · suite completa **1466 passed + 2700 subtests** (13m16s) | Fijar lo determinista: el relleno se reconoce, un rango real no, `languages` con basura se re-extrae, un idioma real no, y **SQL = Python**. La migración se verificó **sobre una copia** antes de tocar la BD real |
+| Docs: `AGENTS.md` (esquema 34 + gotcha 17), `IA_ENRIQUECIMIENTO.md` (las dos puertas), `ESTRUCTURA_BD.md` (§4.10 + §5) | Lo que debe sobrevivir: **por qué** cada puerta mira el dato y no el campo, y que la limpieza ya está hecha (no repetirla a mano) |
 
-### La regla C queda así (resumen para la próxima sesión)
+### Las dos reglas nuevas (resumen para la próxima sesión)
 
-- **Capa 1 (regla, determinista)**: `dominios.py` — alias con plegado de
-  acentos, grupos con peso, años por dominio en el perfil
-  (`jobpulse-v15 dominio list/asignar`). Hechos sin dominio → el motor
-  conserva el comportamiento anterior (**nunca se pierde información**).
-- **Capa 2 (IA, clasifica)**: `dominios_ia.py` + `run_dominios.py` →
-  `job_dominio` anclado al `text_hash`. **Ya clasificado se salta**;
-  `--reclasificar` lo vuelve a consultar; un aviso con texto cambiado se
-  re-consulta **solo**.
-- **Capa 3 (regla, decide)**: `matching.dominios_item_requisito` — el
-  dominio aplica a un requisito si su **cita** casa con la **evidencia**;
-  si no, alias sobre la evidencia; **nunca** la suma total. Años en el
-  dominio < mínimo → `faltante`/`no_verificable` (baja el ajuste, **jamás
-  `descartada`**).
-- **Capa 4 (firma)**: solo lo que la regla no puede decidir (hoy: el caso
-  HPE).
+- **P6** · `salario.es_salario_de_relleno(raw)`: un rango con **moneda** y
+  cifras de **≤3 dígitos** es relleno (`₡1 - ₡1`, `₡111 - ₡111`, `₡1 - ₡2`).
+  Con **4+ cifras** es real (`₡1000 - ₡2000`). Lo usa el extractor Y el
+  contador.
+- **P8** · `ia_enrichment._languages_utiles(languages)`: un `languages` cuenta
+  como "dato" solo si tiene al menos un **idioma canónico**. Lo usa el
+  extractor Y el selector del pase; el contador usa la función SQLite
+  `ES_IDIOMA` (misma regla canónica).
 
 ## Qué NO rehacer (ya está completo)
 
+- **La deuda del pase IA (P5/P6/P8/P9)**: medida y resuelta el 2026-12-10.
+  - **P5**: ya lo resolvía `ats.es_frase_de_tarea` (1485 de 1492). **No
+    volver a "filtrar frases"**: ya se filtran. Los 7 que quedan en la cola
+    son candidatos legítimos de taxonomía.
+  - **P6 y P8**: corregidos en el código **y** limpiados con la migración
+    **034**. No volver a borrar datos a mano ni a reescribir la regla: vive
+    en `salario.es_salario_de_relleno` y `ia_enrichment._languages_utiles`.
+  - **P9**: el punto ciego **existe** (la SQL solo mira avisos con 0
+    requisitos `source_field`), pero hoy afecta a **0** avisos. Ampliar la
+    SQL es una mejora de robustez, no una corrección de datos.
 - **La regla C, capas 1-3 (2026-12-08)**: implementadas, medidas y
   commiteadas (`3046788`). No volver a construir el catálogo de dominios,
   el resolver de alias, la clasificación IA ni el emparejamiento por cita.

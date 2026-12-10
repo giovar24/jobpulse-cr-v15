@@ -1,7 +1,8 @@
 # Estructura de la BD — `jobpulse_v15`
 
 > Creado **2026-11-26** a partir de `data/jobpulse_v15.db` (esquema **31**;
-> actualizado a **33** el 2026-12-08 con las migraciones 032/033 de dominios).
+> actualizado a **34** el 2026-12-10 con la migración 034 de limpieza de
+> datos basura — `salary_min` de relleno y `languages` contaminado).
 >
 > **⚠️ Regla de mantenimiento**: este documento describe el **esquema**.
 > **Hay que actualizarlo con cada migración nueva**
@@ -22,7 +23,7 @@
 | | |
 |---|---|
 | Archivo | `data/jobpulse_v15.db` (no está en git) |
-| Esquema (`PRAGMA user_version`) | **33** |
+| Esquema (`PRAGMA user_version`) | **34** |
 | Tablas | **35** |
 | Índices | **45** |
 | Vistas / triggers | 0 / 0 |
@@ -320,6 +321,37 @@ es más fino que el mercado (`soporte-ti` + `service-desk` + `atencion-cliente`
 (FKs → `dominio` y `dominio_grupo`, CASCADE). Índice `idx_dgm_dominio`.
 Sin grupos, el motor degradaba avisos (medido: 15 cambios, 2 degradaciones).
 
+### 4.10 Migración 034 — limpieza de datos basura (no cambia el esquema)
+
+> Es una migración de **DATOS**: borra lo que unos extractores antiguos
+> dejaron guardado y que el motor leía como si fuera un dato real. El
+> esquema (tablas, columnas) no cambia: por eso §4 no cambia.
+
+**Qué borra**:
+
+| Campo | Qué era | Por qué |
+|---|---|---|
+| `jobs.salary_min` / `salary_max` | El rango de relleno de ANE (`₡1 - ₡1`, `₡111 - ₡111`, `₡1 - ₡2`) traducido a `1` / `111` | No es una compensación, es un marcador de posición. El **contador** ya lo sabía (`ia_estado._RE_SALARIO_FALSO`); el **extractor** no, y por eso guardaba la basura (18 avisos medidos). |
+| `jobs.languages` | `languages` contaminado: lenguajes de programación (`Python`, `Java`, `JavaScript`, `HTML`, `CSS`) y **lugares** (`grecia`, `costa rica`, `American English`) | El motor ignora en silencio lo que no es un idioma: el aviso quedaba **sin requisito de idioma** para siempre, aunque su texto dijera «English B2». 3 avisos medidos. |
+
+**Qué NO borra**: un idioma real (`ingles`, `español` — con o sin acento),
+un rango con 4+ cifras (`₡1000 - ₡2000`), ni un `salary_raw` real
+(`Earn $15 USD per hour` de Workable: son 15 USD la hora, un dato TRUE).
+
+**Las reglas Preventivas viven en el código** (esta migración solo limpia
+lo que ya estaba):
+
+| Regla | Dónde | La usan |
+|---|---|---|
+| `salario.es_salario_de_relleno(raw)` | `salario.py` | el extractor (`ia_enrichment`) **y** el contador (`ia_estado`) |
+| `ia_enrichment._languages_utiles(languages)` | `ia_enrichment.py` | la puerta del extractor **y** el selector del pase |
+| `ia_estado._es_idioma_sql(nombre)` | `ia_estado.py` | el predicado SQL de `SECUNDARIOS['languages']` (función SQLite `ES_IDIOMA`) |
+
+> La función SQLite `ES_IDIOMA` usa la **misma** función canónica que el
+> Python (`idiomas.nombre_idioma_a_variante`): el contador y el extractor no
+> pueden discrepar sobre qué es un idioma (ANE escribe «español» con
+> acento; la variante canónica es «espanol»).
+
 ---
 
 ## 5. Instantánea de datos — **2026-12-08** (corrida `20261208_113924`)
@@ -386,6 +418,17 @@ summary 1) siguen sin código a propósito. Cobertura de skills del corpus:
 **46 de 283**. `profile_hole_decision`: **242 filas** (1 licencia + 3 idiomas +
 1 educación + 237 skills que el CV no menciona): el titular las revisó y
 confirmó «no aplica».
+
+**Huecos del pase IA** (medido el 2026-12-10, tras la migración 034):
+`salary` 23 huecos (**2 recuperables**, 21 «sin dato»: son los rellenos de
+ANE, que ya no se guardan) · `languages` 12 huecos (2 recuperables, 10 «sin
+dato») · `skills` 1 (0 recuperables) · `employment_type` 10 (0 recuperables).
+Críticos: `city` 148 · `region` 84 · `work_mode` 309 (los 3 con **0
+recuperables**: son avisos que la fuente no publica) · `date_published` 0.
+
+> Antes de la migración 034 el contador decía `salary` 4 huecos y
+> `languages` 0: la basura estaba **guardada** y el contador la daba por
+> buena. Ahora contador y extractor dicen lo mismo.
 
 **Fuentes**: 14 plataformas (4 `browser`: ane, elempleo, indeed, linkedin ·
 9 `api`: ashby, cinde, greenhouse, harvie, lever, procomer, recruitee, workable,

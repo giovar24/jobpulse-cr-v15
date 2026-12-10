@@ -25,8 +25,9 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
-from jobpulse_v15 import ubicaciones_cr
+from jobpulse_v15 import idiomas, ubicaciones_cr
 from jobpulse_v15.salario import (
+    es_salario_de_relleno as _es_salario_de_relleno,
     predicado_sql_hueco as _predicado_sql_salario,
     registrar_funciones as _registrar_funciones,
 )
@@ -41,10 +42,28 @@ CRITICOS = {
     "date_published": "date_published IS NULL",
 }
 # Campos del pase COMPLETO (secundarios)
+#
+# `languages` cuenta como hueco si esta VACIO **o si no contiene ningun
+# idioma real**: un campo lleno de lenguajes de programacion ("Python",
+# "Java") o de lugares ("grecia", "costa rica") no es un dato de idioma
+# (el motor lo ignora en silencio). Medido 2026-12-09: 3 avisos con
+# `languages` contaminado quedaban sin requisito de idioma para siempre.
+#
+# La comparacion la hace la funcion `ES_IDIOMA` (registrada en la conexion),
+# que llama a la MISMA funcion canonica que el Python
+# (`idiomas.nombre_idioma_a_variante`): asi el SQL y el extractor no pueden
+# discrepar sobre que es un idioma (ANE escribe "español" con acento; la
+# variante canonica es "espanol").
 SECUNDARIOS = {
     "employment_type": "employment_type IS NULL OR TRIM(COALESCE(employment_type,''))=''",
     "skills": "skills IS NULL OR skills='' OR skills='[]'",
-    "languages": "languages IS NULL OR languages='' OR languages='{}'",
+    "languages": (
+        "languages IS NULL OR languages='' OR languages='{}' "
+        "OR NOT EXISTS ("
+        "  SELECT 1 FROM json_each(jobs.languages) AS je "
+        "  WHERE ES_IDIOMA(je.key)"
+        ")"
+    ),
     # El salario sigue pendiente si no se extrajo Y el texto DECLARA uno.
     # La regla es la MISMA que usa el extractor (jobpulse_v15.salario): antes
     # solo miraba `salary_raw`, que las APIs de empleo casi nunca traen
@@ -72,8 +91,6 @@ _RE_EMPLEO = re.compile(
     re.IGNORECASE,
 )
 _RE_CEFR = re.compile(r"\b[ABC][12]\b")
-# Salario de relleno de ANE ("₡1 - ₡1"): no es un dato, es un marcador.
-_RE_SALARIO_FALSO = re.compile(r"^[₡$€]?\s*1\s*[-–]\s*[₡$€]?\s*1$")
 
 
 def _texto(fila: Mapping[str, Any], *campos: str) -> str:
@@ -124,10 +141,26 @@ def _sin_dato(campo: str, fila: Mapping[str, Any]) -> bool:
             _texto(fila, "description_raw", "requirements_raw")
         )
     if campo == "salary":
-        return bool(
-            _RE_SALARIO_FALSO.match(str(fila.get("salary_raw") or "").strip())
-        )
+        # El salario de RELLENO ("₡1 - ₡1" de ANE) no es un dato: es un
+        # marcador. La regla vive en `salario.es_salario_de_relleno` (fuente
+        # unica) y la usa TAMBIEN el extractor: asi el contador no puede
+        # decir "sin dato" mientras el extractor guarda basura.
+        return _es_salario_de_relleno(fila.get("salary_raw"))
     return False
+
+
+def _es_idioma_sql(nombre: Any) -> int:
+    """Implementacion de la funcion SQLite ES_IDIOMA(nombre).
+
+    1 si el nombre es un idioma RECONOCIDO por la taxonomia (la MISMA
+    funcion canonica que usa el Python: ``idiomas.nombre_idioma_a_variante``).
+    Sirve para que el predicado SQL de ``languages`` y el extractor no puedan
+    discrepar: ANE escribe "español" con acento y la variante canonica es
+    "espanol"; comparar las claves en crudo marcaria 693 avisos como huecos.
+    """
+    if nombre is None:
+        return 0
+    return 1 if idiomas.nombre_idioma_a_variante(str(nombre)) else 0
 
 
 def _connect(bd: Path | None = None) -> sqlite3.Connection:
@@ -138,6 +171,8 @@ def _connect(bd: Path | None = None) -> sqlite3.Connection:
     # que el panel y el extractor no puedan discrepar sobre que avisos
     # declaran su compensacion.
     _registrar_funciones(con)
+    # ES_IDIOMA(nombre): la MISMA regla canonica de idioma que el Python.
+    con.create_function("ES_IDIOMA", 1, _es_idioma_sql, deterministic=True)
     return con
 
 

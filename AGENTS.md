@@ -107,7 +107,7 @@ caro de descubrir**; lo puntual vive en los handoffs.
   pendientes; su help es "Crear la base y aplicar migraciones").
 - Esquema por migraciones: `src/jobpulse_v15/migrations/0NN_*.sql`. Cambio de
   esquema = **archivo nuevo**; nunca `ALTER` manual ni editar una migración ya
-  aplicada. Versionado con `PRAGMA user_version` (actual: **33**).
+  aplicada. Versionado con `PRAGMA user_version` (actual: **34**).
   Al añadir una migración hay que actualizar las aserciones de versión
   hardcodeadas en `tests/test_migraciones.py` y `tests/test_pipeline_metricas.py`
   (busca la versión actual), o la suite falla.
@@ -507,6 +507,24 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
     `tests/test_ui_v2.py::TestConfiguracionTab` fija la IA local en `setUp`
     (y restaura al final). Regla: si un test depende del entorno, que lo
     **fije** en `setUp`; no confiar en el `.env` del usuario.
+17. **El extractor y el contador de huecos usan la MISMA regla** (corregido
+    el 2026-12-10). Dos casos medidos:
+    - **Salario**: el rango de relleno de ANE (`₡1 - ₡1`, `₡111 - ₡111`,
+      `₡1 - ₡2`) **no** dispara el prompt (el modelo respondía
+      `salary_min=1` y guardaba la basura: 18 avisos). Regla:
+      `salario.es_salario_de_relleno(raw)`. Un rango real
+      (`₡852950 - ₡1758295`) sí se extrae.
+    - **Idiomas**: la puerta mira si hay un **IDIOMA REAL**, no si el campo
+      está lleno. Un `languages` con lenguajes de programación (`Python`,
+      `Java`) o con **lugares** (`grecia`, `costa rica`) no es un dato de
+      idioma y el motor lo ignora en silencio. Regla:
+      `ia_enrichment._languages_utiles(languages)`; el predicado SQL usa la
+      función SQLite `ES_IDIOMA` (misma función canónica que el Python:
+      `idiomas.nombre_idioma_a_variante`, que ignora acentos y lo que va
+      entre paréntesis).
+    - Lo que ya estaba guardado se limpió con la migración **034**; la
+      regla **preventiva** vive en el código (no volver a hacer el borrado
+      a mano).
 
 ## IA: local o externa (Ollama, LM Studio, cloud)
 
