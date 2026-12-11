@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from jobpulse_v15.repository import Repository
+from jobpulse_v15.salario import es_salario_de_relleno
 
 
 @dataclass(frozen=True)
@@ -121,8 +122,17 @@ def ubicacion_texto(row: RawRow) -> str:
 
 
 def salario_texto(row: RawRow) -> str:
-    """Salario legible; si no hay cifra, el texto crudo de la fuente."""
+    """Salario legible; si no hay cifra, el texto crudo de la fuente.
+
+    Si el texto crudo de la fuente es un SALARIO DE RELLENO ("₡1 - ₡1",
+    "$1"), NO se muestra: es un marcador de posicion ("la persona no puso
+    el salario"), no una compensacion. Se muestra como "Sin dato" (decision
+    del usuario 2026-12-10): mostrar "₡1 - ₡1" en pantalla hacia pensar que
+    el puesto paga 1 colon.
+    """
     if row.salary_min is None:
+        if es_salario_de_relleno(row.salary_raw):
+            return "Sin dato"
         return row.salary_raw or "—"
     moneda = row.salary_currency or ""
     periodo = {
@@ -307,7 +317,12 @@ def exportar_csv(filas: Sequence[RawRow], ruta: str | Path) -> int:
 
 
 def resumen_por_campo(filas: Iterable[RawRow]) -> dict[str, int]:
-    """Conteo de llenado por campo (para las tarjetas de resumen)."""
+    """Conteo de llenado por campo (para las tarjetas de resumen).
+
+    "con_salario" NO cuenta el salario de RELLENO ("₡1 - ₡1", "$1"): es un
+    marcador de posicion, no un dato (decision del usuario 2026-12-10). Un
+    aviso con ese campo cuenta como SIN salario, igual que uno sin nada.
+    """
     filas = list(filas)
     total = len(filas)
     if not total:
@@ -316,7 +331,12 @@ def resumen_por_campo(filas: Iterable[RawRow]) -> dict[str, int]:
         "total": total,
         "con_descripcion": sum(1 for f in filas if f.description_chars >= 200),
         "con_ubicacion": sum(1 for f in filas if f.city or f.region or f.location_raw),
-        "con_salario": sum(1 for f in filas if f.salary_min is not None or f.salary_raw),
+        "con_salario": sum(
+            1
+            for f in filas
+            if f.salary_min is not None
+            or (f.salary_raw and not es_salario_de_relleno(f.salary_raw))
+        ),
         "con_requisitos": sum(1 for f in filas if f.requirements_chars),
         "con_fecha": sum(1 for f in filas if f.date_published),
     }

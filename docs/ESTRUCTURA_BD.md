@@ -352,6 +352,39 @@ lo que ya estaba):
 > pueden discrepar sobre qué es un idioma (ANE escribe «español» con
 > acento; la variante canónica es «espanol»).
 
+### 4.11 Ampliación de la regla del salario de relleno (2026-12-10)
+
+> **No es una migración**: no cambia ni el esquema ni los datos. Es la
+> ampliación de la **regla** que la migración 034 aplicó a los datos que ya
+> estaban. La BD real quedó coherente sin tocar una fila (verificado: los
+> 66 `salary_raw` distintos del corpus → **0 incoherencias**, relleno ⇒ sin
+> cifra guardada).
+
+**Qué cambió** en `salario.es_salario_de_relleno(raw)`:
+
+| Forma | Antes | Ahora | Por qué |
+|---|---|---|---|
+| `₡1 - ₡1`, `₡111 - ₡111` (rango de ≤3 cifras) | relleno | relleno | Sin cambio: nadie cobra 1 colón. |
+| `$1`, `€5` (monto **suelto**) | **no** detectado | **relleno** | El usuario explained el caso real: la persona que llenó el formulario no quiso o no supo poner el salario y el tablero guardó un `1`. El corpus real no tiene ningún `$1` suelto, pero la regla debe ser correcta por si una fuente nueva lo trae. |
+| `$15`, `$15 USD` | — | **real** | Puede ser una tarifa **por hora** legítima (caso Workable). Por eso en `$`/`€` el corte es de **1 dígito**; en `₡` es de 3 (111 colones no es un salario en ninguna moneda). |
+| `¢ 250 mil`, `₡50000 - ₡50000` | real | real | Sin cambio: 250.000 colones y 50.000 colones son cifras **reales** (el número de los 50.000 no aparece en el texto, solo en el campo de la fuente). |
+
+**El campo NO tapa la descripción** (lo importante): la puerta del prompt
+del extractor es un **OR** — entra si el campo de la fuente trae un dato
+real **o** si el **texto** declara el salario. Ese es el caso real que
+describió el usuario (la casilla mal puesta y el salario TRUE en la
+descripción). El predicado SQL del contador
+(`salario.predicado_sql_hueco()`) aplica la misma regla con la función
+SQLite **`ES_RELLENO_SALARIO`** (que llama a la **misma** función Python):
+un aviso con relleno y **sin** salario en el texto **no** cuenta como hueco
+pendiente.
+
+**En la UI v2** (`ui_v2/data/jobs.py`): el relleno se muestra como
+**"Sin dato"** y **no** cuenta en el indicador "con salario" (decisión del
+usuario 2026-12-10: *ocultarlo y marcarlo como sin dato*). El
+`salary_raw` original **se conserva** en la BD (auditoría); solo la
+presentación y el contador lo tratan como "no dato".
+
 ---
 
 ## 5. Instantánea de datos — **2026-12-08** (corrida `20261208_113924`)

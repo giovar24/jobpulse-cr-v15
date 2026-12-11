@@ -463,6 +463,41 @@ class TestSalarioDeRelleno(unittest.TestCase):
         self.assertIn(iae.SALARY_PROMPT, self.cliente.prompts_pedidos)
         self.assertIsNotNone(self.repo.get_job("R-2")["salary_min"])
 
+    def test_el_monto_suelto_de_relleno_no_dispara_el_prompt(self):
+        """Un "$1" suelto es el mismo marcador que "₡1 - ₡1"."""
+        self._job("R-3", "$1")
+        self._run()
+        self.assertNotIn(iae.SALARY_PROMPT, self.cliente.prompts_pedidos)
+        self.assertIsNone(self.repo.get_job("R-3")["salary_min"])
+
+    def test_el_salario_real_esta_en_la_descripcion_no_en_el_campo(self):
+        """EL CASO REAL que describio el usuario (2026-12-10).
+
+        En muchas ocasiones el campo de salario de la fuente esta mal (la
+        persona no supo o no quiso ponerlo) pero el SALARIO REAL esta en la
+        DESCRIPCION. Con un campo de relleno, la puerta NO debe cerrarse:
+        el texto manda.
+        """
+        self._job(
+            "R-4", "₡1 - ₡1",
+            "Puesto de ventas. El salario es de $20,000 USD anuales "
+            "para el puesto. Se busca alguien con experiencia.",
+        )
+        self._run()
+        self.assertIn(iae.SALARY_PROMPT, self.cliente.prompts_pedidos)
+        job = self.repo.get_job("R-4")
+        self.assertIsNotNone(job["salary_min"])
+        self.assertEqual(job["salary_currency"], "CRC")
+
+    def test_el_campo_de_relleno_no_tapa_el_salario_del_texto(self):
+        """La puerta de seleccion tambien deja pasar el texto."""
+        self.assertTrue(iae.needs_secondary_enrichment({
+            "skills": ["SQL"], "languages": {"ingles": "B2"},
+            "employment_type": "Full-time",
+            "salary_min": None, "salary_raw": "₡1 - ₡1",
+            "description_raw": "El salario es de $20,000 USD anuales.",
+        }))
+
 
 class TestPuertaLanguages(unittest.TestCase):
     """`languages` lleno de basura NO es un dato de idioma: se re-extrae.

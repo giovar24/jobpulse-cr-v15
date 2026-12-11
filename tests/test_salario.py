@@ -182,6 +182,58 @@ class TestSalarioDeRelleno(unittest.TestCase):
             with self.subTest(texto=texto):
                 self.assertFalse(salario.es_salario_de_relleno(texto))
 
+    def test_un_monto_suelto_de_1_a_3_digitos_es_relleno(self):
+        """Un "$1" suelto es el mismo marcador, solo que sin el rango.
+
+        El usuario lo explico el 2026-12-10: en muchos casos la persona que
+        publico el puesto no quiso o no supo poner el salario, y el tablero
+        guardo un 1. El corpus real no tiene ningun "$1" suelto, pero la
+        regla debe ser correcta por si una fuente nueva lo trae.
+        """
+        for texto in (
+            "$1",
+            "$ 1",
+            "€5",
+            "₡111",
+            "₡ 1",
+        ):
+            with self.subTest(texto=texto):
+                self.assertTrue(salario.es_salario_de_relleno(texto))
+
+    def test_un_monto_suelto_real_no_es_relleno(self):
+        """Lo que NO debe romperse: los formatos reales de las fuentes.
+
+        "¢ 250 mil" son 250.000 colones (salario REAL de Elempleo) y
+        "₡50000 - ₡50000" son 50.000 (salario REAL de ANE). Ampliar la regla
+        a los montos sueltos no puede tocar estos.
+        """
+        for texto in (
+            "¢ 250 mil",
+            "¢ 550 a 650 mil",
+            "¢ 1 a 1,5 mil",
+            "₡50000 - ₡50000",
+            "₡1111 - ₡11111",
+            "$15 USD",
+            "$15",
+            "$1000",
+            "1000",
+        ):
+            with self.subTest(texto=texto):
+                self.assertFalse(salario.es_salario_de_relleno(texto))
+
+    def test_en_dolares_el_corte_es_mas_bajo_por_las_tarifas_por_hora(self):
+        """$15 puede ser una tarifa POR HORA real (caso Workable medido).
+
+        En colones 111 colones no es un salario en ninguna moneda, asi que
+        ₡111 es relleno; en dolares "$15" SI puede ser real, asi que no se
+        descarta. Solo un monto de 1 digito en dolares/euros es relleno.
+        """
+        self.assertTrue(salario.es_salario_de_relleno("$1"))
+        self.assertTrue(salario.es_salario_de_relleno("€9"))
+        self.assertFalse(salario.es_salario_de_relleno("$15"))
+        self.assertFalse(salario.es_salario_de_relleno("€20"))
+        self.assertTrue(salario.es_salario_de_relleno("₡111"))
+
 
 class TestPredicadoSql(unittest.TestCase):
     def test_usa_el_mismo_regex_que_python(self):
@@ -241,6 +293,76 @@ class TestPredicadoSql(unittest.TestCase):
                 re.IGNORECASE,
             )
         )
+
+    def test_el_sql_excluye_el_salario_de_relleno(self):
+        """El campo de relleno NO es un hueco pendiente: no hay dato.
+
+        Y el TEXTO si lo es: el caso real es que la persona no supo poner
+        el salario en la casilla y lo dejo en la descripcion.
+        """
+        import sqlite3
+
+        from jobpulse_v15 import salario as mod
+
+        con = sqlite3.connect(":memory:")
+        mod.registrar_funciones(con)
+        con.execute(
+            "CREATE TABLE jobs (job_id TEXT, salary_min REAL, salary_raw TEXT,"
+            " description_raw TEXT, requirements_raw TEXT)"
+        )
+        filas = [
+            # relleno + el texto declara el salario REAL -> hueco pendiente
+            ("relleno-con-texto", None, "₡1 - ₡1",
+             "El salario es de $20,000 USD anuales para el puesto.", ""),
+            # relleno + el texto NO declara salario -> NO es hueco
+            ("relleno-sin-texto", None, "₡1 - ₡1",
+             "Ofrecemos equipo de trabajo y Downtown.", ""),
+            # campo vacio + el texto declara -> hueco pendiente
+            ("vacio-con-texto", None, None,
+             "El salario es de $20,000 USD anuales para el puesto.", ""),
+            # campo real -> no hay hueco
+            ("campo-real", 500000.0, "₡50000 - ₡50000",
+             "El salario es de $20,000 USD anuales para el puesto.", ""),
+        ]
+        con.executemany("INSERT INTO jobs VALUES (?,?,?,?,?)", filas)
+        sql = mod.predicado_sql_hueco()
+        ids = {
+            r[0]
+            for r in con.execute(f"SELECT job_id FROM jobs WHERE {sql}")
+        }
+        self.assertEqual(ids, {"relleno-con-texto", "vacio-con-texto"})
+        con.close()
+
+    def test_sql_y_python_coinciden_sobre_el_relleno(self):
+        """La funcion ES_RELLENO_SALARIO usa la MISMA regla que Python."""
+        import sqlite3
+
+        from jobpulse_v15 import salario as mod
+
+        con = sqlite3.connect(":memory:")
+        mod.registrar_funciones(con)
+        casos = [
+            "₡1 - ₡1",
+            "₡111 - ₡111",
+            "₡1 - ₡2",
+            "$1",
+            "€5",
+            "$15",
+            "¢ 250 mil",
+            "₡50000 - ₡50000",
+            "$15 USD",
+            None,
+        ]
+        for texto in casos:
+            con.execute("CREATE TABLE IF NOT EXISTS t (v TEXT)")
+            con.execute("DELETE FROM t")
+            con.execute("INSERT INTO t VALUES (?)", (texto,))
+            sql = con.execute("SELECT ES_RELLENO_SALARIO(v) FROM t").fetchone()[0]
+            with self.subTest(texto=texto):
+                self.assertEqual(
+                    bool(sql), mod.es_salario_de_relleno(texto)
+                )
+        con.close()
 
 
 if __name__ == "__main__":

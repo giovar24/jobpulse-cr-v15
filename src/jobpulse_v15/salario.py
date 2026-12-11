@@ -191,13 +191,26 @@ def _re_sql(patron: str | None, valor: str | None) -> int:
         return 0
 
 
-def registrar_funciones(con: sqlite3.Connection) -> None:
-    """Registra RE(patron, texto) en la conexion SQLite.
+def _es_relleno_sql(valor: Optional[str]) -> int:
+    """Implementacion de la funcion SQLite ES_RELLENO_SALARIO(texto).
 
-    Sin esta funcion, el predicado SQL del panel no se puede ejecutar. La
-    registra ``ia_estado`` en su conexion.
+    1 si el texto es un salario de RELLENO ("₡1 - ₡1", "$1"): un marcador
+    de posicion, no una compensacion. Llama a la MISMA funcion que el
+    Python, para que el SQL y el extractor no puedan discrepar.
+    """
+    return 1 if es_salario_de_relleno(valor) else 0
+
+
+def registrar_funciones(con: sqlite3.Connection) -> None:
+    """Registra RE(patron, texto) y ES_RELLENO_SALARIO(texto) en SQLite.
+
+    Sin estas funciones, los predicados SQL del panel no se pueden ejecutar.
+    Las registra ``ia_estado`` en su conexion.
     """
     con.create_function("RE", 2, _re_sql, deterministic=True)
+    con.create_function(
+        "ES_RELLENO_SALARIO", 1, _es_relleno_sql, deterministic=True
+    )
 
 
 def declara_salario(*textos: Optional[str]) -> bool:
@@ -262,10 +275,17 @@ def predicado_sql_hueco() -> str:
     Es la condicion de "hueco pendiente" que usa ``ia_estado`` (el panel
     de la UI) y la del extractor: misma regla, mismo regex (la funcion RE
     la registra ``ia_estado`` en su conexion SQLite).
+
+    El campo de la fuente solo cuenta si NO es relleno: "₡1 - ₡1" no es un
+    dato (decision del usuario 2026-12-10), asi que no genera un hueco
+    pendiente. Lo que SI lo genera es el TEXTO: el caso real es que la
+    persona no supo poner el salario en la casilla y lo dejo en la
+    descripcion ("El salario es de $20,000 USD anuales"). Por eso las dos
+    ramas van con OR: el campo real O la declaracion en el texto.
     """
     return (
         "salary_min IS NULL AND ("
-        "TRIM(COALESCE(salary_raw,'')) <> ''"
+        "(TRIM(COALESCE(salary_raw,'')) <> '' AND NOT ES_RELLENO_SALARIO(salary_raw))"
         f" OR RE('{_PATRON_SALARIO_Y_MONEDA}', "
         "COALESCE(description_raw,'') || ' ' || COALESCE(requirements_raw,''))"
         ")"
@@ -293,6 +313,28 @@ _RE_RANGO_RELLENO = re.compile(
     r"^[₡$€]?\s*(\d{1,3})\s*[-–—]\s*[₡$€]?\s*(\d{1,3})\s*$"
 )
 
+# Un MONTO SUELTO (sin rango) tambien puede ser un marcador: "$1", "€5",
+# "₡111". Nadie cobra 1 colon al mes, asi que la cifra es un "no dato"
+# disfrazado. Mismo corte que el rango: 1-3 digitos.
+#
+# El "mil" de Elempleo ("¢ 250 mil", "¢ 550 a 650 mil") NO entra aqui: son
+# 250.000-650.000 colones, un salario REAL. Por eso el patron exige que el
+# texto sea SOLO la cifra con su moneda: si hay palabras ("mil", "por mes",
+# "USD") el monto no se interpreta como relleno.
+#
+# OJO con el DOLAR/EURO: "$15" puede ser una tarifa POR HORA real (medido
+# el 2026-12-10: el caso de Workable "Earn $15 USD per hour" llega por la
+# DESCRIPCION, no por el campo, pero una fuente podria escribirlo en la
+# casilla). Por eso en dolares/euros SOLO se descarta un monto de 1 DIGITO
+# ("$1", "€9"); en colones (₡) el corte es de 3, porque 111 colones no es
+# un salario en ninguna moneda.
+_RE_MONTO_RELLENO = re.compile(r"^([₡$€])\s*(\d{1,3})\s*$")
+
+#: Maximo de digitos que se considera relleno, por moneda (inclusive).
+#: El fallback (1) es el mas conservador: ante una moneda desconocida se
+#: descarta solo un monto de un digito, que es inequivocamente un marcador.
+_MAX_DIGITOS_RELLENO = {"₡": 3, "$": 1, "€": 1}
+
 
 def es_salario_de_relleno(salary_raw: Optional[str]) -> bool:
     """True si el ``salary_raw`` es un MARCADOR, no una compensacion real.
@@ -300,13 +342,28 @@ def es_salario_de_relleno(salary_raw: Optional[str]) -> bool:
     "₡1 - ₡1" (y sus variantes "₡111 - ₡111", "₡1 - ₡2") no son un dato:
     ningun puesto paga 1 colon. El valor no debe extraerse ni guardarse.
 
-    OJO: un rango con minimo de 4+ cifras SI es real ("₡1000 - ₡2000").
-    Solo se descarta el relleno de hasta tres cifras.
+    Tampoco lo es un MONTO SUELTO ("$1", "€5", "₡111"): es el mismo
+    marcador, solo que sin el rango. La persona que publico el aviso no
+    quiso o no supo poner el salario (medido el 2026-12-10).
+
+    OJO: 4+ cifras SI son reales ("₡1000 - ₡2000", "₡50000 - ₡50000"), y los
+    formatos con palabras tampoco ("¢ 250 mil" son 250.000 colones reales).
+    En dolares y euros el corte es mas bajo (1 digito) porque "$15" puede
+    ser una tarifa por hora legitima.
     """
     if not salary_raw:
         return False
-    match = _RE_RANGO_RELLENO.match(str(salary_raw).strip())
-    if match is None:
-        return False
-    # Ambas cifras del rango son de tres cifras o menos: relleno.
-    return len(match.group(1)) <= 3 and len(match.group(2)) <= 3
+    texto = str(salary_raw).strip()
+
+    match = _RE_RANGO_RELLENO.match(texto)
+    if match is not None:
+        # Ambas cifras del rango son de tres cifras o menos: relleno.
+        return len(match.group(1)) <= 3 and len(match.group(2)) <= 3
+
+    # MONTO SUELTO: moneda + cifras y nada mas.
+    match = _RE_MONTO_RELLENO.match(texto)
+    if match is not None:
+        moneda, cifras = match.group(1), match.group(2)
+        return len(cifras) <= _MAX_DIGITOS_RELLENO.get(moneda, 1)
+
+    return False

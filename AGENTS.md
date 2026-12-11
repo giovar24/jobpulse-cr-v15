@@ -525,6 +525,26 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
     - Lo que ya estaba guardado se limpió con la migración **034**; la
       regla **preventiva** vive en el código (no volver a hacer el borrado
       a mano).
+18. **El SALARIO DE RELLENO es un "no dato" disfrazado (decidido el
+    2026-12-10)**. La persona que llenó el formulario muchas veces **no
+    quiso o no supo poner el salario**, y el tablero guardó un `1`. La
+    regla vive en `salario.es_salario_de_relleno(raw)`:
+    - **Relleno**: un rango de ≤3 cifras (`₡1 - ₡1`, `₡111 - ₡111`) **o** un
+      MONTO SUELTO (`$1`, `€5`; en `₡` hasta 3 cifras, en `$`/`€` solo 1
+      porque `$15` puede ser una tarifa **por hora** real).
+    - **Real**: 4+ cifras (`₡50000 - ₡50000` = 50.000 colones, un optometrista
+      en Puntarenas; el número **no aparece en el texto**, solo en el campo),
+      y todo lo que tiene palabras (`¢ 250 mil` = 250.000 colones).
+    - **El campo NO tapa la descripción**: la puerta del prompt es un **OR**
+      (campo real **o** texto que declara salario), porque el caso real es
+      la casilla mal puesta y el salario TRUE en la descripción. El
+      predicado SQL (`salario.predicado_sql_hueco()`) usa la función
+      `ES_RELLENO_SALARIO` (misma regla Python) para que un relleno **sin**
+      texto con salario no cuente como hueco pendiente.
+    - **En la UI v2** el relleno se muestra como **"Sin dato"** y **no**
+      cuenta en el indicador "con salario" (`ui_v2/data/jobs.py`).
+    - Medido: los 66 `salary_raw` distintos del corpus → **0 incoherencias**
+      (relleno ⇒ sin cifra guardada).
 
 ## IA: local o externa (Ollama, LM Studio, cloud)
 

@@ -45,6 +45,51 @@ discrepar:
 Los datos basura que ya estaban guardados se limpiaron con la migración
 **034** (`docs/ESTRUCTURA_BD.md` §4.10).
 
+### El salario de relleno: qué es y qué no (decidido el 2026-12-10)
+
+El usuario expliqué el caso real: **en muchos anuncios la persona que
+llenó el formulario no quiso o no supo poner el salario**, y el tablero
+guardó un `1`. Ese `1` no es una compensación: es un **"no dato" disfrazado
+de dato**.
+
+| Lo que escribió la persona | Es un dato? | Por qué |
+|---|---|---|
+| `₡1 - ₡1`, `₡111 - ₡111`, `₡1 - ₡2` | **NO** (relleno) | Un rango de ≤3 cifras en colones. Nadie cobra 1 colón. |
+| `$1`, `€5` (monto suelto) | **NO** (relleno) | El mismo marcador, sin el rango. La regla cierra el hueco por si una fuente nueva lo trae. |
+| `¢ 250 mil`, `¢ 550 a 650 mil` | **SÍ** | 250.000–650.000 colones: la palabra «mil» los salva y el patrón solo reconoce el texto **completo**. |
+| `₡50000 - ₡50000` | **SÍ** | 50.000 colones (optometrista en Puntarenas): 4+ cifras, cifra real. **El número no aparece en el texto**, solo en el campo de la fuente, así que la regla no puede ser «todo bajo 1000 es basura». |
+| `$15`, `$15 USD` | **SÍ** | Puede ser una tarifa **por hora** real (caso Workable medido). Por eso en dólares/euros el corte es de **1 dígito** (`$1` sí es relleno; `$15` no). |
+
+**Lo que se hace con un relleno**: no se guarda cifra (`salary_min` queda
+`NULL`), se conserva el texto original de la fuente, y la UI v2 lo muestra
+como **"Sin dato"** y **no lo cuenta** en el indicador "con salario"
+(decisión del usuario 2026-12-10: *ocultarlo y marcarlo como sin dato*).
+
+**Lo importante: el campo NO tapa la descripción.** La puerta del prompt es
+un **OR**: entra si el campo de la fuente trae un dato real **o** si el
+**texto** declara el salario. Ese es el caso real que describía el usuario
+— la casilla mal puesta, el Salary real en la descripción:
+
+```python
+if job.get("salary_min") is None and (
+    (job.get("salary_raw") and not es_salario_de_relleno(job.get("salary_raw")))
+    or declara_salario(job.get("description_raw"), job.get("requirements_raw"))
+):
+```
+
+Medido: con el campo en `₡1 - ₡1` y «El salario es de $20,000 USD
+anuales» en la descripción, el prompt **se dispara** y extrae la cifra
+real. El predicado SQL del contador (`salario.predicado_sql_hueco()`)
+aplica la misma regla con la función SQLite `ES_RELLENO_SALARIO` (que
+llama a la **misma** función Python): un aviso con relleno y **sin**
+salario en el texto **no** es un hueco pendiente.
+
+> **Medición del corpus real** (2026-12-10): los 66 `salary_raw` distintos
+> del corpus se clasifican sin **0 incoherencias** (relleno ⇒ sin cifra
+> guardada, y viceversa). El caso `$15 USD/hora` de Workable llega por la
+> **descripción** (`salary_raw` es `NULL`), así que la regla del campo no
+> lo toca.
+
 ## Arranque del servidor
 
 | Modo | Qué hacer |

@@ -12,6 +12,7 @@ import webbrowser
 from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
+from jobpulse_v15.salario import es_salario_de_relleno
 from jobpulse_v15.ui_v2 import configuracion
 from jobpulse_v15.ui_v2.data.jobs import (
     JobsStore,
@@ -464,7 +465,11 @@ class DatosCrudosTab(BaseTab):
             "idioma": idioma_texto(fila.posting_language),
             "fecha": fila.date_published or "—",
             "visto": fila.last_seen_at or "—",
-            "salary_raw": fila.salary_raw or "—",
+            "salary_raw": (
+                "Sin dato"
+                if es_salario_de_relleno(fila.salary_raw)
+                else (fila.salary_raw or "—")
+            ),
             "salary_min": _numero_texto(fila.salary_min),
             "salary_max": _numero_texto(fila.salary_max),
             "salary_period": fila.salary_period or "—",

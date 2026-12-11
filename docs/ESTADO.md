@@ -3,18 +3,17 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-10 (deuda del pase IA: P6 · salarios de relleno y P8 ·
-> `languages` contaminado — corregidos en el código y limpiados con la
-> migración 034)**.
+> **2026-12-10 (el salario de rellenoAmpliado: montos sueltos, "Sin dato"
+> en la UI, y el campo de la fuente NO tapa la descripción)**.
 
 ## Cómo retomar (próxima sesión)
 
 1. **Verificar la suite antes de tocar nada**: `python -m pytest tests/ -q`
    (~13 min; cada test crea una BD temporal con 34 migraciones). Última
-   corrida completa: **1466 passed + 2700 subtests** (2026-12-10, 13m16s,
-   con P6 y P8 corregidos).
-2. Después: seguir con "Pendientes en orden" de abajo (firma HPE → Workday
-   429 → taxonomía).
+   corrida completa: **1476 passed + 2724 subtests** (2026-12-10, 12m53s,
+   con el salario de relleno ampliado).
+2. Después: seguir con "Pendientes en orden" de abajo (firma HPE → re-pase
+   IA de los 3 idiomas → Workday 429 → taxonomía).
 
 ## Dónde estamos (una línea)
 
@@ -23,8 +22,9 @@ desde la UI v2. **Corrida vigente del Paso 5: `20261208_113924`** (evidencia
 **TODO CUADRA**, 76 literales). **La regla C está CONECTADA y medida**:
 `descartada` 47 → 47 y Amazon **sin descartar** (puntaje 0.25). **Solo queda
 1 caso `educacion_no_confirmada`** (HPE): espera la **firma** de la 2ª
-persona. Esta sesión cerró **2 bugs reales** del pase IA (P6 y P8): el
-contador y el extractor ahora usan la **misma** regla.
+persona. Esta sesión (**2ª parte**) cerró el **salario de relleno**: montos
+sueltos (`$1`) detectados, la UI los marca **"Sin dato"**, y el campo de la
+fuente **no tapa** el salario real de la descripción.
 
 ## Estado del corpus y del pipeline
 
@@ -34,7 +34,7 @@ contador y el extractor ahora usan la **misma** regla.
 | Análisis | 697/697 vigentes · **2.713 requisitos** · 1 sin `codigo_canonico` (`skill:matlab`, en cola) |
 | IA local | Gemma 4 E2B QAT · pase de dominios **completo 2026-12-08** (696 consultas, ~2 h): **687 guardados** + 1 ya clasificado = **688/697 ofertas** (9 sin dominios: la IA no vio ninguno). Snapshot de enriquecimiento sin cambios desde 2026-12-05: **541 huecos críticos**, **0 recuperables críticos**; `work_mode` en **309 `unknown`** |
 | **Regla C (capas 1-3)** | ✅ **Conectada**: catálogo `dominio` 22 + `dominio_alias` 149 + `dominio_grupo` 5/17 + hechos `profile_fact_dominio` 29 + oferta `job_dominio` 1401 filas. Motor: requisito × dominio por **cita literal** (fallback alias, **nunca** la suma total), mínimo estricto, ancla al `text_hash`. Detalle: `PLAN_MEJORAS.md` §6.4 · `ESTRUCTURA_BD.md` §4.9 |
-| **Corrida vigente Paso 5** | **`20261208_113924`** (697 evaluadas): 22 calificadas · 365 fuera_de_area · 47 descartadas · 139 revisar_a_mano · 124 datos_insuficientes. Cambio vs. `20261206_091519`: **11 cambios, todos → `datos_insuficientes`**, **`descartada` sin cambios (47)** — la experiencia ya no se cuenta por la suma global. Amazon sigue `revisar_a_mano` / puntaje 0.25. **SIN cambios en esta sesión**: la limpieza de datos basura (P6/P8) no toca reglas de matching |
+| **Corrida vigente Paso 5** | **`20261208_113924`** (697 evaluadas): 22 calificadas · 365 fuera_de_area · 47 descartadas · 139 revisar_a_mano · 124 datos_insuficientes. Cambio vs. `20261206_091519`: **11 cambios, todos → `datos_insuficientes`**, **`descartada` sin cambios (47)** — la experiencia ya no se cuenta por la suma global. Amazon sigue `revisar_a_mano` / puntaje 0.25. **SIN cambios en esta sesión**: la limpieza de datos basura (P6/P8) y la ampliación del salario de relleno **no tocan reglas de matching** |
 | `educacion_no_confirmada` | **1 caso abierto** (`workday-TnF-Manager-Systems---Software_1214477-2` — HPE): la IA confirmó que su "or equivalent" es **OTRO TÍTULO** (puesto senior de gestión de ingeniería: 8+ años liderando equipos) → espera la **firma** de la 2ª persona. Hoja: `docs/PASO5_REVISION_PENDIENTES.md` |
 | Firmas de educación | **23 en la BD** (22 `no_bloqueo` + 1 `bloqueo_real`) · hoja canónica `PASO5_FIRMA_EDUCACION.json` con **41 firmas** (las 18 con texto cambiado del corpus reconstruido **no aplican**) |
 | Viabilidad | Corrida `20261208_113924`: Amazon sigue en `no_prioritario` (sin descartar, ajuste bajo) |
@@ -97,28 +97,44 @@ contador y el extractor ahora usan la **misma** regla.
 > proyecto. No volver a pedir el texto truncado ni a buscar dónde encajar esas
 > etiquetas.
 
-## Última sesión — qué se hizo y por qué (2026-12-10, deuda del pase IA: P6 + P8)
+## Última sesión — qué se hizo y por qué (2026-12-10, 2ª parte: el salario de relleno)
+
+> Esta sesión se abrió con la pregunta del usuario: *"si encuentra un
+> salario como $1, ¿no se tomará como un salario real?"*. La respuesta
+> correcta era "casi": el **rango** de relleno (`₡1 - ₡1`) ya estaba
+> corregido, pero un **monto suelto** (`$1`) **no**. La sesión lo cerró, y
+> de paso capturó el caso de fondo que el usuario explicó.
 
 | Se hizo | Por qué |
 |---|---|
-| **P6 · el salario de relleno ya no se extrae ni se guarda**: la regla `salario.es_salario_de_relleno(raw)` vive en `salario.py` (fuente única) y la usan el **extractor** (`ia_enrichment`, la puerta del prompt) y el **contador** (`ia_estado`) | El rango de ANE (`₡1 - ₡1`, `₡111 - ₡111`, `₡1 - ₡2`) **no** es una compensación: es un marcador de posición. El contador ya lo sabía (`_RE_SALARIO_FALSO` en `ia_estado`), pero el **extractor no**: como `salary_raw` era truthy, consultaba al modelo, que respondía `salary_min=1` y guardaba la basura (**18 avisos** medidos). Contra lo que parecía: el prompt de ANE con un rango real (`₡852950 - ₡1758295`) **sigue** disparando |
-| **P8 · la puerta de `languages` mira el DATO, no el campo**: `ia_enrichment._languages_utiles()` + la función SQLite `ES_IDIOMA` (que llama a la **misma** función canónica que el Python: `idiomas.nombre_idioma_a_variante`) | Un `languages` lleno de lenguajes de programación (`Python`, `Java`) o de **lugares** (`grecia`, `costa rica`) **no** es un dato de idioma: el motor lo ignora en silencio. Con la puerta vieja («if not languages») **3 avisos** quedaron sin requisito de idioma **para siempre**, aunque su texto dijera «English B2». Se guardaron el 2026-12-03, **antes** del fix `_limpiar_languages` (2026-12-05): el guard ya no los dejaba re-extraer |
-| **Migración 034** (de DATOS, el esquema no cambia): borra el `salary_min`/`salary_max` de relleno (18 avisos) y el `languages` contaminado (3 avisos) | Los datos basura ya estaban **guardados** y el motor los leía como reales. Se limpia con una migración (nunca `UPDATE` a mano) y la regla **preventiva** vive en el código, así que no puede volver a pasar |
-| **El contador y el extractor ahora dicen lo mismo** (SQL y Python verificados aviso por aviso: **12 = 12** huecos de `languages`) | Un contador que dice «lleno» mientras el extractor guarda basura (o al revés) hace que el panel mienta. La función `ES_IDIOMA` evita elektro problema de acentos: ANE escribe «español» y la variante canónica es «espanol» (comparar las claves en crudo marcaba **693** avisos como huecos: falso) |
-| **Medición de P5 y P9 antes de tocar nada**: P5 = **ya resuelto** (1492 skills de >3 palabras → 1485 las atrapa `ats.es_frase_de_tarea`; solo 7 llegan a la cola, y son candidatos legítimos: «Excel intermedio – avanzado»). P9 = **latente, 0 activos** (los 642 avisos ciegos verificados uno por uno: ninguno con análisis obsoleto) | Medir antes de arreglar: P5 no necesitaba código (la regla ya filtraba las frases) y P9 no tenía ningún dato corrupto (el riesgo es para futuros scrapes). **No tocar lo que ya funciona** |
-| Tests: `test_salario.py` (+2) + `test_ia_estado.py` (+6) + `test_ia_enrichment.py` (+11) · suite completa **1466 passed + 2700 subtests** (13m16s) | Fijar lo determinista: el relleno se reconoce, un rango real no, `languages` con basura se re-extrae, un idioma real no, y **SQL = Python**. La migración se verificó **sobre una copia** antes de tocar la BD real |
-| Docs: `AGENTS.md` (esquema 34 + gotcha 17), `IA_ENRIQUECIMIENTO.md` (las dos puertas), `ESTRUCTURA_BD.md` (§4.10 + §5) | Lo que debe sobrevivir: **por qué** cada puerta mira el dato y no el campo, y que la limpieza ya está hecha (no repetirla a mano) |
+| **El monto SUELTO de relleno ya se detecta**: `salario.es_salario_de_relleno()` reconoce `$1`, `€5`, `₡111` (no solo los rangos `X - Y`) | El usuario preguntaba justo por el `$1`. Medido en el corpus real: **ninguna** fuente emite un monto suelto (las 66 formas distintas son `₡N - ₡N` de ANE o `¢ N a N mil` de Elempleo), pero la regla debe ser correcta por si una fuente nueva lo trae. La puerta del prompt y el contador usan la **misma** función, así que no pueden discrepar |
+| **El corte es POR MONEDA**: en `₡` hasta 3 cifras (`₡111` es relleno), en `$`/`€` solo **1** (`$15` **no** es relleno) | Un test lo detectó: `$15` puede ser una tarifa **por hora** real (caso Workable "Earn $15 USD per hour"). En colones 111 colones no es un salario en ninguna moneda; en dólares `$15` sí puede ser real. Sin este matiz, la regla habría matado una tarifa real |
+| **El campo de la fuente NO tapa la descripción** (verificado con un test end-to-end) | El usuario explicó el caso real: *"en muchas ocasiones el salario real va en la descripción y no en el campo de salario, porque la persona que rellenó la información no supo o no pudo poner en la casilla correcta"*. La puerta del prompt es un **OR**: entra si el campo trae un dato real **o** si el TEXTO declara salario. Con `₡1 - ₡1` + "El salario es de $20,000 USD anuales" en la descripción → **el prompt se dispara y extrae la cifra real** |
+| **El predicado SQL del contador usa la función `ES_RELLENO_SALARIO`** (misma regla Python) | Antes, un aviso con relleno **sin** salario en el texto contaba como "hueco pendiente" aunque no hubiera nada que extraer: el panel y el extractor no concordaban. Ahora SQL y Python coinciden (verificado caso por caso) |
+| **La UI v2 muestra "Sin dato"** y el relleno **no cuenta** en el indicador "con salario" | Decisión del usuario: *"ocultarlo y marcarlo como sin dato"*. Antes la columna showed "₡1 - ₡1" (que hace pensar que el puesto paga 1 colón) y el aviso contaba como "con salario". El `salary_raw` original **se conserva** en la BD (auditoría); solo cambian la presentación y el contador |
+| **Verificación contra el corpus real**: los **66** `salary_raw` distintos → **0 incoherencias** (relleno ⇒ sin cifra guardada) | Medir antes de dar por buena una regla. Confirmó que se conservan `¢ 250 mil` (250.000 colones), `₡50000 - ₡50000` (50.000 colones: un optometrista en Puntarenas, cifra real cuyo número **no aparece en el texto**, solo en el campo) y el caso `$15 USD/hora` de Workable (que llega por la descripción, `salary_raw` es `NULL`) |
+| **Tests**: `test_salario.py` (+4), `test_ia_enrichment.py` (+3), `test_ui_v2.py` (+2) · suite completa **1476 passed + 2724 subtests** (12m53s) | Fijar lo determinista: el relleno se reconoce (rango y monto suelto), un rango real no, `¢ N mil` no, el SQL coincide con el Python, la UI dice "Sin dato" y el contador no lo cuenta, y el campo de relleno **no** impide extraer el salario de la descripción |
+| Docs: `IA_ENRIQUECIMIENTO.md` (tabla del relleno + el caso del campo mal puesto), `ESTRUCTURA_BD.md` (§4.11), `AGENTS.md` (gotcha 18) | Lo que debe sobrevivir: **por qué** el corte es por moneda, **por qué** el campo no tapa la descripción, y qué se decidió en la UI |
 
-### Las dos reglas nuevas (resumen para la próxima sesión)
+### La regla del salario de relleno (resumen para la próxima sesión)
 
-- **P6** · `salario.es_salario_de_relleno(raw)`: un rango con **moneda** y
-  cifras de **≤3 dígitos** es relleno (`₡1 - ₡1`, `₡111 - ₡111`, `₡1 - ₡2`).
-  Con **4+ cifras** es real (`₡1000 - ₡2000`). Lo usa el extractor Y el
-  contador.
-- **P8** · `ia_enrichment._languages_utiles(languages)`: un `languages` cuenta
-  como "dato" solo si tiene al menos un **idioma canónico**. Lo usa el
-  extractor Y el selector del pase; el contador usa la función SQLite
-  `ES_IDIOMA` (misma regla canónica).
+Vive en **`salario.es_salario_de_relleno(raw)`** (fuente única; la usan el
+extractor **y** el contador):
+
+| Forma | ¿Dato? | Por qué |
+|---|---|---|
+| `₡1 - ₡1`, `₡111 - ₡111`, `₡1 - ₡2` (rango de ≤3 cifras) | **NO** | Nadie cobra 1 colón. |
+| `$1`, `€5` (monto suelto; en `₡` hasta 3 cifras, en `$`/`€` solo 1) | **NO** | El mismo marcador sin rango: la persona no puso el salario. |
+| `¢ 250 mil`, `¢ 550 a 650 mil` | **SÍ** | 250.000–650.000 colones: el «mil» los salva y el patrón solo reconoce el texto **completo**. |
+| `₡50000 - ₡50000` | **SÍ** | 50.000 colones (optometrista, Puntarenas): 4+ cifras, cifra real. |
+| `$15`, `$15 USD` | **SÍ** | Puede ser una tarifa **por hora** real. |
+
+- Un relleno ⇒ **no** se guarda cifra, **se conserva** el texto original, y
+  la UI lo muestra como **"Sin dato"** (no cuenta como "con salario").
+- El **campo no tapa la descripción**: la puerta del prompt es un OR, así
+  que el salario real que está en el texto **sí** se extrae.
+- No hizo falta **migración**: la migración 034 ya había limpiado los datos;
+  esta vez solo se amplió la regla (verificado: 0 incoherencias).
 
 ## Qué NO rehacer (ya está completo)
 
@@ -132,6 +148,11 @@ contador y el extractor ahora usan la **misma** regla.
   - **P9**: el punto ciego **existe** (la SQL solo mira avisos con 0
     requisitos `source_field`), pero hoy afecta a **0** avisos. Ampliar la
     SQL es una mejora de robustez, no una corrección de datos.
+- **La regla del salario de relleno (2026-12-10)**: ampliada y verificada
+  (montos sueltos, corte por moneda, "Sin dato" en la UI, campo que no tapa
+  la descripción). **No volver a discutir** si `$1` es un dato: **no lo es**.
+  La regla vive en `salario.es_salario_de_relleno`; el detalle está en
+  `IA_ENRIQUECIMIENTO.md` y `ESTRUCTURA_BD.md` §4.11.
 - **La regla C, capas 1-3 (2026-12-08)**: implementadas, medidas y
   commiteadas (`3046788`). No volver a construir el catálogo de dominios,
   el resolver de alias, la clasificación IA ni el emparejamiento por cita.

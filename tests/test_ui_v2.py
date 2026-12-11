@@ -9,6 +9,7 @@ Dos bloques:
 from __future__ import annotations
 
 import csv
+import dataclasses
 import gc
 import os
 import sys
@@ -179,6 +180,32 @@ class TestDatosCrudos(unittest.TestCase):
         self.assertIn("USD", salario_texto(fila))
         self.assertEqual(ubicacion_texto(fila), "San Jose, Costa Rica")
         self.assertEqual(recortar("a" * 100, 10), "aaaaaaaaa…")
+
+    def test_el_salario_de_relleno_se_muestra_como_sin_dato(self):
+        """El "₡1 - ₡1" de ANE NO se muestra: es un marcador de posicion.
+
+        Decision del usuario (2026-12-10): "ocultarlo y marcarlo como sin
+        dato". Mostrar "₡1 - ₡1" hace pensar que el puesto paga 1 colon.
+        """
+        fila = dataclasses.replace(
+            self.store.load(RawQuery(plataforma="workday"))[0],
+            salary_min=None,
+            salary_raw="₡1 - ₡1",
+        )
+        self.assertEqual(salario_texto(fila), "Sin dato")
+
+    def test_el_contador_de_salario_ignora_el_relleno(self):
+        """Un aviso con "₡1 - ₡1" cuenta como SIN salario, no como con salary."""
+        fila = dataclasses.replace(
+            self.store.load(RawQuery(plataforma="workday"))[0],
+            salary_min=None,
+            salary_raw="₡1 - ₡1",
+        )
+        resumen = resumen_por_campo([fila])
+        self.assertEqual(resumen["con_salario"], 0)
+        # El resto de los formatos reales sigue contando
+        real = self.store.load(RawQuery(plataforma="workday"))[0]
+        self.assertEqual(resumen_por_campo([real])["con_salario"], 1)
 
     def test_exporta_csv(self):
         filas = self.store.load()
