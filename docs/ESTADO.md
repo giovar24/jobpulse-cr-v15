@@ -3,8 +3,8 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-10 (4ª parte: firma `no_bloqueo` del caso HPE — el último
-> `educacion_no_confirmada`; **0 casos abiertos**)**.
+> **2026-12-11 (R7 cerrado: NO se implementa el compendio de conocimientos
+> por título)**.
 
 ## Cómo retomar (próxima sesión)
 
@@ -12,8 +12,8 @@
    (~11 min; cada test crea una BD temporal con 34 migraciones). Última
    corrida completa: **1493 passed + 2724 subtests** (2026-12-10, 12m53s,
    con la `fecha` por decisión de `decisiones.py`).
-2. Después: seguir con "Pendientes en orden" de abajo (compendio por título →
-   P9 → Workday 429 → taxonomía).
+2. Después: seguir con "Pendientes en orden" de abajo (P9 → Workday 429 →
+   taxonomía).
 
 ## Dónde estamos (una línea)
 
@@ -22,12 +22,13 @@ desde la UI v2. **Corrida vigente del Paso 5: `20261210_230315`** (evidencia
 **TODO CUADRA**, 76 literales + **24/24 firmas**). **P8 cerrado** (idioma).
 **0 casos `educacion_no_confirmada`**: el último (HPE) se firmó `no_bloqueo`
 el 2026-12-10 → el hueco educativo queda `faltante` y la vacante **no** se
-descarta. La pregunta de negocio que queda abierta es **qué contiene cada
-grado** (compendio por título, §R7 y `PLAN_MEJORAS.md` §6.5).
+descarta. **R7 cerrado (2026-12-11): no se implementa el compendio de
+conocimientos por título**; el equivalente se evalúa por los **dominios del
+aviso** y el título solo es un **prior** (§R7 · `PLAN_MEJORAS.md` §6.5).
 
 ## Estado del corpus y del pipeline
 
-| Pieza | Estado (2026-12-10, 4ª parte) |
+| Pieza | Estado (2026-12-11) |
 |---|---|
 | Avisos | **697** (barrido desde la UI v2: 129 sitios activos, 124 sin error) |
 | Análisis | 697/697 vigentes · **2.740 requisitos** (antes 2.713) · 1 sin `codigo_canonico` (`skill:matlab`, en cola) |
@@ -36,7 +37,7 @@ grado** (compendio por título, §R7 y `PLAN_MEJORAS.md` §6.5).
 | IA local | Gemma 4 E2B QAT · pase de dominios **completo 2026-12-08** (696 consultas, ~2 h): **687 guardados** + 1 ya clasificado = **688/697 ofertas** (9 sin dominios: la IA no vio ninguno). |
 | **Regla C (capas 1-3)** | ✅ **Conectada**: catálogo `dominio` 22 + `dominio_alias` 149 + `dominio_grupo` 5/17 + hechos `profile_fact_dominio` 29 + oferta `job_dominio` 1401 filas. Motor: requisito × dominio por **cita literal** (fallback alias, **nunca** la suma total), mínimo estricto, ancla al `text_hash`. Detalle: `PLAN_MEJORAS.md` §6.4 · `ESTRUCTURA_BD.md` §4.9 |
 | **Corrida vigente Paso 5** | **`20261210_230315`** (697 evaluadas): **25 calificadas** · 365 fuera_de_area · **47 descartadas** · 140 revisar_a_mano · 120 datos_insuficientes. Cambio vs. `20261210_220813`: **1 aviso** (HPE, `educacion_no_confirmada` → `educacion_no_cumple`), **`descartada` 47 → 47**, 0 cambios de puntaje. |
-| `educacion_no_confirmada` | **0 casos abiertos** (HPE firmado `no_bloqueo` el 2026-12-10: su «or equivalent» abre vías no universitarias → el hueco queda `faltante`, la vacante NO se descarta). La pregunta de negocio que queda abierta es el **compendio de conocimientos por título** (§R7 · `PLAN_MEJORAS.md` §6.5), no el veredicto. |
+| `educacion_no_confirmada` | **0 casos abiertos** (HPE firmado `no_bloqueo` el 2026-12-10: su «or equivalent» abre vías no universitarias → el hueco queda `faltante`, la vacante NO se descarta). **R7 cerrado (2026-12-11)**: el compendio por título **no se implementa**; el equivalente se evalúa por dominios del aviso (§R7 · `PLAN_MEJORAS.md` §6.5). |
 | Firmas de educación | **24 en la BD** (23 `no_bloqueo` + 1 `bloqueo_real`) · hoja canónica `PASO5_FIRMA_EDUCACION.json` con **42 firmas** (18 del corpus viejo ya no aplican: su texto cambió) |
 | Viabilidad | Corrida `20261210_230315`: Amazon sigue en `no_prioritario` (sin descartar, ajuste bajo) |
 | Evidencia | `PASO5_EVIDENCIA_2026-12-10.md` (corrida `20261210_230315`) · verificar: **TODO CUADRA** (76 literales + **24/24 firmas**). Se sobrescribió la del mismo día (solo queda la vigente) |
@@ -58,27 +59,21 @@ grado** (compendio por título, §R7 y `PLAN_MEJORAS.md` §6.5).
 
 ## Pendientes en orden
 
-1. **El compendio de CONOCIMIENTOS por título** (decisión de negocio
-   **ABIERTA**, 2026-12-10): para valorar "el equivalente" de un grado hace
-   falta saber **qué contiene** cada grado (materias, competencias, nivel).
-   No hay fuente ni granularidad decididas todavía; ver `REGLAS_NEGOCIO_EDUCACION.md`
-   §R7 y `PLAN_MEJORAS.md` §6.5. **No es un bug**: hoy el hueco educativo se
-   queda `faltante` y la firma `no_bloqueo` ya evita el descarte.
-2. **P9 · punto ciego de `avisos_con_campos_sin_integrar`** (latente, **0
+1. **P9 · punto ciego de `avisos_con_campos_sin_integrar`** (latente, **0
    activos**): la SQL solo revisa los avisos con **0** requisitos
    `source_field`, así que los que ya tienen alguno nunca se verifican.
    Medido el 2026-12-09: los 642 verificados uno por uno, **0 con análisis
    obsoleto** (el dato está correcto). El riesgo es para futuros scrapes:
    conviene ampliar la SQL.
-3. **Re-barrido de los 5 Workday en 429** (otro día, IP fría).
-4. **Taxonomía**: `taxonomy curate --apply` (reconstruye la cola; después de
+2. **Re-barrido de los 5 Workday en 429** (otro día, IP fría).
+3. **Taxonomía**: `taxonomy curate --apply` (reconstruye la cola; después de
    curar hay que **re-analizar los avisos que ya integraron skills** con
    `enrich requirements-source --apply`, antes del backfill y del Paso 5).
-5. **El truncado de 2000 chars es un patrón sistémico**: el **salario** y el
+4. **El truncado de 2000 chars es un patrón sistémico**: el **salario** y el
    **idioma** ya lo resolvieron con su `contexto_*`. **Skills** y los demás
    campos siguen viendo solo el recorte: si aparece un caso, la solución es
    otro `contexto_*` (no un parche por aviso).
-6. **Refinamiento opcional de la capa 2**: las **9 ofertas sin dominios** (la
+5. **Refinamiento opcional de la capa 2**: las **9 ofertas sin dominios** (la
    IA no vio ninguno: `elempleo-879538`, `procomer-5630`, 3 `workday-*` HR,
    `workday-Payroll-Implementation…`, `workday-Sr-Packaging-Engineer`,
    `workday-Supervisor-de-Produccion-T2`, `recruitee-transperfect-2754024`)
@@ -87,10 +82,13 @@ grado** (compendio por título, §R7 y `PLAN_MEJORAS.md` §6.5).
    `run_dominios.py --job <id> --proveedor google --modelo gemini-2.5-flash
    --confirmar-externo`. Opcional: reclasificar los ~688 con Gemini para
    comparar calidades (E2B sobre-clasifica con pesos bajos: inocuo).
-7. **Gemini saturado hoy** (503 "high demand" + 429): no es un bug nuestro;
+6. **Gemini saturado hoy** (503 "high demand" + 429): no es un bug nuestro;
    reintentar otro día.
-8. Postulaciones: la pestaña nueva de la UI v2 está lista (tablas
+7. Postulaciones: la pestaña nueva de la UI v2 está lista (tablas
    `postulacion` + `postulacion_senal`); sin datos de uso todavía.
+
+> **Cerrado (2026-12-11)**: el **compendio de conocimientos por título** ya no
+> es un pendiente; se decidió **no implementarlo** (§R7). Ver «Qué NO rehacer».
 
 > **Descartado (2026-12-04)**: el borrador de reglas con las etiquetas
 > "Elegible por equivalencia" / "No cumple título" / "Verificar con
@@ -98,6 +96,18 @@ grado** (compendio por título, §R7 y `PLAN_MEJORAS.md` §6.5).
 > implementará**: era de una herramienta de **repostreo de CV**, no de este
 > proyecto. No volver a pedir el texto truncado ni a buscar dónde encajar esas
 > etiquetas.
+
+## Última sesión — qué se hizo y por qué (2026-12-11: R7, el compendio por título)
+
+> La pregunta de negocio que quedó abierta al firmar HPE era **qué contiene
+> cada grado**. Se decidió **no construir el compendio** y cerrar R7.
+
+| Se hizo | Por qué |
+|---|---|
+| **R7 cerrado: NO se implementa el compendio por título** (`REGLAS_NEGOCIO_EDUCACION.md` §R7 + `PLAN_MEJORAS.md` §6.5) | El compendio por título es el artefacto equivocado: el título no determina el conocimiento (mismo nombre, planes distintos), el espacio es ilimitado (título × institución × versión × énfasis) y la persona no necesita el grado completo sino lo que **ese aviso** pide. |
+| **El "compendio por empleo" ya existe**: capa 2 (`job_dominio` con cita literal, **688/697** avisos) + capa 3 (`matching.dominios_item_requisito`) | Reutilizar lo construido en vez de una taxonomía paralela: el título queda como **prior** y la suficiencia se decide con la **evidencia del perfil** por dominio. |
+| **Solo docs: sin migración ni corrida del Paso 5** | No cambia ninguna regla del motor. El hueco educativo sigue `faltante` (penaliza el ajuste) y el **campo del título** se sigue cerrando con la **firma** de la 2ª persona. |
+| **Disparador para reabrirlo, medido**: un aviso donde el hueco educativo sea la **única diferencia** entre `aplicar`/`revisar` y `no_prioritario` | Evita reabrir la discusión por inercia; si algún día se justifica, será un mapa `título → dominios` (familia, sobre los 22 dominios), no una enciclopedia. |
 
 ## Última sesión — qué se hizo y por qué (2026-12-10, 4ª parte: la firma de HPE)
 
@@ -114,7 +124,7 @@ grado** (compendio por título, §R7 y `PLAN_MEJORAS.md` §6.5).
 | **`decisiones.py`: `fecha` por decisión** (opcional; manda sobre la de la hoja) + 2 tests · suite completa **1493 passed + 2724 subtests** (12m53s) | La hoja canónica acumula firmas de **varias sesiones** y el `--file` aplicaba la `fecha` de la hoja a todas: la firma de hoy habría quedado fechada **2026-12-06**. El defecto era de auditoría, no de matching. |
 | **Corrida NUEVA del Paso 5 `20261210_230315`** (nunca `UPDATE`) | Regla del proyecto. Resultado: **1 solo aviso cambió** (HPE: `educacion_no_confirmada` → `educacion_no_cumple`), **`descartada` 47 → 47**, **0 cambios de puntaje** (el requisito ya contaba como no cubierto, solo cambió de `nc` a `faltante`). |
 | **Evidencia + verificación + hoja de revisión regeneradas**: `PASO5_EVIDENCIA_2026-12-10.md`, `verificar_evidencia.py` **EXIT=0** (76 literales + **24/24 firmas**), `PASO5_REVISION_PENDIENTES.md` con **0 casos** | La evidencia tiene que reflejar la corrida vigente; con 0 casos abiertos la hoja de revisión queda vacía (es el primer estado sin pendientes educativos). |
-| Docs: `ESTADO.md`, `REGLAS_NEGOCIO_EDUCACION.md` **§R7**, `PLAN_MEJORAS.md` **§6.5**, hoja canónica con **42 firmas** | Lo que debe sobrevivir: **por qué** el "or equivalent" se firma `no_bloqueo` y **qué pregunta de negocio** queda abierta (el compendio por título), para que la próxima sesión no la confunda con un bug ni la re-discuta. |
+| Docs: `ESTADO.md`, `REGLAS_NEGOCIO_EDUCACION.md` **§R7**, `PLAN_MEJORAS.md` **§6.5**, hoja canónica con **42 firmas** | Lo que debe sobrevivir: **por qué** el "or equivalent" se firma `no_bloqueo` y **qué pregunta de negocio** quedaba abierta (el compendio por título; **cerrada el 2026-12-11**), para que la próxima sesión no la confunda con un bug ni la re-discuta. |
 
 ## Última sesión — qué se hizo y por qué (2026-12-10, 3ª parte: P8, el idioma)
 
@@ -157,6 +167,15 @@ grado** (compendio por título, §R7 y `PLAN_MEJORAS.md` §6.5).
   no matchea «communicate».
 
 ## Qué NO rehacer (ya está completo)
+
+- **El compendio de conocimientos por título (decidido 2026-12-11)**: **NO se
+  implementa**. No crear una tabla/enciclopedia de "qué contiene cada grado"
+  ni curar planes de estudio: el equivalente se evalúa por los **dominios que
+  pide el aviso** (capa 2, cita literal) contra la **evidencia del perfil**
+  (capas 1-3), y el **campo del título** se cierra con la firma de la 2ª
+  persona. Reabrirlo solo con un disparador **medido**: un aviso donde el
+  hueco educativo sea la única diferencia entre `aplicar`/`revisar` y
+  `no_prioritario`.
 
 - **La firma de HPE (2026-12-10)**: `workday-TnF-Manager-Systems---Software_1214477-2`
   está firmado **`no_bloqueo`** en `job_match_decision` (id 79) y en la hoja

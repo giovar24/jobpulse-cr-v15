@@ -391,7 +391,7 @@ confianza.
 
 ---
 
-### R7 · El equivalente es el CONOCIMIENTO del grado (decidido 2026-12-10) — **ABIERTO**
+### R7 · El equivalente es el CONOCIMIENTO del grado (decidido 2026-12-10) — **CERRADO (2026-12-11): NO se implementa el compendio**
 
 El caso HPE (`workday-TnF-Manager-Systems---Software_1214477-2`) se firmó
 **`no_bloqueo`** con este criterio: la frase
@@ -411,23 +411,42 @@ efecto que R6, pero la justificación es otra: no es que el aviso nombre una
 vía concreta, es que **el título no es la única forma de tener ese
 conocimiento**.
 
-**La pregunta de negocio que queda ABIERTA** (no confundir con la firma, que
-ya está puesta): **¿qué contiene cada grado?** Para comparar el CV con "el
-equivalente de un Bachelor's en Computer Science" hace falta un **compendio
-por título** (materias, competencias y nivel de cada una) contra el que mapear
-los hechos del perfil (certificaciones, proyectos, años y dominios de
-experiencia). Sin ese compendio, el motor **no puede** decidir la suficiencia:
-solo puede dejar el hueco como `faltante` y que la persona valore.
+**La pregunta de negocio que quedaba abierta se resolvió el 2026-12-11: NO se
+construye un compendio de conocimientos por título.** El compendio por título
+es el artefacto equivocado:
+
+- **El título no determina el conocimiento**: dos títulos con el mismo nombre
+  (universidades, años y énfasis distintos) tienen planes distintos, y el
+  nombre no dice qué certificaciones ni experiencia tiene la persona.
+- **El espacio es ilimitado**: título × institución × versión × énfasis; nunca
+  se termina de curar.
+- **La persona no necesita el grado completo**: necesita lo que **ese aviso**
+  pide. El "compendio mínimo por empleo" **ya existe**: es la capa 2 de la
+  regla C (`job_dominio`: la IA lee el aviso completo y devuelve los dominios
+  con **cita literal**; 688/697 avisos clasificados).
+- El título, como mucho, es un **prior** ("un Bachelor's en CS suele cubrir
+  estos dominios"), no un veredicto: la suficiencia se decide con la
+  **evidencia del perfil** (certificación / proyecto / años por dominio), que
+  ya está en las capas 1-3 de la regla C.
+- El **campo del título** (p. ej. el aviso pide business y el perfil tiene un
+  diplomado en Electrónica) el motor **no lo modela**: lo cierra la **firma**
+  de la 2ª persona. Ningún compendio elimina esa firma.
+
+Consecuencias (vigentes):
 
 - **No** hay un "valor global" del equivalente (misma decisión que la regla C,
-  §6.3/§6.4 de `PLAN_MEJORAS.md`): el equivalente se resuelve **concepto por
-  concepto** y **aviso por aviso**.
-- **No** se implementa todavía: primero hay que decidir la **fuente** del
-  compendio (planes de estudio oficiales, p. ej. CONESUP o los planes públicos
-  de las universidades), su **granularidad** (dominio + temas, como la capa 1
-  de la regla C) y quién firma los bordes.
-- Mientras no exista, la firma `no_bloqueo` **no** significa "cumple": el
-  hueco educativo **sigue penalizando** el ajuste.
+  §6.3/§6.4 de `PLAN_MEJORAS.md`): se resuelve **dominio por dominio** y
+  **aviso por aviso**, con evidencia literal.
+- **No** se crea una tabla de compendio ni se curan planes de estudio. El
+  disparador para reabrirlo es **medido**: un aviso donde el hueco educativo
+  sea **la única diferencia** entre `aplicar`/`revisar` y `no_prioritario`;
+  entonces se evalúa un mapa `título → dominios` (familia de título, no
+  universidad), no una enciclopedia.
+- La firma `no_bloqueo` **no** significa "cumple": el hueco educativo **sigue
+  penalizando** el ajuste (queda `faltante`).
+- La firma de HPE conserva su `criterio` original (menciona el compendio como
+  pendiente). La decisión de hoy **no la modifica**: el veredicto
+  `no_bloqueo` y su ancla al `text_hash` siguen vigentes.
 
 ---
 
