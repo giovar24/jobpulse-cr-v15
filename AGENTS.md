@@ -57,10 +57,12 @@ caro de descubrir**; lo puntual vive en los handoffs.
   perfil vs. corpus, implementación única **sin Tk**), `dominios.py`
   (dominios del perfil y de la oferta, regla C, sin Tk) y `dominios_ia.py`
   (capa 2: la IA clasifica qué dominio pide cada aviso — la IA clasifica, la
-  regla decide).
+  regla decide). `nota_huecos.py` = **nota informativa** de huecos críticos
+  (R7 + C, migración 035): la regla calcula el hueco, la IA solo lo explica
+  con cita literal; **nunca** toca `job_match`, `viabilidad` ni el ATS.
 - Scripts de raíz = operaciones manuales del pipeline: `run_full_flow.py`,
   `run_enriquecimiento.py`, `run_paso5.py`, `run_dominios.py`,
-  `run_via_alternativa.py`, `generar_evidencia_paso5.py`,
+  `run_via_alternativa.py`, `run_nota_huecos.py`, `generar_evidencia_paso5.py`,
   `verificar_evidencia.py`, `generar_revision_pendientes.py`, `clean_run.py`.
 - `tools/` = estado y medición (`corrida_medicion.py` y `limpiar_null.py`
   **escriben datos** en la BD; los `estado_*`/`comparar_*` son de lectura). Ojo:
@@ -82,7 +84,7 @@ caro de descubrir**; lo puntual vive en los handoffs.
   `python -m pytest tests/test_matching.py -q` /
   `python -m pytest tests/ -k <patrón> -q`.
 - **No hay CI, linter, formatter ni typecheck configurados**: la verificación
-  es la suite de pytest. Muchos tests crean una **BD temporal y aplican las 29
+  es la suite de pytest. Muchos tests crean una **BD temporal y aplican las
   migraciones** en `setUp` → la suite tarda minutos, no segundos; no la cortes
   pensando que se colgó.
 - **`-X utf8` en todo comando que imprima datos de la BD**: sin él, un `\uf0b7`
@@ -107,12 +109,12 @@ caro de descubrir**; lo puntual vive en los handoffs.
   pendientes; su help es "Crear la base y aplicar migraciones").
 - Esquema por migraciones: `src/jobpulse_v15/migrations/0NN_*.sql`. Cambio de
   esquema = **archivo nuevo**; nunca `ALTER` manual ni editar una migración ya
-  aplicada. Versionado con `PRAGMA user_version` (actual: **34**).
+  aplicada. Versionado con `PRAGMA user_version` (actual: **35**).
   Al añadir una migración hay que actualizar las aserciones de versión
   hardcodeadas en `tests/test_migraciones.py` y `tests/test_pipeline_metricas.py`
   (busca la versión actual), o la suite falla.
 - **…y actualizar `docs/ESTRUCTURA_BD.md`** con cada cambio de BD (mapa
-  completo: 35 tablas, columnas, FK, índices y recuentos). Regenerar el
+  completo: 36 tablas, columnas, FK, índices y recuentos). Regenerar el
   listado con `… -X utf8 tools\esquema_bd.py` (solo lectura). Un esquema
   cambiado sin tocar ese doc deja a la siguiente sesión con el mapa viejo.
 - Si una migración tiene que **recrear una tabla** (cambiar un `CHECK`), SQLite

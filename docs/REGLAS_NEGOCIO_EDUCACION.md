@@ -448,6 +448,38 @@ Consecuencias (vigentes):
   pendiente). La decisión de hoy **no la modifica**: el veredicto
   `no_bloqueo` y su ancla al `text_hash` siguen vigentes.
 
+### R7.1 — La nota de huecos críticos (2026-12-11, migración 035)
+
+Cerrar el compendio **no deja a la persona sin información**: se añade una
+**nota informativa** por aviso, combinando A + C. **No es el compendio** y no
+reabre R7.
+
+| Qué | Quién | Dónde |
+|---|---|---|
+| Dominios que pide el aviso | IA (capa 2, cita literal) | `job_dominio` |
+| Dominios que cubre el perfil | Regla (alias + grupos + años) | `profile_fact_dominio` |
+| Cuáles son **huecos** | **Regla** (`nota_huecos.calcular_huecos`) | — |
+| Cómo se **explican** | IA, solo redacción con cita literal | `nota_huecos.py` |
+| Dónde se guarda | Upsert por aviso | `job_nota_huecos` |
+
+Reglas duras de la nota:
+
+- **No es un veredicto**: no toca `job_match`, `viabilidad` ni el ranking
+  ATS; no descarta ni promueve bandas.
+- **Cómo se decide el hueco**: con **mínimo de años** en el aviso se comparan
+  los años del perfil en ese dominio (directo o por grupo, como el motor);
+  **sin mínimo**, basta con que el perfil tenga **alguna evidencia** en ese
+  dominio (skill, certificación, proyecto) para considerarlo cubierto — el
+  aviso pide el conocimiento, no una antigüedad.
+- **Ancla doble**: `text_hash` del aviso + `perfil_hash` del contenido de
+  `candidate_profile_facts`. Si cambia cualquiera, la nota es **obsoleta**.
+- **Sin cita literal no se guarda** el ítem de la IA; el hueco sigue visible
+  con la nota de respaldo de la regla.
+- **Bajo demanda** (no un pase de 697 llamadas): la UI v2 la genera al pulsar
+  un botón en el detalle de la vacante; `run_nota_huecos.py` es el equivalente
+  de CLI/pruebas.
+- El **hueco educativo** y su firma **no cambian** por generar la nota.
+
 ---
 
 ## 4. El escalón "estudiante avanzado" en el motor — **HECHO (migración 028, 2026-11-10)**

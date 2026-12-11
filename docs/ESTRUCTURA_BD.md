@@ -1,8 +1,9 @@
 # Estructura de la BD — `jobpulse_v15`
 
 > Creado **2026-11-26** a partir de `data/jobpulse_v15.db` (esquema **31**;
-> actualizado a **34** el 2026-12-10 con la migración 034 de limpieza de
-> datos basura — `salary_min` de relleno y `languages` contaminado).
+> actualizado a **35** el 2026-12-11 con la migración 035, la **nota
+> informativa de huecos críticos** — combinación A + C de R7: no es un
+> compendio por título ni un veredicto).
 >
 > **⚠️ Regla de mantenimiento**: este documento describe el **esquema**.
 > **Hay que actualizarlo con cada migración nueva**
@@ -23,9 +24,9 @@
 | | |
 |---|---|
 | Archivo | `data/jobpulse_v15.db` (no está en git) |
-| Esquema (`PRAGMA user_version`) | **34** |
-| Tablas | **35** |
-| Índices | **45** |
+| Esquema (`PRAGMA user_version`) | **35** |
+| Tablas | **36** |
+| Índices | **46** |
 | Vistas / triggers | 0 / 0 |
 
 ---
@@ -54,7 +55,8 @@ candidate_profile_facts (87) ──┬─ profile_fact_dominio (29)  ← hechos 
    candidate_profile_import_snapshots(0)
                                ├─→ job_match (3485 = 5 corridas × 697)
                                │        ├─ job_match_decision (24)  ← firmas 2ª persona
-                               │        └─ job_match_via_ia (3)     ← clasificación IA
+                               │        ├─ job_match_via_ia (3)     ← clasificación IA
+                               │        └─ (job_nota_huecos)       ← nota informativa (no vinculante)
                                └─→ (viabilidad se calcula al vuelo, sin tabla)
 
 dominio (22) ──┬─ dominio_alias (149)              ← catálogo + alias (regla C)
@@ -77,7 +79,7 @@ pipeline_etapa (13)                                        ← métricas por eta
 | 3 | **Análisis** | `job_analysis` · `job_requirements` · `job_field_status` | Análisis vigente, requisitos extraídos, estado por campo del pase IA |
 | 4 | **Taxonomía** | `concepto` · `concepto_no_normalizado` · `nivel_escala` | Variantes → código canónico + cola de pendientes + escalas ordenadas |
 | 5 | **Perfil** | `candidate_profile_facts` · `candidate_profile_imports` · `candidate_profile_import_snapshots` · `profile_fact_dominio` | Hechos del candidato (singleton) e importaciones de CV + `profile_hole_decision` (huecos «no aplica») + años por dominio |
-| 6 | **Matching (Paso 5)** | `job_match` · `job_match_decision` · `job_match_via_ia` · `job_dominio` | Corridas del matching + firmas de la 2ª persona + clasificación de la vía alternativa por IA + dominios que pide cada oferta (IA, regla C) |
+| 6 | **Matching (Paso 5)** | `job_match` · `job_match_decision` · `job_match_via_ia` · `job_dominio` · `job_nota_huecos` | Corridas del matching + firmas de la 2ª persona + clasificación de la vía alternativa por IA + dominios que pide cada oferta (IA, regla C) + **nota informativa** de huecos críticos (no vinculante) |
 | 7 | **Postulaciones** | `postulacion` · `postulacion_senal` · `applications` | Estado de postulación, señales derivadas, aplicaciones (⚠️ 3 tablas, ver §6) |
 | 8 | **Estado / métricas** | `user_job_state` · `pipeline_etapa` · `job_manual_overrides` | Descartes manuales, métricas por etapa, sobrescrituras |
 | 9 | **Dominios (regla C)** | `dominio` · `dominio_alias` · `dominio_grupo` · `dominio_grupo_miembro` | Catálogo de dominios canónicos, alias de resolución, grupos de mercado con peso |
@@ -456,6 +458,45 @@ legítimos que una frase de la empresa degradaba).
 > el **nivel** de algunas ya existentes. Por eso el §5 se regenera con
 > `tools\esquema_bd.py`.
 
+### 4.14 Nota informativa de huecos críticos (migración 035, 2026-12-11)
+
+> **No es un veredicto.** Es la combinación **A + C** de R7
+> (`docs/REGLAS_NEGOCIO_EDUCACION.md` §R7): R7 decidió que **no** se
+> construye un compendio de conocimientos por título; el «equivalente» se
+> evalúa por los **dominios** que pide cada aviso (regla C). Esta nota añade
+> la parte humana: **qué conocimiento puede faltarle a la persona y por qué**,
+> sin cambiar `job_match`, `viabilidad` ni el ranking ATS.
+
+**`job_nota_huecos`** (9 col) — una nota vigente por aviso (upsert).
+FK → `jobs.job_id` (CASCADE).
+`job_id` PK · `text_hash` NN · `perfil_hash` NN · `modelo` · `fecha` NN ·
+`estado` NN CHECK (`ok` / `sin_huecos` / `sin_datos`) · `resumen` NN
+`DEFAULT=''` · `notas_json` NN `DEFAULT='[]'`. Índice
+`idx_job_nota_huecos_fecha`.
+
+| Pieza | Quién decide | Dónde |
+|---|---|---|
+| Qué dominios pide el aviso | IA (capa 2), anclada a `text_hash` | `job_dominio` |
+| Qué dominios cubre el perfil | Regla (alias + grupos + años) | `profile_fact_dominio` |
+| Qué es un **hueco** | **Regla** (`nota_huecos.calcular_huecos`) | `dominio`, `profile_fact_dominio` |
+| Cómo se **explica** el hueco | IA, solo redacción con **cita literal** | `nota_huecos.py` |
+| Qué se guarda | Upsert en `job_nota_huecos` | esta tabla |
+
+- **Cobertura** (`nota_huecos.calcular_huecos`): con `minimo_anos` en el aviso
+  se comparan los años del perfil en ese dominio (directo o por grupo, igual
+  que `matching._anos_en_dominios`); **sin mínimo**, cualquier evidencia del
+  perfil en ese dominio (skill, certificación, proyecto) lo cubre.
+- **Ancla doble**: `text_hash` (texto del aviso) + `perfil_hash` (sha256 del
+  **contenido** de `candidate_profile_facts`). Si cambia cualquiera, la nota
+  es **obsoleta** y se regenera; una certificación nueva puede cerrar un
+  hueco.
+- **Sin cita literal no se guarda** el ítem de la IA; el hueco sigue visible
+  con una **nota de respaldo de la regla** (nunca se pierde el dato
+  determinista).
+- **Bajo demanda**: la UI v2 la genera al pulsar «Generar nota (IA)» en el
+  detalle de la vacante; la caché evita repetir la llamada si el aviso y el
+  perfil no cambiaron. Script equivalente: `run_nota_huecos.py`.
+
 ---
 
 ## 5. Instantánea de datos — **2026-12-10** (corrida `20261210_220813`)
@@ -470,6 +511,7 @@ legítimos que una frase de la empresa degradaba).
 `dominio_grupo_miembro` 17 · `job_analysis` 697 · `job_area` 697 ·
 `job_dominio` 1401 · `job_field_status` 3485 · `job_manual_overrides` 0 ·
 `job_match` 5576 · `job_match_decision` 24 · `job_match_via_ia` 3 ·
+`job_nota_huecos` 0 (tabla nueva de la 035; se llena bajo demanda) ·
 `job_requirements` 2740 · `job_source_records` 697 · `jobs` 697 ·
 `nivel_escala` 12 · `pipeline_etapa` 13 · `postulacion` 0 ·
 `postulacion_senal` 0 · `profile_fact_dominio` 29 ·

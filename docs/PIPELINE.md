@@ -66,6 +66,15 @@ $py = ".\.venv\Scripts\python.exe"
 #    ya clasificadas se saltan; --reclasificar las vuelve a consultar.
 #   -> guarda en `job_dominio` (anclado al text_hash); después: paso 6 nuevo.
 
+# 6-quater. NOTA INFORMATIVA DE HUECOS CRÍTICOS (opcional, NO vinculante)
+#   R7 + C: la REGLA calcula qué dominios del aviso no cubre el perfil; la IA
+#   solo REDACTA la explicación con cita literal. NO toca job_match,
+#   viabilidad ni el ranking ATS; se ancla a text_hash + perfil_hash.
+#   En la UI v2 se genera bajo demanda en el detalle de la vacante.
+& $py -X utf8 run_nota_huecos.py --listar
+& $py -X utf8 run_nota_huecos.py --job <job_id>
+& $py -X utf8 run_nota_huecos.py --job <job_id> --forzar   # regenerar
+
 # 7. EVIDENCIA + verificación + hoja de revisión
 & $py -X utf8 generar_evidencia_paso5.py
 & $py -X utf8 verificar_evidencia.py        # exit 0 = TODO CUADRA
@@ -149,8 +158,9 @@ cola antes de culpar al motor.
 ## Limpieza total (destructiva, solo con pedido explícito)
 
 - `.\.venv\Scripts\python.exe -X utf8 clean_run.py SI`: borra TODO lo
-  scrapeado (jobs, análisis, runs, `job_match`, **firmas**, `postulacion*`,
-  `pipeline_etapa`); conserva perfil, sitios, taxonomías y salud.
+  scrapeado (jobs, análisis, runs, `job_match`, **firmas**, `job_match_via_ia`,
+  `job_dominio`, `job_nota_huecos`, `postulacion*`, `pipeline_etapa`);
+  conserva perfil, sitios, taxonomías y salud.
 - Después de limpiar: `init-sources` NO hace falta si los sitios siguen; los
   scrapers llenan el corpus. La firma de educación se restaura con
   `decision sign --file docs/PASO5_FIRMA_EDUCACION.json` (aplica solo las

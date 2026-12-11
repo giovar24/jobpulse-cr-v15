@@ -24,6 +24,7 @@ from typing import Any
 
 from jobpulse_v15.ui_v2 import configuracion
 from jobpulse_v15.ui_v2.data.paso5 import Paso5Store, ResumenPaso5
+from jobpulse_v15.ui_v2.dialogs import confirmar
 from jobpulse_v15.ui_v2.data.vacantes import (
     AtsStore,
     BANDAS_VIABILIDAD,
@@ -330,6 +331,9 @@ class VacantesTab(BaseTab):
 
         def seccion(titulo: str) -> tk.Frame:
             marco = tk.Frame(self._widgets["detalle_cuerpo"], bg=theme.color("surface"))
+            # El marco se EMPACA aquí: sin esto la sección (y todo lo que
+            # cuelga de ella) queda creada pero INVISIBLE.
+            marco.pack(fill="x")
             SectionTitle(marco, theme, titulo).pack(fill="x", pady=(16, 6))
             return marco
 
@@ -366,6 +370,30 @@ class VacantesTab(BaseTab):
 
         self._widgets["bloque_cubiertas"] = seccion("Skills cubiertas por tu perfil")
         self._widgets["bloque_faltantes"] = seccion("Skills que te faltan")
+
+        # Nota INFORMATIVA de huecos criticos (combinacion A + C de R7): la
+        # regla calcula el hueco, la IA solo lo explica. NO cambia el veredicto.
+        self._widgets["bloque_nota"] = seccion("Conocimientos críticos a revisar")
+        self._widgets["nota_resumen"] = tk.Label(
+            self._widgets["bloque_nota"],
+            text="—",
+            bg=theme.color("surface"),
+            fg=theme.color("text_faint"),
+            font=theme.font(9),
+            anchor="w",
+            justify="left",
+            wraplength=520,
+        )
+        self._widgets["nota_resumen"].pack(fill="x", pady=(0, 4))
+        self._widgets["nota_detalle"] = tk.Frame(
+            self._widgets["bloque_nota"], bg=theme.color("surface")
+        )
+        self._widgets["nota_detalle"].pack(fill="x")
+        self._widgets["nota_boton"] = FlatButton(
+            self._widgets["bloque_nota"], theme, "Generar nota (IA)",
+            command=self.generar_nota, variant="flat",
+        )
+        self._widgets["nota_boton"].pack(anchor="w", pady=(6, 0))
 
         acciones = tk.Frame(self._widgets["detalle_cuerpo"], bg=theme.color("surface"))
         acciones.pack(fill="x", pady=(18, 6))
@@ -646,6 +674,7 @@ class VacantesTab(BaseTab):
 
         self._pintar_lista(self._widgets["bloque_cubiertas"], fila.skills_cubiertas, "Ninguna")
         self._pintar_lista(self._widgets["bloque_faltantes"], fila.skills_faltantes, "Ninguna")
+        self._pintar_nota(fila.job_id)
         self._widgets["detalle"].scroll_to_top()
 
     def _pintar_lista(self, marco: tk.Frame, elementos: tuple[str, ...], vacio: str) -> None:
@@ -662,6 +691,190 @@ class VacantesTab(BaseTab):
                 marco, text=f"• {elemento}", bg=self.theme.color("surface"),
                 fg=self.theme.color("text"), font=self.theme.font(9), anchor="w",
             ).pack(anchor="w")
+
+    # -- nota informativa de huecos (R7 + C, NO vinculante) ---------------
+    def _pintar_nota(self, job_id: str) -> None:
+        """Pinta la nota guardada y su vigencia (solo lectura de la BD)."""
+        from jobpulse_v15 import nota_huecos as nh
+
+        contenedor = self._widgets.get("nota_detalle")
+        if contenedor is None:
+            return
+        for hijo in contenedor.winfo_children():
+            hijo.destroy()
+        try:
+            with self.context.repository.database.connection() as connection:
+                vigencia = nh.estado_vigencia(connection, job_id)
+        except Exception:  # la nota nunca debe romper el detalle
+            vigencia = {"estado": nh.SIN_NOTA, "nota": None, "motivo": ""}
+
+        boton = self._widgets["nota_boton"]
+        resumen = self._widgets["nota_resumen"]
+        nota = vigencia.get("nota")
+        if vigencia["estado"] == nh.SIN_NOTA or nota is None:
+            resumen.configure(
+                text="Sin nota todavía. Es informativa: NO cambia el veredicto "
+                "del Paso 5 ni el score."
+            )
+            boton.configure(text="Generar nota (IA)", state="normal")
+            return
+
+        if vigencia["estado"] == nh.OBSOLETA:
+            resumen.configure(
+                text="Nota obsoleta (%s). Regenera para actualizarla. "
+                "Sigue siendo informativa." % (vigencia.get("motivo") or "")
+            )
+            boton.configure(text="Regenerar nota (IA)", state="normal")
+        else:
+            resumen.configure(
+                text=(nota.get("resumen") or "Sin huecos detectados.")
+                + "  ·  Informativa: no cambia el veredicto."
+            )
+            boton.configure(text="Regenerar nota (IA)", state="normal")
+
+        items = nota.get("notas") or []
+        if not items:
+            tk.Label(
+                contenedor,
+                text="—",
+                bg=self.theme.color("surface"),
+                fg=self.theme.color("text_faint"),
+                font=self.theme.font(9),
+                anchor="w",
+            ).pack(fill="x")
+            return
+        for item in items:
+            critico = item.get("criticidad") == "critico"
+            etiqueta = "CRÍTICO" if critico else "SECUNDARIO"
+            tk.Label(
+                contenedor,
+                text="• [%s] %s" % (etiqueta, item.get("dominio")),
+                bg=self.theme.color("surface"),
+                fg=self.theme.color("danger" if critico else "text_faint"),
+                font=self.theme.font(9, "bold"),
+                anchor="w",
+            ).pack(fill="x", pady=(4, 0))
+            tk.Label(
+                contenedor,
+                text=item.get("texto") or "",
+                bg=self.theme.color("surface"),
+                fg=self.theme.color("text"),
+                font=self.theme.font(9),
+                anchor="w",
+                justify="left",
+                wraplength=520,
+            ).pack(fill="x")
+            cita = item.get("cita_aviso") or ""
+            if cita:
+                tk.Label(
+                    contenedor,
+                    text="«%s»" % cita,
+                    bg=self.theme.color("surface"),
+                    fg=self.theme.color("text_faint"),
+                    font=self.theme.font(9),
+                    anchor="w",
+                    justify="left",
+                    wraplength=520,
+                ).pack(fill="x")
+            evidencia = item.get("evidencia_perfil") or []
+            if evidencia:
+                tk.Label(
+                    contenedor,
+                    text="En tu perfil: " + "; ".join(evidencia[:3]),
+                    bg=self.theme.color("surface"),
+                    fg=self.theme.color("text_muted"),
+                    font=self.theme.font(9),
+                    anchor="w",
+                    justify="left",
+                    wraplength=520,
+                ).pack(fill="x")
+            como = item.get("como_cubrirlo") or ""
+            if como:
+                tk.Label(
+                    contenedor,
+                    text="Posible vía: " + como,
+                    bg=self.theme.color("surface"),
+                    fg=self.theme.color("text_muted"),
+                    font=self.theme.font(9),
+                    anchor="w",
+                ).pack(fill="x")
+            if item.get("origen") == "regla":
+                tk.Label(
+                    contenedor,
+                    text="(explicación de respaldo de la regla: la IA no redactó este hueco)",
+                    bg=self.theme.color("surface"),
+                    fg=self.theme.color("text_faint"),
+                    font=self.theme.font(8),
+                    anchor="w",
+                ).pack(fill="x")
+
+    def _nota_error(self, mensaje: str) -> None:
+        self._widgets["nota_resumen"].configure(text="No se pudo generar la nota: " + mensaje)
+        self._widgets["nota_boton"].configure(state="normal")
+
+    def _confirmar_ia_externa(self) -> bool:
+        """Con IA externa el texto del aviso sale de la máquina: avisar."""
+        from jobpulse_v15 import ia_enrichment as iae
+
+        cliente = iae.get_ia_client()
+        if cliente is None:
+            return True
+        aviso = iae.aviso_privacidad(cliente)
+        if not aviso:
+            return True
+        return confirmar(
+            self.frame,
+            "IA externa: el texto del aviso sale de esta máquina",
+            aviso + "\n\n¿Generar la nota de huecos con IA externa?",
+        )
+
+    def generar_nota(self) -> None:
+        """Genera la nota en un hilo; la IA solo redacta (no decide)."""
+        if self.detalle is None:
+            return
+        job_id = self.detalle.job_id
+        if not self._confirmar_ia_externa():
+            return
+        self._widgets["nota_resumen"].configure(
+            text="Generando nota… (si la IA local arranca, puede tardar)"
+        )
+        self._widgets["nota_boton"].configure(state="disabled")
+
+        def trabajo() -> None:
+            import asyncio
+
+            from jobpulse_v15 import ia_enrichment as iae
+            from jobpulse_v15 import ia_servidor
+            from jobpulse_v15 import nota_huecos as nh
+
+            cliente = None
+            servidor = None
+
+            async def generar_y_cerrar() -> None:
+                # UN solo event loop para la consulta y el cierre del cliente:
+                # dos `asyncio.run` seguidos dejan el httpx.AsyncClient atado a
+                # un loop ya cerrado.
+                try:
+                    with self.context.repository.database.connection() as connection:
+                        await nh.generar_nota(connection, cliente, job_id)
+                finally:
+                    await cliente.close()
+
+            try:
+                cliente = iae.get_ia_client()
+                if cliente is None:
+                    self._programar(lambda: self._nota_error("IA no configurada."))
+                    return
+                servidor = ia_servidor.asegurar_servidor(on_log=None)
+                asyncio.run(generar_y_cerrar())
+                self._programar(lambda: self._pintar_nota(job_id))
+            except Exception as error:  # noqa: BLE001 - se muestra en el detalle
+                self._programar(lambda e=error: self._nota_error(str(e)))
+            finally:
+                if servidor is not None:
+                    servidor.detener()
+
+        self._lanzar_hilo(trabajo)
 
     # -- acciones --
     def _abrir_navegador(self) -> None:

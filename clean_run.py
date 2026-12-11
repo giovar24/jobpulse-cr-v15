@@ -30,6 +30,13 @@ TABLES_TO_CLEAR = [
     # tambien porque cuelgan de `jobs`: conservarlas dejaria FK violadas y,
     # como la firma va anclada al texto, con el corpus nuevo quedarian mudas.
     "job_match_decision",
+    # Mismo criterio que la firma: la clasificacion IA de la via alternativa,
+    # los dominios de la oferta y la nota informativa de huecos cuelgan de
+    # `jobs` y van anclados a su texto; con el corpus nuevo quedarian mudas
+    # (y huerfanas, porque el borrado se hace con foreign_keys OFF).
+    "job_match_via_ia",
+    "job_dominio",
+    "job_nota_huecos",
     "postulacion_senal",
     "postulacion",
     # Metricas por etapa: describen corridas que se acaban de borrar.

@@ -1245,6 +1245,16 @@ donde el hueco educativo sea **la única diferencia** entre `aplicar`/`revisar`
 y `no_prioritario`. En ese caso se evalúa un mapa `título → dominios` (familia
 de título, sobre el catálogo de 22 dominios), no una enciclopedia.
 
+**Lo que SÍ se añadió al cerrarlo (2026-12-11, migración 035)**: una **nota
+informativa de huecos críticos** por aviso, combinación A + C. La **regla**
+calcula los huecos (dominios de `job_dominio` vigentes por texto vs.
+`profile_fact_dominio`, con grupos y mínimo de años); la **IA solo redacta**
+la explicación con **cita literal**; la nota se guarda en `job_nota_huecos`
+anclada a `text_hash` + `perfil_hash`. **No es un veredicto**: no toca
+`job_match`, `viabilidad` ni el ranking ATS, y no reabre el compendio.
+Detalle: §R7.1 de `REGLAS_NEGOCIO_EDUCACION.md` y §4.14 de
+`ESTRUCTURA_BD.md`.
+
 ---
 
 ---

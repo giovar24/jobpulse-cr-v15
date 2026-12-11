@@ -3,15 +3,15 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-11 (R7 cerrado: NO se implementa el compendio de conocimientos
-> por título)**.
+> **2026-12-11 (nota informativa de huecos críticos: combinación A + C de R7,
+> migración 035)**.
 
 ## Cómo retomar (próxima sesión)
 
 1. **Verificar la suite antes de tocar nada**: `python -m pytest tests/ -q`
-   (~11 min; cada test crea una BD temporal con 34 migraciones). Última
-   corrida completa: **1493 passed + 2724 subtests** (2026-12-10, 12m53s,
-   con la `fecha` por decisión de `decisiones.py`).
+   (~13 min; cada test crea una BD temporal con 35 migraciones). Última
+   corrida completa: **1511 passed + 2727 subtests** (2026-12-11, 13m08s,
+   con la nota de huecos críticos — migración 035).
 2. Después: seguir con "Pendientes en orden" de abajo (P9 → Workday 429 →
    taxonomía).
 
@@ -25,6 +25,10 @@ el 2026-12-10 → el hueco educativo queda `faltante` y la vacante **no** se
 descarta. **R7 cerrado (2026-12-11): no se implementa el compendio de
 conocimientos por título**; el equivalente se evalúa por los **dominios del
 aviso** y el título solo es un **prior** (§R7 · `PLAN_MEJORAS.md` §6.5).
+Sobre ese cierre se añadió la **nota informativa de huecos críticos**
+(combinación A + C, migración 035): la **regla** calcula el hueco, la IA solo
+lo **explica** con cita literal, y **no toca** `job_match`, `viabilidad` ni el
+ranking ATS (§R7.1 · `ESTRUCTURA_BD.md` §4.14).
 
 ## Estado del corpus y del pipeline
 
@@ -41,9 +45,10 @@ aviso** y el título solo es un **prior** (§R7 · `PLAN_MEJORAS.md` §6.5).
 | Firmas de educación | **24 en la BD** (23 `no_bloqueo` + 1 `bloqueo_real`) · hoja canónica `PASO5_FIRMA_EDUCACION.json` con **42 firmas** (18 del corpus viejo ya no aplican: su texto cambió) |
 | Viabilidad | Corrida `20261210_230315`: Amazon sigue en `no_prioritario` (sin descartar, ajuste bajo) |
 | Evidencia | `PASO5_EVIDENCIA_2026-12-10.md` (corrida `20261210_230315`) · verificar: **TODO CUADRA** (76 literales + **24/24 firmas**). Se sobrescribió la del mismo día (solo queda la vigente) |
-| BD | esquema **34** (35 tablas, 45 índices — **sin cambios de esquema**) · `db check` ok · backups: `pre_relanzamiento_2026-12-03.db`, `pre_firma_16_2026-12-03.db`, `pre_030_20261205.db`, `pre_031_20261205.db`, `pre_paso5_20261205.db`, `pre_firma_amazon_20261206.db`, `pre_p6_p8_20261210.db`, **`pre_p8_languages_20261210.db`** |
+| BD | esquema **35** (36 tablas, 46 índices — **migración 035**: `job_nota_huecos`, la nota informativa de huecos críticos) · `db check` ok · backups: `pre_relanzamiento_2026-12-03.db`, `pre_firma_16_2026-12-03.db`, `pre_030_20261205.db`, `pre_031_20261205.db`, `pre_paso5_20261205.db`, `pre_firma_amazon_20261206.db`, `pre_p6_p8_20261210.db`, `pre_p8_languages_20261210.db` |
 | Cola taxonomía | **2.313** variantes sin concepto (se atiende con `taxonomy curate`, NO es bug) |
 | **Vía alternativa (IA)** | `job_match_via_ia` con **3 clasificaciones** (Gemini 2.5 Flash): 1 con vía de experiencia · 2 sin vía. Correr: `run_via_alternativa.py --proveedor google --modelo gemini-2.5-flash`; ver: `jobpulse-v15 via list` |
+| **Nota de huecos críticos (035)** | **NUEVA (2026-12-11)**: tabla `job_nota_huecos` + módulo `nota_huecos.py` + botón en el detalle de la vacante (UI v2) + script `run_nota_huecos.py`. **Informativa, no vinculante**: la regla calcula los huecos (dominios del aviso vs. perfil), la IA solo redacta con cita literal; ancla doble `text_hash` + `perfil_hash`. `job_nota_huecos` = 0 filas hasta que alguien pulse «Generar nota (IA)». |
 
 ## Scraping (detalle en `docs/SCRAPING.md`)
 
@@ -96,6 +101,25 @@ aviso** y el título solo es un **prior** (§R7 · `PLAN_MEJORAS.md` §6.5).
 > implementará**: era de una herramienta de **repostreo de CV**, no de este
 > proyecto. No volver a pedir el texto truncado ni a buscar dónde encajar esas
 > etiquetas.
+
+## Última sesión — qué se hizo y por qué (2026-12-11, 2ª parte: nota de huecos críticos)
+
+> Cerrado R7 (no compendio), el usuario pidió la combinación **A + C**: no hay
+> compendio por título, pero sí una **nota informativa** que le diga a la
+> persona qué conocimiento puede faltarle. Decidido: **bajo demanda**, con el
+> **proveedor configurado en la UI**, visible en el **detalle de la vacante**.
+
+| Se hizo | Por qué |
+|---|---|
+| **Migración 035** (`035_job_nota_huecos.sql`): tabla `job_nota_huecos` (job_id PK, `text_hash`, `perfil_hash`, `modelo`, `fecha`, `estado`, `resumen`, `notas_json`) + índice por fecha | Guardar la nota por aviso con **ancla doble**: si cambia el texto del aviso **o** el contenido del perfil, la nota es obsoleta y se regenera. |
+| **Módulo único `nota_huecos.py`**: `calcular_huecos` (regla, reutiliza `dominios.anios_por_dominio` / `anios_por_grupo` / `hechos_por_dominio`), `validar_informe` (cita literal obligatoria), `_nota_de_regla` (respaldo determinista), `generar_nota` | La **regla** calcula el hueco; la IA **solo redacta**. Sin cita literal el ítem de la IA se descarta y queda la nota de respaldo: **ningún hueco se pierde** y la IA no inventa. |
+| **UI v2**: sección «Conocimientos críticos a revisar» en el detalle de la vacante, badges CRÍTICO/SECUNDARIO, citas, pie «informativa: no cambia el veredicto», botón «Generar nota (IA)» en hilo con `ia_servidor.asegurar_servidor` + confirmación de privacidad si el proveedor es externo | Que la persona vea el hueco **en contexto** y no como un veredicto. Reutiliza el mismo flujo de IA de las otras pestañas (no se arranca nada local si el endpoint es externo). |
+| **Bug latente corregido en el detalle de Vacantes**: `seccion()` creaba el marco y lo devolvía **sin `pack`** → todo el panel de detalle estaba creado pero **invisible** | Al añadir la sección nueva se detectó que las secciones existentes tampoco se veían. Una línea (`marco.pack(fill="x")`) las hace visibles todas. |
+| **Script `run_nota_huecos.py`** (`--job`, `--listar`, `--forzar`, `--confirmar-externo`) + documentación en `PIPELINE.md` | Equivalente de CLI/pruebas del botón de la UI; misma implementación, sin duplicar lógica. |
+| **`clean_run.py`**: añadidas `job_match_via_ia`, `job_dominio` y `job_nota_huecos` a `TABLES_TO_CLEAR` | Borran `jobs` con `foreign_keys = OFF`: esas tres tablas cuelgan de `jobs` y quedaban **huérfanas** (rompían `db check`). Las dos primeras ya faltaban desde las migraciones 031/032. |
+| **BD real migrada a 35** (`run_nota_huecos.py --listar` la inicializa; la UI y el CLI también migran al abrir) | `db check` ok, 0 violaciones FK, `job_nota_huecos` = 0 filas hasta generar la primera nota. |
+| **Tests**: `tests/test_nota_huecos.py` (16: regla, citas, respaldo, vigencia por aviso/perfil, **aislamiento de `job_match`**, cobertura sin mínimo de años), 2 nuevos en `test_ui_v2.py` (secciones empaquetadas + placeholder informativo), aserciones de versión **34 → 35** en `test_migraciones.py` y `test_pipeline_metricas.py` | Fijar que la nota **no cambia ningún veredicto** y que el detalle se ve. |
+| **Sin corrida nueva del Paso 5 ni pase de 697 llamadas** | La nota es informativa: no cambia reglas del motor. Se genera por aviso, bajo demanda. |
 
 ## Última sesión — qué se hizo y por qué (2026-12-11: R7, el compendio por título)
 

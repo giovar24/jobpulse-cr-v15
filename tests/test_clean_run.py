@@ -104,6 +104,7 @@ class TestCleanRun(unittest.TestCase):
         for tabla in ("jobs", "job_analysis", "job_requirements",
                       "job_source_records", "source_runs", "source_job_memory",
                       "job_match", "job_area", "job_match_decision",
+                      "job_match_via_ia", "job_dominio", "job_nota_huecos",
                       "postulacion", "postulacion_senal", "pipeline_etapa"):
             with self.subTest(tabla=tabla):
                 self.assertEqual(

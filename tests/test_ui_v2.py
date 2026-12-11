@@ -813,6 +813,37 @@ class TestVacantesTab(unittest.TestCase):
         self.assertIn("estado", pestana._widgets)
         self.assertIn("detalle", pestana._widgets)
 
+    def test_el_detalle_empaqueta_sus_secciones(self):
+        """Las secciones del detalle deben estar EMPACADAS (si no, invisibles).
+
+        Bug latente corregido al anadir la nota de huecos: `seccion()` creaba
+        el marco y lo devolvia SIN `pack`, asi que todo el panel de detalle
+        quedaba creado pero fuera de la vista.
+        """
+        pestana = self._pestana()
+        for clave in ("bloque_cubiertas", "bloque_faltantes", "bloque_nota"):
+            self.assertEqual(
+                pestana._widgets[clave].winfo_manager(), "pack", clave
+            )
+        self.assertIn("nota_resumen", pestana._widgets)
+        self.assertIn("nota_boton", pestana._widgets)
+
+    def test_el_detalle_muestra_la_nota_de_huecos_sin_generarla(self):
+        """Sin nota guardada, el detalle muestra el aviso de que es informativa."""
+        pestana = self._pestana()
+        fila = VacanteAts(
+            job_id="job-sin-nota", title="Puesto", company="Acme", area="IT",
+            score=60.0, veredicto="ajustable", skills_pct=None,
+            experiencia_pct=None, educacion_pct=None, idiomas_pct=None,
+        )
+        pestana.detalle = fila
+        pestana._pintar_detalle(fila)
+        self.root.update()
+        self.assertIn("informativa", pestana._widgets["nota_resumen"].cget("text").lower())
+        self.assertEqual(
+            pestana._widgets["nota_boton"].cget("text"), "Generar nota (IA)"
+        )
+
     def test_sin_avisos_no_lanza_el_calculo_pesado(self):
         pestana = self._pestana()
         pestana.recalcular()
