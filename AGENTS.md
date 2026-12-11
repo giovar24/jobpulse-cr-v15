@@ -545,6 +545,49 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
       cuenta en el indicador "con salario" (`ui_v2/data/jobs.py`).
     - Medido: los 66 `salary_raw` distintos del corpus → **0 incoherencias**
       (relleno ⇒ sin cifra guardada).
+19. **El extractor recorta la descripción a 2000 caracteres, y la sección de
+    requisitos va AL FINAL** (corregido el 2026-12-10 para el idioma). El
+    modelo ve `full_text`, no el aviso completo → la mención del idioma
+    caía fuera del recorte y el aviso se quedaba sin requisito **para
+    siempre** (medido: el «C1» de Indeed en la posición 2292 de 5191; el
+    «English and Spanish» del Workday en la 5940 de 7595).
+    - La solución es la **misma del salario**: un `contexto_*` que recorta el
+      fragmento alrededor de la mención (`idiomas.contexto_idioma()`,
+      `salario.contexto_salario()`). **No** parchar aviso por aviso.
+    - **El patrón es sistémico**: skills y los demás campos siguen viendo
+      solo el recorte. Si aparece un caso así, la respuesta es otro
+      `contexto_*`, no un caso especial.
+20. **El NIVEL de un idioma lo decide el TEXTO, no el modelo** (2026-12-10).
+    El E2B local **INVENTA niveles**: con «Ability to communicate
+    effectively in English and Spanish» (que no dice ningún nivel) devolvió
+    `{"ingles": "B2", "espanol": "B2"}`. Un nivel inventado se vuelve un
+    requisito **con nivel** contra el perfil y puede descalificar a quien sí
+    cumple.
+    - Regla determinista: `idiomas.niveles_declarados_en_texto` — el nivel
+      del modelo **solo se conserva si el TEXTO lo declara**; si el texto
+      declara otro, **gana el texto**; si no declara ninguno, el aviso pide
+      el idioma **sin nivel** (`""`); con un rango («C1-C2») gana el **más
+      bajo** (el mínimo exigible).
+    - La IA **clasifica**; la regla **decide**. No volver a guardar la
+      respuesta del modelo tal cual.
+21. **Un patrón con `\b` al final NO casa con un stem**
+    (`analysis._LANGUAGE_CUE`, corregido el 2026-12-10). `\b(…|communicat|…)\b`
+    NO matchea «communicate»: el `\b` final exige una palabra COMPLETA. El
+    aviso de Workday («Ability to communicate effectively in English and
+    Spanish») se quedaba **sin requisito de idioma**. Se listan las formas
+    reales (`communicat(?:e|es|ed|ing|ion|ive)?`).
+    - Y al revés: una palabra que solo cuenta **con** un idioma
+      («communicate», «speak», «knowledge of») NO puede dejar la categoría
+      ambigua por sí sola: «Communication with partners» es una ACTIVIDAD.
+      Si lo dejara, un «Proficiency in English is required» legítimo se
+      degradaba a `ambiguous` y el motor perdía el carácter obligatorio.
+    - Igual con la palabra suelta «language»: «people from 80+ countries,
+      speaking 25+ languages» habla de la EMPRESA, no del puesto; y «send
+      us your CV **in English**» habla del CURRÍCULUM. Sin una **señal de
+      requisito** (cue + nivel), el nombre de un idioma solo **no** deja
+      duda.
+    - Los nombres mal escritos tampoco casaban: «Portuguese» (falta la «e»
+      final) y «francais»/«français» (la «c» va antes de la «a»).
 
 ## IA: local o externa (Ollama, LM Studio, cloud)
 

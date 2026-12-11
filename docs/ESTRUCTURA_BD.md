@@ -385,9 +385,80 @@ usuario 2026-12-10: *ocultarlo y marcarlo como sin dato*). El
 `salary_raw` original **se conserva** en la BD (auditoría); solo la
 presentación y el contador lo tratan como "no dato".
 
+### 4.12 El idioma: fragmento de contexto y nivel determinista (2026-12-10)
+
+> **No es una migración**: no cambia ni el esquema ni los datos. Es el
+> complemento de §4.10 (P8): la migración 034 limpió el campo
+> `jobs.languages` contaminado, pero el **dato real** (qué idioma pide el
+> aviso y con qué nivel) seguía sin extraerse, y el aviso quedaba **sin
+> requisito de idioma para siempre**.
+
+**Por qué el dato no salía**: el extractor recorta la descripción a los
+**2000 primeros caracteres** (`ia_enrichment.full_text`) y la sección de
+requisitos de un aviso largo va al **final**:
+
+| Aviso | Longitud | Dónde está el idioma | En el recorte? |
+|---|---|---|---|
+| `indeed-5ed5edcc15ef36a1` | 5.191 chars | «C1» en la posición **2292** | **NO** |
+| `workday-Manufacturing-Engineer--Orthopeadics--Grecia--Costa-Rica-_R-110515` | 7.595 chars | «English and Spanish» en la **5940** | **NO** |
+| `elempleo-880738` | 286 chars | **no menciona ningún idioma** | (sin dato real) |
+
+**Las reglas (fuente única, en `idiomas.py`)**:
+
+| Regla | Dónde | Qué hace |
+|---|---|---|
+| `idiomas.contexto_idioma(*textos)` | `idiomas.py` | Recorta el **fragmento alrededor de la mención del idioma** (±400 chars, hasta 3 fragmentos) y lo manda al prompt en lugar del texto truncado. Devuelve `None` si el texto no menciona ningún idioma → el aviso **no gasta** una llamada. Es la **misma solución** que `salario.contexto_salario()`. |
+| `idiomas.niveles_declarados_en_texto(*textos)` | `idiomas.py` | Los niveles que el **texto** declara de verdad (código CEFR o palabra: «fluent», «avanzado», «nativo»). Es la regla **determinista** del nivel. |
+| `idiomas.nivel_mas_bajo(niveles)` | `idiomas.py` | El mínimo exigible de un conjunto («C1-C2» → «C1»). |
+| `ia_enrichment._limpiar_languages(valor, *textos)` | `ia_enrichment.py` | Aplica la regla: el nivel del modelo **solo se conserva si el texto lo declara**; si el texto declara otro, **gana el texto**; si no declara ninguno, el aviso pide el idioma **sin nivel** (`""`). |
+
+**Por qué el nivel lo decide el texto**: el modelo local **INVENTA niveles**
+(medido el 2026-12-10: con «Ability to communicate effectively in English and
+Spanish», que no dice ningún nivel, devolvió `{"ingles": "B2", "espanol":
+"B2"}`). Un nivel inventado se convierte en un requisito **con nivel** contra
+el perfil y puede descalificar a quien sí cumple. **La IA clasifica; la
+regla decide.**
+
+**El dato que quedó guardado** (tras el pase dirigido + re-análisis):
+
+| Aviso | `jobs.languages` | Requisitos de idioma (origen `rule`, evidencia literal) |
+|---|---|---|
+| `indeed-5ed5edcc15ef36a1` | `{"ingles": "C1"}` | English **C1**, `required` |
+| `workday-Manufacturing-Engineer--Orthopeadics--Grecia--Costa-Rica-_R-110515` | `{"ingles": "", "espanol": ""}` | English + Spanish, `inferred` (el texto no declara nivel) |
+| `elempleo-880738` | `NULL` | (su texto no menciona ningún idioma: sin dato real) |
+
+### 4.13 El extractor de reglas: el idioma (2026-12-10)
+
+> **No es una migración**: es una corrección del **extractor de reglas**
+> (`analysis.py`), que es parte del análisis vigente de los avisos.
+
+**El bug del stem**: `_LANGUAGE_CUE` era `\b(…|communicat|…)\b` y el `\b`
+final exige una palabra **COMPLETA** → **«communicate» NO casaba**. El
+aviso de Workday («Ability to communicate effectively in English and
+Spanish») se quedaba **sin requisito de idioma**. Ahora se listan las
+formas reales (`communicat(?:e|es|ed|ing|ion|ive)?`).
+
+**Los tres refinamientos** (para que el fix no degrade lo que ya funcionaba):
+
+| Regla | Qué evita |
+|---|---|
+| Una palabra que solo cuenta **con** un idioma («communicate», «speak», «knowledge of») **no** deja la categoría ambigua por sí sola | «Communication with partners» es una ACTIVIDAD. Si dejara duda, un «Proficiency in English is required» legítimo se degradaba a `ambiguous` y el motor perdía el carácter obligatorio. |
+| La palabra suelta «language» **no** cuenta como idioma concreto | «people from 80+ countries, speaking 25+ languages» habla de la **EMPRESA**; «send us your CV **in English**» habla del **CURRÍCULUM**. Sin una **señal de requisito** (cue + nivel), el nombre de un idioma solo **no** deja duda. |
+| Los nombres mal escritos casan | «Portuguese» (falta la «e» final) y «francais»/«français» (la «c» va antes de la «a») no casaban: «Fluent Portuguese required» daba `not_mentioned` en vez de `unknown`. |
+
+**Medición sobre el corpus (697 avisos)**: **4 requisitos ganados, 0
+perdidos, 0 degradaciones** de `required` → `ambiguous`, y **39
+requisitos** que pasaron de `ambiguous` a `required` (eran requisitos
+legítimos que una frase de la empresa degradaba).
+
+> La estructura de la BD **no cambia** con este fix: lo que cambia es el
+> **contenido** de `job_requirements` (nuevas filas, evidencia literal) y
+> el **nivel** de algunas ya existentes. Por eso el §5 se regenera con
+> `tools\esquema_bd.py`.
+
 ---
 
-## 5. Instantánea de datos — **2026-12-08** (corrida `20261208_113924`)
+## 5. Instantánea de datos — **2026-12-10** (corrida `20261210_220813`)
 
 > Los recuentos cambian en cada corrida; reproduce con
 > `tools\esquema_bd.py` y `tools\checkpoint_objetivos.py`.
@@ -398,8 +469,8 @@ presentación y el contador lo tratan como "no dato".
 `dominio` 22 · `dominio_alias` 149 · `dominio_grupo` 5 ·
 `dominio_grupo_miembro` 17 · `job_analysis` 697 · `job_area` 697 ·
 `job_dominio` 1401 · `job_field_status` 3485 · `job_manual_overrides` 0 ·
-`job_match` 4182 · `job_match_decision` 23 · `job_match_via_ia` 3 ·
-`job_requirements` 2723 · `job_source_records` 697 · `jobs` 697 ·
+`job_match` 4879 · `job_match_decision` 23 · `job_match_via_ia` 3 ·
+`job_requirements` 2740 · `job_source_records` 697 · `jobs` 697 ·
 `nivel_escala` 12 · `pipeline_etapa` 13 · `postulacion` 0 ·
 `postulacion_senal` 0 · `profile_fact_dominio` 29 ·
 `profile_hole_decision` 242 · `source_job_memory` 697 ·
@@ -407,34 +478,43 @@ presentación y el contador lo tratan como "no dato".
 `source_sites` 129 · `user_job_state` 8.
 
 **Corpus (`jobs`, 697)**: corpus reconstruido desde cero (barrido desde la
-UI v2). Requisitos: **2723** (1 sin `codigo_canonico`: `skill:matlab`, en cola).
+UI v2). Requisitos: **2740** (1 sin `codigo_canonico`: `skill:matlab`, en cola).
 
 **Taxonomía**: `concepto` — 775 variantes; cola
 `concepto_no_normalizado` 2313.
 
-**Matching**: **6 corridas**, solo `20261208_113924` con `valida=1` (697 filas).
+**Matching**: **7 corridas**, solo `20261210_220813` con `valida=1` (697 filas).
 Vigente, **con el filtro por área del perfil activo** (`informatica`,
 `servicio_cliente`) y **con la regla C conectada** (experiencia evaluada por
-DOMINIO, no por la suma total): `fuera_de_area` 365 · `revisar_a_mano` 139 ·
-`datos_insuficientes` 124 · `descartada` 47 · `calificada` 22.
+DOMINIO, no por la suma total): `fuera_de_area` 365 · `revisar_a_mano` 140 ·
+`datos_insuficientes` 120 · `descartada` 47 · `calificada` 25.
 
-**Cambio vs `20261206_091519`** (primera corrida con regla C): **11 cambios
-de estado, 0 avisos nuevos en `descartada`** (47 → 47):
-9 `revisar_a_mano` → `datos_insuficientes` y 2 `calificada` →
-`datos_insuficientes`. Los 11 son la regla C corrigiendo el dato falso de
-la suma global: su requisito de experiencia ahora se evalúa en el DOMINIO
-que pide el aviso (`administracion`, `datos` con min 5-7 años…), la cobertura
-baja y el estado refleja que no se puede verificar con el perfil. Amazon
-(`linkedin-4492766023`) sigue **sin descartar**: `revisar_a_mano`,
-puntaje 0.25, cobertura 0.67.
+**Cambio vs `20261208_113924`** (corrida con los requisitos de idioma
+corregidos — §4.12/§4.13): **4 avisos cambiaron de estado, 0 avisos nuevos
+en `descartada`** (47 → 47):
+- 3 `datos_insuficientes/cobertura_insuficiente` → **`calificada/cumple_umbral`**
+  (`ane-123605` cob 0.33→0.67 · `indeed-91e4d6acc0b43c08` cob 0.50→0.67 ·
+  `linkedin-4489199740` cob 0.33→1.00): recuperaron cobertura al quedar el
+  idioma como requisito **cubierto**.
+- 1 `datos_insuficientes/educacion_no_cumple` → `revisar_a_mano/educacion_no_cumple`
+  (`workday-Project-Manager_R18461-1`, cob 0.50→1.00): la cobertura ya es
+  total, pero sigue sin cumplir el título → **revisión manual**.
+- 18 avisos cambiaron de **puntaje** sin cambiar de estado.
+
 **Vía alternativa clasificada por IA** (`job_match_via_ia`, 3 filas): 1 con
 vía de experiencia · 2 sin vía (Amazon firmado `no_bloqueo`) → **1**
 `educacion_no_confirmada` abierto (HPE `workday-TnF-Manager-Systems---Software_1214477-2`).
 **Firmas** (`job_match_decision`, 23 filas): 22 `no_bloqueo` + 1
 `bloqueo_real`; la hoja canónica `docs/PASO5_FIRMA_EDUCACION.json` tiene 41
 (las 18 del corpus viejo **no aplican**: su texto cambió).
-Evidencia de la corrida: `docs/PASO5_EVIDENCIA_2026-12-08.md` —
+Evidencia de la corrida: `docs/PASO5_EVIDENCIA_2026-12-10.md` —
 **TODO CUADRA** (76 verificaciones con frase literal + 23/23 firmas).
+
+**Requisitos de idioma (corpus)**: `required` (regla) 62 · `preferred` 23 ·
+`inferred` (regla) 129 · `inferred` (`source_field`) 515 · `ambiguous`
+(regla) 73 · `ambiguous` (`source_field`) 19. Antes del fix: `required` 56 y
+`ambiguous source_field` 70 → los **51** `source_field` ambiguos se
+resolvieron (o el texto dio el nivel, o la regla lo cubre).
 
 **Dominios (regla C)**: **688 de 697 ofertas clasificadas** por IA
 (`job_dominio`, 1401 filas; 1399 con `gemma4-e2b-qat` local + 2 de Amazon
@@ -462,6 +542,12 @@ recuperables**: son avisos que la fuente no publica) · `date_published` 0.
 > Antes de la migración 034 el contador decía `salary` 4 huecos y
 > `languages` 0: la basura estaba **guardada** y el contador la daba por
 > buena. Ahora contador y extractor dicen lo mismo.
+>
+> **Los 3 avisos de P8 se reprocesaron** (2026-12-10) con el pase dirigido
+> (`tools\pase_ia_dirigido.py`): 2 recuperaron su idioma real (Indeed C1,
+> Workday inglés+español) y 1 (`elempleo-880738`) confirmó que **su texto
+> no menciona ningún idioma** → sigue sin requisito, y es un «sin dato»
+> real, no un fallo.
 
 **Fuentes**: 14 plataformas (4 `browser`: ane, elempleo, indeed, linkedin ·
 9 `api`: ashby, cinde, greenhouse, harvie, lever, procomer, recruitee, workable,

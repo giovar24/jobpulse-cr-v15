@@ -19,10 +19,36 @@ _LEVEL_PREFERRED = re.compile(
     r"deseable|preferible|desead[oa])\b",
     re.IGNORECASE,
 )
+#: Palabras que **implican** un requisito de idioma por sí solas ("fluent
+#: English", "language skills", "bilingual"). Sin el nombre de un idioma NO
+#: dejan duda: "Fluent communication skills" habla de la FORMA de trabajar,
+#: no de un idioma (y no debe volver ambigua una categoria que ya tiene un
+#: requisito claro: "Proficiency in English is required" + "communication"
+#: en otra frase -> el ingles SIGUE siendo obligatorio, no "ambiguous").
+#:
+#: OJO: "speak/speaking" NO esta aqui: "speaking 25+ languages" (la
+#: empresa, no el puesto) no es un requisito. Si lo estuviera, degradaba un
+#: "required" legitimo a "ambiguous" (medido el 2026-12-10 en
+#: indeed-791b718579fbee2a).
 _LANGUAGE_CUE = re.compile(
-    r"\b(fluent|fluency|proficien(?:t|cy)|conversational|advanced|"
-    r"intermediate|bilingual|speak|spoken|communicat|language\s+skills?|"
-    r"knowledge\s+of|idioma|nivel|dominio)\b",
+    r"\b(fluent|fluency|proficien(?:t|cy|ts)|conversational|advanced|"
+    r"intermediate|bilingual|spoken|"
+    r"language\s+skills?|idioma|nivel|dominio)\b",
+    re.IGNORECASE,
+)
+
+#: Palabras que solo son señal de idioma **junto con** el nombre de un
+#: idioma: "Ability to communicate effectively in English and Spanish"
+#: (medido el 2026-12-10: el aviso de Workday se quedaba SIN requisito de
+#: idioma porque el patron era el stem "communicat", que con el `\b` final
+#: NO casaba con "communicate").
+#:
+#: OJO: "communication" a secas ("communication with partners", "production
+#: plan communication") NO es un requisito de idioma: es una ACTIVIDAD. Por
+#: eso estas palabras solo cuentan si la frase nombra un idioma.
+_LANGUAGE_CUE_CON_IDIOMA = re.compile(
+    r"\b(communicat(?:e|es|ed|ing|ion|ions|ive|ively)?|"
+    r"speak(?:s|ing)?|knowledge\s+of)\b",
     re.IGNORECASE,
 )
 _LANGUAGES = (
@@ -38,16 +64,49 @@ _LANGUAGES = (
     ),
 )
 _OTHER_LANGUAGE = re.compile(
-    r"\b(portugu[eê]s|french|franc[eé]s|german|alem[aá]n|"
+    # OJO: los nombres mal escritos no casaban y el aviso se quedaba sin
+    # duda ("Fluent Portuguese required" -> `not_mentioned` en vez de
+    # `unknown`: medido el 2026-12-10). "Portuguese" lleva la "e" final y
+    # "francais"/"français" tienen la "c" antes de la "a".
+    r"\b(portuguese|portugu[eê]s|french|franc[aá]is|franc[eé]s|"
+    r"german|alem[aá]n|italian|italiano|dutch|neerland[eé]s|"
+    r"mandarin|chinese|chino|japanese|japon[eé]s|korean|coreano|"
+    r"arabic|[aá]rabe)\b",
+    re.IGNORECASE,
+)
+_LANGUAGE_MENTION = re.compile(
+    r"\b(?:languages?|idiomas?|english|ingl[eé]s|spanish|español|castellano|"
+    r"portuguese|portugu[eê]s|french|franc[aá]is|franc[eé]s|german|alem[aá]n|"
     r"italian|italiano|dutch|neerland[eé]s|mandarin|chinese|"
     r"chino|japanese|japon[eé]s|korean|coreano|arabic|[aá]rabe)\b",
     re.IGNORECASE,
 )
-_LANGUAGE_MENTION = re.compile(
-    r"\b(?:language|idioma|english|ingl[eé]s|spanish|español|castellano|"
-    r"portugu[eê]s|french|franc[eé]s|german|alem[aá]n|"
+#: Un idioma **CONCRETO** nombrado en la frase. La palabra suelta "language"
+#: (o "idioma") NO cuenta: "people from 80+ countries, speaking 25+
+#: languages" habla de la EMPRESA, no de un requisito, y si dejara duda
+#: degradaba un "required" legitimo a "ambiguous" (medido el 2026-12-10 en
+#: indeed-791b718579fbee2a: "You speak and write English at an advanced
+#: level (minimum C1)" + la frase de la empresa).
+_IDIOMA_CONCRETO = re.compile(
+    r"\b(?:english|ingl[eé]s|spanish|español|castellano|"
+    r"portuguese|portugu[eê]s|french|franc[aá]is|franc[eé]s|german|alem[aá]n|"
     r"italian|italiano|dutch|neerland[eé]s|mandarin|chinese|"
     r"chino|japanese|japon[eé]s|korean|coreano|arabic|[aá]rabe)\b",
+    re.IGNORECASE,
+)
+#: El aviso **declara en que idioma esta escrito** ("This job posting is
+#: written in English", "Aviso en español"). Es una señal real de que hay
+#: algo de idioma en la oferta, pero NO es un requisito: el aviso se marca
+#: como `unknown` (ni "not_mentioned" ni un requisito invented).
+#:
+#: OJO: "send us your CV in English" NO es esto: habla del CURRICULUM, no
+#: del aviso, y no debe dejar duda (degradaba el "required" legitimo del
+#: aviso de Indeed a "ambiguous": medido el 2026-12-10).
+_IDIOMA_DEL_AVISO = re.compile(
+    r"\b(?:job\s+posting|posting|vacancy|vacante|oferta|aviso|"
+    r"announcement|job\s+description|description)\b[^.]{0,60}?"
+    r"\b(?:is\s+)?(?:written|published|posted|redactad[oa]|"
+    r"publicad[oa]|escrito)\b[^.]{0,20}?\b(?:in|en)\b",
     re.IGNORECASE,
 )
 _QUALIFIER = re.compile(
@@ -291,7 +350,71 @@ class RuleBasedExtractor:
                 or _LANGUAGE_MENTION.search(sentence)
                 or _OTHER_LANGUAGE.search(sentence)
             ):
-                uncertain_categories.add("language")
+                # "Se pide idioma" pero no se sabe cual -> duda.
+                #
+                # Lo que deja duda:
+                #  - un idioma CONCRETO que el motor NO compara (frances,
+                #    japones...) CON una señal de requisito ("Fluent
+                #    French required"): el aviso pide un idioma y no
+                #    sabemos cual.
+                #  - la palabra GENERICA ("language skills", "idiomas
+                #    requeridos") con una señal de requisito.
+                #
+                # Lo que NO deja duda (medido el 2026-12-10):
+                #  - las palabras que solo cuentan con un idioma
+                #    ("communicate", "knowledge of"): "Communication with
+                #    partners" es una ACTIVIDAD, no un requisito (si dejara
+                #    duda, "Proficiency in English is required" se degradaria
+                #    a "ambiguous" y el motor perderia el caracter
+                #    obligatorio).
+                #  - "people from 80+ countries, speaking 25+ languages":
+                #    habla de la EMPRESA, no del puesto. Sin un idioma
+                #    concreto ni una marca de requisito, no hay duda
+                #    (degradaba un "required" legitimo a "ambiguous" en
+                #    indeed-791b718579fbee2a).
+                #  - el nombre de un idioma SIN señal de requisito:
+                #    "send us your CV in English to collaborate with us!"
+                #    habla del CURRICULUM, no del puesto (degradaba el
+                #    "required" de "Excellent English skills (at least
+                #    C1)" del aviso de Indeed a "ambiguous").
+                #
+                # OJO: el nombre de un idioma por si solo NO es señal de
+                # requisito, pero el nombre de un idioma que el motor no
+                # compara TAMPOCO puede descartarse en silencio: si la
+                # frase trae una señal de requisito, hay duda.
+                hay_senal = bool(
+                    _LANGUAGE_CUE.search(sentence)
+                    or _LEVEL_REQUIRED.search(sentence)
+                    or _LEVEL_PREFERRED.search(sentence)
+                )
+                idioma_no_comparable = bool(
+                    _OTHER_LANGUAGE.search(sentence)
+                )
+                if not hay_senal:
+                    # Sin señal de requisito no hay duda: el nombre del
+                    # idioma solo (el CV, la empresa, el pais) no dice
+                    # nada sobre el puesto. EXCEPTO cuando el aviso
+                    # declara en que idioma esta escrito ("This job
+                    # posting is written in English"): eso si es una señal
+                    # de que hay algo de idioma -> `unknown`.
+                    if _IDIOMA_DEL_AVISO.search(sentence):
+                        uncertain_categories.add("language")
+                elif idioma_no_comparable:
+                    # "Fluent French required": el motor no compara el
+                    # frances -> duda ("unknown", no "not_mentioned").
+                    uncertain_categories.add("language")
+                elif _IDIOMA_CONCRETO.search(sentence):
+                    # Un idioma que el motor SI compara pero del que no
+                    # sabemos si es requisito: "English is a plus" (sin
+                    # marca clara) -> duda.
+                    uncertain_categories.add("language")
+                elif (
+                    _LANGUAGE_MENTION.search(sentence)
+                    and not _LANGUAGE_CUE_CON_IDIOMA.search(sentence)
+                ):
+                    # La palabra GENERICA ("language skills required") con
+                    # señal de requisito: no sabemos cual -> duda.
+                    uncertain_categories.add("language")
 
             education_hits = self._extract_education(sentence)
             if education_hits:
@@ -372,6 +495,7 @@ class RuleBasedExtractor:
     def _extract_languages(cls, sentence: str) -> list[dict[str, Any]]:
         if not (
             _LANGUAGE_CUE.search(sentence)
+            or _LANGUAGE_CUE_CON_IDIOMA.search(sentence)
             or _LEVEL_REQUIRED.search(sentence)
             or _LEVEL_PREFERRED.search(sentence)
         ):

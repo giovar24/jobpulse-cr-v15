@@ -124,6 +124,8 @@ NOMBRES_IDIOMA: dict[str, str] = {
     "es": "espanol",
     "french": "frances",
     "frances": "frances",
+    "francais": "frances",
+    "français": "frances",
     "fr": "frances",
     "portuguese": "portugues",
     "portugues": "portugues",
@@ -153,6 +155,126 @@ NOMBRES_IDIOMA: dict[str, str] = {
 def _sin_acentos(texto: str) -> str:
     plano = unicodedata.normalize("NFKD", texto)
     return "".join(c for c in plano if not unicodedata.combining(c)).lower()
+
+
+# ─── El idioma dentro de un aviso largo (bug corregido el 2026-12-10) ───
+#
+# El extractor recorta la descripcion a los 2000 primeros caracteres antes de
+# mandarla al modelo. La seccion de requisitos suele ir AL FINAL del aviso
+# ("What you need to succeed in this role: Excellent English skills (at
+# least C1...)"), asi que el nivel de idioma caia FUERA del recorte y el
+# aviso se quedaba SIN requisito de idioma para siempre.
+#
+# Medido el 2026-12-10 en los 3 avisos con `languages` contaminado (P8):
+#   - Indeed  (5191 chars): "C1" en la posicion 2292  -> fuera del recorte
+#   - Workday (7595 chars): "English and Spanish" en la 5940 -> fuera
+#
+# Es el MISMO problema (y la MISMA solucion) que el del salario: por eso
+# `salario.contexto_salario()` recorta el fragmento alrededor de la CIFRA.
+# Aqui se recorta alrededor de la MENCION de idioma.
+
+#: Ventana (caracteres) alrededor de la mencion de idioma que se le manda
+#: al modelo. Suficiente para la frase completa ("Excellent English skills
+#: at least C1 for both spoken and written") sin gastar el contexto.
+VENTANA_IDIOMA = 400
+
+#: Menciones de un idioma REAL en el texto (no de lugares ni de
+#: lenguajes de programacion). Se busca el NOMBRE del idioma que la fuente
+#: escribe, no un codigo de dos letras ("en" aparece en cualquier parte).
+_MENCION_IDIOMA = re.compile(
+    r"\b(?:english|ingles|inglés|spanish|espanol|español|"
+    r"french|frances|francais|français|"
+    r"portuguese|portugues|german|aleman|alemán|italian|italiano|chinese|"
+    r"chino|japanese|japones|japonés|korean|coreano|arabic|arabe|árabe|"
+    r"dutch|neerlandes)\b",
+    re.IGNORECASE,
+)
+
+
+def _menciones_de_idioma(texto: str):
+    """Menciones de un idioma real en el texto (yield del match)."""
+    for m in _MENCION_IDIOMA.finditer(texto):
+        yield m
+
+
+def niveles_declarados_en_texto(*textos: str | None) -> set[str]:
+    """Los niveles de idioma que el TEXTO declara de verdad.
+
+    El modelo local INVENTA niveles: con el texto "Ability to communicate
+    effectively in English and Spanish" (que no dice ningun nivel) devolvio
+    ``{"ingles": "B2", "espanol": "B2"}`` (medido el 2026-12-10). Un nivel
+    inventado se convierte en un requisito con nivel contra el perfil y
+    puede descalificar a un candidato que si cumple.
+
+    Esta funcion es la regla **determinista**: solo se acepta un nivel si
+    el TEXTO lo dice (codigo CEFR o palabra de nivel: "fluent", "avanzado",
+    "nativo"...). El modelo clasifica; la regla decide.
+
+    Devuelve el conjunto de niveles canonicos declarados ("C1", "nativo"…),
+    en mayusculas como los de ``NIVELES_CEFR``.
+    """
+    declarados: set[str] = set()
+    for texto in textos:
+        if not texto:
+            continue
+        # Codigo CEFR explicito.
+        for m in _CEFR.finditer(texto):
+            declarados.add(m.group(1).upper())
+        # Palabra de nivel ("fluent", "avanzado", "nativo"...).
+        for palabra, nivel in NIVEL_PALABRAS.items():
+            if re.search(
+                r"\b" + re.escape(palabra) + r"\b", texto, re.IGNORECASE
+            ):
+                declarados.add(
+                    nivel.upper() if nivel != NIVEL_NATIVO else NIVEL_NATIVO
+                )
+    return declarados
+
+
+def nivel_mas_bajo(niveles: set[str] | None) -> str | None:
+    """El nivel MAS SUAVE de un conjunto (el minimo exigible).
+
+    El texto puede declarar varios ("C1-C2", "intermedio-avanzado"): el
+    requisito real es el mas bajo de los que acepta el aviso.
+    """
+    if not niveles:
+        return None
+    if NIVEL_NATIVO in niveles:
+        return NIVEL_NATIVO
+    ordenados = sorted(
+        (n for n in niveles if n in NIVELES_CEFR),
+        key=lambda n: NIVELES_CEFR[n],
+    )
+    return ordenados[0] if ordenados else None
+
+
+def contexto_idioma(
+    *textos: str | None, ventana: int = VENTANA_IDIOMA, max_fragmentos: int = 3
+) -> str | None:
+    """Fragmento(s) del texto alrededor de la MENCION de un idioma.
+
+    El modelo local ve una ventana corta: si la seccion de requisitos esta
+    al final de un aviso largo, mandarle solo los primeros 2000 caracteres
+    pierde el dato. Aqui se recorta el texto alrededor de la mencion del
+    idioma (no de la primera coincidencia de cualquier cosa), para que el
+    modelo vea la frase con el nivel CEFR.
+
+    ``None`` si el texto no menciona ningun idioma (entonces no hay nada
+    que preguntar al modelo: es un aviso "sin dato").
+    """
+    fragmentos: list[str] = []
+    for texto in textos:
+        if not texto:
+            continue
+        for m in _menciones_de_idioma(texto):
+            inicio = max(0, m.start() - ventana // 3)
+            fin = min(len(texto), m.end() + ventana)
+            fragmento = " ".join(texto[inicio:fin].split())
+            if fragmento and fragmento not in fragmentos:
+                fragmentos.append(fragmento)
+            if len(fragmentos) >= max_fragmentos:
+                return "\n...\n".join(fragmentos)
+    return "\n...\n".join(fragmentos) if fragmentos else None
 
 
 def nombre_idioma_a_variante(nombre: str | None) -> str | None:

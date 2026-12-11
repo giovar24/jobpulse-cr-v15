@@ -24,6 +24,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
+from jobpulse_v15.idiomas import contexto_idioma
 from jobpulse_v15.salario import (
     contexto_salario,
     declara_salario,
@@ -380,23 +381,66 @@ def _normalizar_employment_type(valor: Any) -> Optional[str]:
     return _EMPLEO_CANONICO.get(texto)
 
 
-def _limpiar_languages(valor: Any) -> Dict[str, Any]:
+def _limpiar_languages(valor: Any, *textos: Optional[str]) -> Dict[str, Any]:
     """Solo idiomas reconocidos, con la clave canónica de la taxonomía.
 
     El modelo local confunde ``languages`` con lenguajes de programación
     (``Python``, ``Java``, ``HTML``) y con lugares (``grecia``, ``costa
     rica``). Un idioma que la taxonomía no reconoce no puede ser requisito,
     así que se descarta al guardar (medido 2026-12-05).
+
+    Y el **NIVEL** se corrige contra el TEXTO: el modelo INVENTA niveles
+    (medido el 2026-12-10: con "Ability to communicate effectively in English
+    and Spanish", que no dice ningun nivel, devolvio
+    ``{"ingles": "B2", "espanol": "B2"}``). Un nivel inventado se vuelve un
+    requisito con nivel contra el perfil y puede descalificar a quien si
+    cumple. Si se pasan los textos, el nivel del modelo solo se conserva si
+    el TEXTO lo declara; si el texto declara un nivel DISTINTO, gana el del
+    texto (el texto es la verdad); si el texto no declara ninguno, el aviso
+    pide el idioma SIN nivel y se guarda asi (regla determinista:
+    ``idiomas.niveles_declarados_en_texto``). Sin textos, el nivel se
+    conserva tal cual (comportamiento anterior).
     """
     if not isinstance(valor, dict):
         return {}
-    from jobpulse_v15.idiomas import nombre_idioma_a_variante
+    from jobpulse_v15.idiomas import (
+        nombre_idioma_a_variante,
+        normalizar_nivel,
+        nivel_mas_bajo,
+        niveles_declarados_en_texto,
+    )
+
+    declarados = (
+        niveles_declarados_en_texto(*textos) if textos else None
+    )
 
     limpios: Dict[str, Any] = {}
     for nombre, nivel in valor.items():
         variante = nombre_idioma_a_variante(str(nombre))
-        if variante:
-            limpios[variante] = nivel
+        if not variante:
+            continue
+        if declarados is not None:
+            canonico = normalizar_nivel(str(nivel))
+            clave = (
+                canonico.upper() if canonico and canonico != "nativo" else
+                ("nativo" if canonico else None)
+            )
+            if clave is None or clave not in declarados:
+                # El nivel del modelo no lo dice el texto: se descarta.
+                # Si el texto declara ALGUN nivel, ese es el que vale (el
+                # texto es la verdad) y se toma el MAS SUAVE (el minimo
+                # exigible: "C1-C2" -> "C1"). Si no declara ninguno, el aviso
+                # pide el idioma SIN nivel y se guarda asi.
+                del_texto = nivel_mas_bajo(declarados)
+                limpios[variante] = del_texto or ""
+                continue
+            # El modelo acierta el nivel, pero si el texto declara un rango
+            # ("C1-C2"), el minimo exigible es el mas bajo de los dos.
+            del_texto = nivel_mas_bajo(declarados)
+            if del_texto and clave != del_texto and len(declarados) > 1:
+                limpios[variante] = del_texto
+                continue
+        limpios[variante] = nivel
     return limpios
 
 
@@ -556,13 +600,32 @@ async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, 
     # ignora en silencio). Con la puerta vieja ("if not languages") esos 3
     # avisos quedaron sin requisito de idioma PARA SIEMPRE, aunque su texto
     # dijera "English B2" (medido 2026-12-09).
+    #
+    # Y el TEXTO que se manda NO es `full_text` (que corta la descripcion a
+    # los 2000 primeros caracteres): la seccion de requisitos suele ir al
+    # FINAL del aviso, asi que el nivel caia fuera del recorte y el aviso
+    # se quedaba sin idioma para siempre. Medido el 2026-12-10: el "C1" de
+    # Indeed esta en la posicion 2292 de 5191 y el "English and Spanish" del
+    # Workday en la 5940 de 7595: los dos FUERA. Se manda el FRAGMENTO
+    # alrededor de la mencion (idiomas.contexto_idioma), igual que se hace
+    # con el salario (salario.contexto_salario).
     if not _languages_utiles(job.get("languages")):
-        result = await _extract_field(client, LANGUAGES_PROMPT, full_text, LANGUAGES_SCHEMA, "languages", 200)
-        if result and result.get("languages"):
-            limpios = _limpiar_languages(result["languages"])
-            if limpios:
-                filled["languages"] = limpios
-    
+        contexto_idiomas = contexto_idioma(
+            job.get("description_raw"), job.get("requirements_raw")
+        )
+        if contexto_idiomas:
+            result = await _extract_field(
+                client, LANGUAGES_PROMPT, contexto_idiomas,
+                LANGUAGES_SCHEMA, "languages", 200,
+            )
+            if result and result.get("languages"):
+                limpios = _limpiar_languages(
+                    result["languages"],
+                    job.get("description_raw"), job.get("requirements_raw"),
+                )
+                if limpios:
+                    filled["languages"] = limpios
+
     return filled
 
 

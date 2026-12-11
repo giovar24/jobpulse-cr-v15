@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from jobpulse_v15 import caches
 from jobpulse_v15 import ia_enrichment as iae
+from jobpulse_v15 import idiomas
 from jobpulse_v15.db import Database
 from jobpulse_v15.repository import Repository
 
@@ -499,6 +500,76 @@ class TestSalarioDeRelleno(unittest.TestCase):
         }))
 
 
+class TestIdiomaAlFinalDelAviso(unittest.TestCase):
+    """El idioma que esta AL FINAL del aviso se extrae igual.
+
+    El extractor recortaba la descripcion a los 2000 primeros caracteres y
+    la seccion de requisitos va al final: el nivel caia fuera del recorte y
+    el aviso se quedaba sin requisito de idioma PARA SIEMPRE (medido el
+    2026-12-10 en los 3 avisos de P8: el "C1" de Indeed esta en la pos
+    2292 de 5191 y el "English and Spanish" del Workday en la 5940 de 7595).
+    """
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = str(Path(self.temp_dir.name) / "test.db")
+        self.database = Database(self.db_path)
+        self.database.initialize()
+        self.repo = Repository(self.database)
+        self.repo.register_platform("test", "Test", "directos")
+        self.repo.register_site(
+            "test-site", "test", "Sitio test",
+            "https://example.test/jobs", run_groups=("all",),
+        )
+        self.cliente = FakeIAClient()
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _job(self, job_id, description):
+        self.repo.save_job(
+            {
+                "job_id": job_id, "title": "Puesto largo",
+                "company": "Test Corp", "country": "CR",
+                "city": "Heredia", "region": "Heredia",
+                "work_mode": "onsite", "date_published": "2026-10-21",
+                "description_raw": description,
+                "employment_type": "Full-time",
+                "skills": '["SQL"]',
+            },
+            site_id="test-site", source_job_id=job_id,
+            source_url=f"https://example.test/jobs/{job_id}",
+        )
+
+    def _run(self):
+        with patch.object(iae, "get_ia_client", return_value=self.cliente):
+            return asyncio.run(iae.run_ia_enrichment(
+                db_path=self.db_path, limit=50, only_critical=False,
+            ))
+
+    def test_el_nivel_al_final_del_aviso_se_extrae(self):
+        relleno = "Descripcion larga del puesto. " * 120
+        self._job(
+            "L-1",
+            relleno
+            + " What you need to succeed: Excellent English skills "
+            "(at least C1 for both spoken and written).",
+        )
+        self._run()
+        self.assertIn(iae.LANGUAGES_PROMPT, self.cliente.prompts_pedidos)
+        job = self.repo.get_job("L-1")
+        self.assertEqual(
+            job["languages"], '{"ingles": "C1"}'
+        )
+
+    def test_un_aviso_sin_idioma_no_gasta_el_prompt(self):
+        """Si el texto no menciona ningun idioma, no hay nada que preguntar."""
+        self._job("L-2", "Puesto de ventas en Downtown. Downtown Store.")
+        self._run()
+        self.assertNotIn(iae.LANGUAGES_PROMPT, self.cliente.prompts_pedidos)
+        self.assertIsNone(self.repo.get_job("L-2")["languages"])
+
+
 class TestPuertaLanguages(unittest.TestCase):
     """`languages` lleno de basura NO es un dato de idioma: se re-extrae.
 
@@ -547,6 +618,102 @@ class TestPuertaLanguages(unittest.TestCase):
             "salary_min": 1000000, "salary_raw": None,
             "description_raw": "Requiere English B2.",
         }))
+
+    def test_el_nivel_inventado_por_el_modelo_se_descarta(self):
+        """El modelo INVENTA niveles: la regla es determinista.
+
+        Medido el 2026-12-10: con el texto "Ability to communicate
+        effectively in English and Spanish" (que NO dice ningun nivel), el
+        E2B local devolvio ``{"ingles": "B2", "espanol": "B2"}``. Un nivel
+        inventado se convierte en un requisito con nivel contra el perfil y
+        puede descalificar a un candidato que SI cumple.
+        """
+        texto = "Ability to communicate effectively in English and Spanish."
+        limpios = iae._limpiar_languages(
+            {"ingles": "B2", "espanol": "B2"}, texto
+        )
+        # Los IDIOMAS se conservan; el NIVEL inventado, no.
+        self.assertEqual(set(limpios), {"ingles", "espanol"})
+        self.assertEqual(limpios["ingles"], "")
+        self.assertEqual(limpios["espanol"], "")
+
+    def test_el_nivel_que_el_texto_si_declara_se_conserva(self):
+        texto = "Excellent English skills (at least C1 for both spoken and written)."
+        limpios = iae._limpiar_languages({"ingles": "C1"}, texto)
+        self.assertEqual(limpios, {"ingles": "C1"})
+
+    def test_si_el_modelo_dice_un_nivel_que_el_texto_no_dice_gana_el_texto(self):
+        """El texto es la verdad: el nivel del modelo se corrige."""
+        texto = "Excellent English skills (at least C1)."
+        limpios = iae._limpiar_languages({"ingles": "B2"}, texto)
+        self.assertEqual(limpios, {"ingles": "C1"})
+
+    def test_un_rango_toma_el_nivel_mas_bajo(self):
+        """"C1-C2" exige el MINIMO: el requisito real es C1."""
+        texto = "English C1-C2 required."
+        limpios = iae._limpiar_languages({"ingles": "C2"}, texto)
+        self.assertEqual(limpios, {"ingles": "C1"})
+
+    def test_una_palabra_de_nivel_canonica(self):
+        """"Fluent" es C1 (regla de `idiomas.NIVEL_PALABRAS`)."""
+        texto = "Fluent English required for this role."
+        limpios = iae._limpiar_languages({"ingles": "B2"}, texto)
+        self.assertEqual(limpios, {"ingles": "C1"})
+
+    def test_sin_textos_el_nivel_se_conserva_como_antes(self):
+        """Sin textos no hay con que verificar: se conserva el nivel."""
+        self.assertEqual(
+            iae._limpiar_languages({"ingles": "C1"}), {"ingles": "C1"}
+        )
+
+
+class TestContextoIdioma(unittest.TestCase):
+    """El texto que ve el modelo NO debe ser el recorte de 2000 caracteres.
+
+    Medido el 2026-12-10: la seccion de requisitos va al FINAL del aviso
+    ("What you need to succeed in this role: Excellent English skills (at
+    least C1...)"), asi que el nivel caia FUERA del recorte y el aviso se
+    quedaba sin requisito de idioma PARA SIEMPRE:
+      - Indeed  (5191 chars): "C1" en la posicion 2292  -> fuera
+      - Workday (7595 chars): "English and Spanish" en la 5940 -> fuera
+
+    Es el mismo problema (y la misma solucion) que el del salario: por eso
+    `salario.contexto_salario()` recorta el fragmento alrededor de la cifra.
+    """
+
+    def test_el_fragmento_incluye_el_nivel_que_esta_al_final(self):
+        texto = (
+            "Puesto de soporte. " + ("relleno " * 300)
+            + "What you need to succeed: Excellent English skills "
+            "(at least C1 for both spoken and written)."
+        )
+        ctx = idiomas.contexto_idioma(texto)
+        self.assertIsNotNone(ctx)
+        self.assertIn("C1", ctx)
+        # El recorte de 2000 NO alcanza: el dato esta despues.
+        self.assertNotIn("C1", texto[:2000])
+
+    def test_sin_idioma_no_hay_contexto(self):
+        self.assertIsNone(
+            idiomas.contexto_idioma("Puesto de ventas. Downtown.")
+        )
+
+    def test_los_niveles_declarados_se_detectan(self):
+        self.assertEqual(
+            idiomas.niveles_declarados_en_texto("English at least C1"), {"C1"}
+        )
+        self.assertEqual(
+            idiomas.niveles_declarados_en_texto("Español nativo"), {"nativo"}
+        )
+        self.assertEqual(
+            idiomas.niveles_declarados_en_texto("English and Spanish"), set()
+        )
+
+    def test_el_contexto_trae_los_dos_idiomas(self):
+        texto = "Ability to communicate effectively in English and Spanish."
+        ctx = idiomas.contexto_idioma(texto)
+        self.assertIn("English", ctx)
+        self.assertIn("Spanish", ctx)
 
     def test_needs_secondary_no_re_extrae_un_idioma_real(self):
         self.assertFalse(iae.needs_secondary_enrichment({

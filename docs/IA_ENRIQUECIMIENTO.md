@@ -90,6 +90,55 @@ salario en el texto **no** es un hueco pendiente.
 > **descripción** (`salary_raw` es `NULL`), así que la regla del campo no
 > lo toca.
 
+### El idioma: el modelo ve el FRAGMENTO, no el aviso truncado (2026-12-10)
+
+El extractor recorta la descripción a los **2000 primeros caracteres**
+(`ia_enrichment.full_text`). La sección de requisitos de un aviso largo va
+al **final**, así que la mención del idioma caía **fuera** del recorte:
+
+| Aviso | Longitud | Dónde está el idioma | Resultado |
+|---|---|---|---|
+| `indeed-5ed5edcc15ef36a1` | 5.191 chars | «C1» en la posición **2292** | fuera |
+| `workday-Manufacturing-Engineer--Orthopeadics--Grecia--Costa-Rica-_R-110515` | 7.595 chars | «English and Spanish» en la **5940** | fuera |
+| `elempleo-880738` | 286 chars | **no menciona ningún idioma** | (sin dato real) |
+
+Es **el mismo problema y la misma solución** que el del salario: por eso
+existe `idiomas.contexto_idioma()`, que recorta el **fragmento alrededor de
+la mención del idioma** (±400 chars, hasta 3 fragmentos) y lo manda en
+lugar del texto truncado. El prompt de idiomas se dispara **solo** si el
+texto menciona un idioma de verdad (`idiomas.contexto_idioma` devuelve
+`None` si no hay ninguno) → el aviso sin idioma no gasta una llamada.
+
+### El NIVEL del idioma: lo decide el TEXTO, no el modelo (2026-12-10)
+
+El modelo local **INVENTA niveles**: con el texto «Ability to communicate
+effectively in English and Spanish» (que no dice ningún nivel) devolvió
+`{"ingles": "B2", "espanol": "B2"}`. Un nivel inventado se convierte en un
+requisito **con nivel** contra el perfil y puede descalificar a quien sí
+cumple.
+
+La regla es determinista (`idiomas.niveles_declarados_en_texto`): el nivel
+del modelo **solo se conserva si el TEXTO lo declara** (código CEFR o
+palabra de nivel: «fluent», «avanzado», «nativo»…). Si el texto declara un
+nivel **distinto** del que dijo el modelo, **gana el texto** (es la verdad);
+si el texto no declara ninguno, el aviso pide el idioma **sin nivel** y se
+guarda así (`""`). Con un rango («C1-C2») se toma el **más bajo**: el
+requisito real es el mínimo exigible.
+
+| Texto | Modelo dijo | Se guarda |
+|---|---|---|
+| «Excellent English skills (at least C1…)» | `{"ingles": "C1"}` | `{"ingles": "C1"}` |
+| «Excellent English skills (at least C1…)» | `{"ingles": "B2"}` | `{"ingles": "C1"}` (gana el texto) |
+| «Ability to communicate… in English and Spanish» | `{"ingles": "B2", "espanol": "B2"}` | `{"ingles": "", "espanol": ""}` |
+| «English C1-C2 required» | `{"ingles": "C2"}` | `{"ingles": "C1"}` (el mínimo) |
+| «Fluent English required» | `{"ingles": "B2"}` | `{"ingles": "C1"}` («fluent» = C1) |
+
+> **El truncado de 2000 chars es un patrón sistémico**: el salario ya lo
+> resolvió con `salario.contexto_salario()`. **Skills** y los demás campos
+> siguen viendo solo el recorte: si aparece un caso similar, la solución es
+> la misma (un `contexto_*` que recorta el fragmento alrededor de la
+> mención), no un parche por aviso.
+
 ## Arranque del servidor
 
 | Modo | Qué hacer |

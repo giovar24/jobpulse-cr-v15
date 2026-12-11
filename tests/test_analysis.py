@@ -144,6 +144,64 @@ class TestRuleBasedExtractor(unittest.TestCase):
             )
         )
 
+    def test_communicate_con_un_idioma_son_requisito(self):
+        """Bug corregido el 2026-12-10: el patron era el stem "communicat".
+
+        El `\b` del final exigia una palabra COMPLETA, asi que "communicat"
+        no casaba con "communicate" y la frase "Ability to communicate
+        effectively in English and Spanish" se quedaba SIN requisito de
+        idioma (medido en el aviso de Workday).
+        """
+        result = self.extractor.extract(
+            "Ability to communicate effectively in English and Spanish "
+            "across functions and both internally/externally."
+        )
+        idiomas = {
+            r["value_code"]: r for r in result.requirements
+            if r["category"] == "language"
+        }
+        self.assertEqual(set(idiomas), {"en", "es"})
+        # La evidencia es la FRASE literal del aviso.
+        self.assertIn(
+            "Ability to communicate effectively in English and Spanish",
+            idiomas["en"]["evidence"],
+        )
+
+    def test_communicate_sin_idioma_no_deja_duda(self):
+        """"Communication with partners" es una ACTIVIDAD, no un requisito.
+
+        Si dejara duda, un "Proficiency in English is required" legitimo se
+        degradaria a "ambiguous" y el motor perderia el caracter obligatorio
+        (medido el 2026-12-10: 1 degradacion y 13 mejoras en el corpus).
+        """
+        result = self.extractor.extract(
+            "Proficiency in English (oral and written) is required. "
+            "Execute tasks while maintaining clear and effective communication."
+        )
+        ingles = [
+            r for r in result.requirements
+            if r["category"] == "language" and r["value_code"] == "en"
+        ]
+        self.assertEqual(len(ingles), 1)
+        self.assertEqual(ingles[0]["requirement_level"], "required")
+        self.assertEqual(result.field_statuses["language"], "found")
+
+    def test_la_empresa_no_es_un_requisito_de_idioma(self):
+        """"people from 80+ countries, speaking 25+ languages" no es un
+        requisito del puesto: no puede degradar un "required" legitimo."""
+        result = self.extractor.extract(
+            "You speak and write English at an advanced level (minimum C1). "
+            "A casual, diverse culture with people from 80+ countries, "
+            "speaking 25+ languages."
+        )
+        ingles = [
+            r for r in result.requirements
+            if r["category"] == "language" and r["value_code"] == "en"
+        ]
+        self.assertEqual(len(ingles), 1)
+        self.assertEqual(ingles[0]["requirement_level"], "required")
+        self.assertEqual(result.field_statuses["language"], "found")
+
     def test_rejects_empty_input(self):
         for text in ("", " \n\t "):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "obligatorio"):
