@@ -344,6 +344,22 @@ class TestHojaDeFirma(unittest.TestCase):
         self.assertEqual(resultado["aplicadas"], ["job-1"])
         self.assertEqual(resultado["texto_cambiado"], [])
 
+    def test_la_fecha_de_la_decision_manda_sobre_la_de_la_hoja(self):
+        """La hoja canonica acumula firmas de varias fechas."""
+        firma = self._firma(decisiones.hash_aviso(None, ALTERNATIVA))
+        firma["decisiones"][0]["fecha"] = "2026-12-10"
+        decisiones.aplicar_firma(self.connection, firma)
+        self.connection.commit()
+        filas = decisiones.listar_decisiones(self.connection)
+        self.assertEqual(filas[0]["fecha"], "2026-12-10")
+
+    def test_una_decision_sin_fecha_usa_la_de_la_hoja(self):
+        firma = self._firma(decisiones.hash_aviso(None, ALTERNATIVA))
+        decisiones.aplicar_firma(self.connection, firma)
+        self.connection.commit()
+        filas = decisiones.listar_decisiones(self.connection)
+        self.assertEqual(filas[0]["fecha"], "2026-11-08")
+
     def test_la_firma_no_se_aplica_si_el_texto_cambio(self):
         firma = self._firma("hash-de-un-texto-que-no-es-este")
         resultado = decisiones.aplicar_firma(self.connection, firma)

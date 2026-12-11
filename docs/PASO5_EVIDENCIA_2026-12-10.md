@@ -1,4 +1,4 @@
-# Paso 5 — Evidencia del bloqueante educativo (corrida `20261210_220813`)
+# Paso 5 — Evidencia del bloqueante educativo (corrida `20261210_230315`)
 
 > Documento GENERADO por `generar_evidencia_paso5.py` (no editado a mano).
 > Todo el texto citado es **literal** de `jobs.requirements_raw` +
@@ -100,10 +100,11 @@ corrida          filas  valida=1
 20261205_151141  697    0
 20261206_091519  697    0
 20261208_113924  697    0
-20261210_220813  697    697
+20261210_220813  697    0
+20261210_230315  697    697
 ```
 
-## 3. Conteo por estado y motivo (corrida vigente `20261210_220813`)
+## 3. Conteo por estado y motivo (corrida vigente `20261210_230315`)
 
 ```
 calificada             | cumple_umbral                          | 25
@@ -113,8 +114,7 @@ datos_insuficientes    | skill_faltante                         | 28
 descartada             | titulo_universitario_en_curso_requerido | 14
 descartada             | titulo_universitario_requerido         | 33
 fuera_de_area          | fuera_de_area_del_perfil               | 365
-revisar_a_mano         | educacion_no_confirmada                | 1
-revisar_a_mano         | educacion_no_cumple                    | 49
+revisar_a_mano         | educacion_no_cumple                    | 50
 revisar_a_mano         | idioma_no_comparable                   | 2
 revisar_a_mano         | skill_faltante                         | 88
 ```
@@ -743,7 +743,7 @@ revisar_a_mano         | skill_faltante                         | 88
 >
 > contexto: ...up opportunities with HPE. Job Description: Job Family Definition: Students or recent graduates of college, university, or other accredited academic programs, pursuing diplomas or degrees (Associate, Bachelor’s, Master’s, or PhD) in any field. Assists in various tasks aligned with their field of study, including research, collaboration on team initiatives and projects, problem-solving, and creative thinking...
 
-## 5. Las 1 `revisar_a_mano / educacion_no_confirmada` — por qué el MOTOR no las descarta
+## 5. Las 0 `revisar_a_mano / educacion_no_confirmada` — por qué el MOTOR no las descarta
 
 Son requisitos universitarios **obligatorios** que el TEXTO no confirma
 (negación o alternativa). Van a revisión manual y a la HOJA DE REVISIÓN
@@ -754,18 +754,7 @@ persona firme en esa hoja.
 > Los casos de esta lista **con firma "dudoso"** siguen ABIERTOS
 > (falta una decisión de negocio): ver la sección 6.
 
-### 1. `workday-TnF-Manager-Systems---Software_1214477-2` — TnF Manager Systems / Software
-
-- detección textual: `alternativa` (término: `"Bachelor's"`)
-- requisitos `education` extraídos:
-  - `value_text="Bachelor's"` · `requirement_level='required'` · `education_status='unspecified'`
-    - evidencia literal del requisito: > Education and Experience Required: Bachelor's or Master's degree in Computer Science, Computer/Electronics Engineering, Information Systems, or equivalent.
-
-> Education and Experience Required: Bachelor's or Master's degree in Computer Science, Computer/Electronics Engineering, Information Systems, or equivalent.
->
-> contexto: ...t and stakeholders. Encourages continuous improvement, innovation, and cost savings through in-house solutions that reduce reliance on external tools and equipment. Education and Experience Required: Bachelor's or Master's degree in Computer Science, Computer/Electronics Engineering, Information Systems, or equivalent. Typically 8+ years of software engineering experience, including at least 2–3 years leadi...
-
-## 6. Las 23 decisiones FIRMADAS (2ª persona) y su efecto
+## 6. Las 24 decisiones FIRMADAS (2ª persona) y su efecto
 
 El motor NO puede decidir, por sí solo, si un título universitario
 **bloquea** o no (la regla es conservadora: `descartada` solo si el texto
@@ -808,6 +797,7 @@ caso vuelve a `educacion_no_confirmada`.
 | `workday-Senior-Client-Services-Executive_R2025-244318` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
 | `workday-Senior-Project-Manager_R13442` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-06 |
 | `workday-Senior-Specialist--Technical-Training_R576356` | `no_bloqueo` | `fuera_de_area` / `fuera_de_area_del_perfil` | Giovanni Vargas | 2026-12-06 |
+| `workday-TnF-Manager-Systems---Software_1214477-2` | `no_bloqueo` | `revisar_a_mano` / `educacion_no_cumple` | Giovanni Vargas | 2026-12-10 |
 
 ### Criterio firmado (cita literal del aviso)
 
@@ -834,6 +824,7 @@ caso vuelve a `educacion_no_confirmada`.
 - `workday-Senior-Client-Services-Executive_R2025-244318` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Minimum Bachelor’s degree or its equivalent». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `workday-Senior-Project-Manager_R13442` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Appropriate Education and Experience: A minimum of a Bachelor's degree or equivalent experience». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
 - `workday-Senior-Specialist--Technical-Training_R576356` (no_bloqueo): El texto ofrece una via alternativa al titulo universitario: «Bachelor’s degree in Business, Education, Human Resources, or related field (or equivalent experience)». No es un bloqueo duro: el requisito educativo no bloquea -> no bloqueo.
+- `workday-TnF-Manager-Systems---Software_1214477-2` (no_bloqueo): El texto exige «Bachelor's or Master's degree in Computer Science, Computer/Electronics Engineering, Information Systems, or equivalent»; el «or equivalent» NO exige otro titulo: abre vias alternativas que no son un grado universitario. El equivalente es el CONOCIMIENTO que aporta ese grado (teorico via certificaciones o practico via experiencia), y hay que evaluarlo en cada aviso que ofrece la alternativa: la persona debe reunir un compendio de conocimientos comparable al del grado. Queda pendiente definir que contiene cada grado (compendio por titulo) para decidir caso por caso. El requisito educativo no bloquea -> 'no_bloqueo'.
 
 ## 7. Medición AMPLIADA de `educacion_no_cumple` (43 casos)
 
@@ -847,7 +838,7 @@ corrida `20261029_171039` (106 vacantes en total):
   tres, ordenadas por `job_id`).
 
 Cada caso se revisó a mano contra la frase literal del aviso.
-`Estado final` es el de la corrida vigente `20261210_220813`.
+`Estado final` es el de la corrida vigente `20261210_230315`.
 
 | # | job_id | veredicto manual | por qué | estado final | motivo final |
 |---|---|---|---|---|---|
@@ -1001,7 +992,7 @@ Cada caso se revisó a mano contra la frase literal del aviso.
 - **B30 `workday-Technical-Project-Manager---HiredScore_JR-0108592-1`** — Preferred Qualifications + Bachelor's degree
   > (purgado en la limpieza 2026-10-31: sin frase verificable)
 
-## 8. DELTA vs. la corrida anterior `20261208_113924` (4 avisos cambian)
+## 8. DELTA vs. la corrida anterior `20261210_220813` (1 avisos cambian)
 
 Cada cambio se midió ANTES de escribir la corrida nueva (evaluación en
 seco contra la BD) y aquí queda documentado con la frase literal del
@@ -1009,15 +1000,9 @@ aviso.
 
 | # | job_id | antes | ahora | por qué |
 |---|---|---|---|---|
-| 1 | `ane-123605` | `datos_insuficientes` / `cobertura_insuficiente` | `calificada` / `cumple_umbral` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
-| 2 | `indeed-91e4d6acc0b43c08` | `datos_insuficientes` / `cobertura_insuficiente` | `calificada` / `cumple_umbral` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
-| 3 | `linkedin-4489199740` | `datos_insuficientes` / `cobertura_insuficiente` | `calificada` / `cumple_umbral` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
-| 4 | `workday-Project-Manager_R18461-1` | `datos_insuficientes` / `educacion_no_cumple` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
+| 1 | `workday-TnF-Manager-Systems---Software_1214477-2` | `revisar_a_mano` / `educacion_no_confirmada` | `revisar_a_mano` / `educacion_no_cumple` | motivo corregido: el texto sí obliga (lo que faltaba era la vía) |
 
 ### 7.1. Frase literal de cada cambio
 
-- **1. `ane-123605`** — `datos_insuficientes/cobertura_insuficiente` → `calificada/cumple_umbral`
-- **2. `indeed-91e4d6acc0b43c08`** — `datos_insuficientes/cobertura_insuficiente` → `calificada/cumple_umbral`
-- **3. `linkedin-4489199740`** — `datos_insuficientes/cobertura_insuficiente` → `calificada/cumple_umbral`
-- **4. `workday-Project-Manager_R18461-1`** — `datos_insuficientes/educacion_no_cumple` → `revisar_a_mano/educacion_no_cumple`
-  > What We Look For Bachelor's degree or equivalent combination of education and demonstrated project management experience within the pharmaceutical, biotechnology, life sciences, or related industry.
+- **1. `workday-TnF-Manager-Systems---Software_1214477-2`** — `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
+  > Education and Experience Required: Bachelor's or Master's degree in Computer Science, Computer/Electronics Engineering, Information Systems, or equivalent.

@@ -40,7 +40,7 @@ caro de descubrir**; lo puntual vive en los handoffs.
 | `docs/FLUJO_CLI_VS_UI.md` | Qué comparten CLI y UI y qué hace cada uno | Antes de duplicar un flujo |
 | `docs/ESTRUCTURA_BD.md` | Mapa del esquema (actualizar con cada migración) | Antes de tocar la BD |
 | `docs/PLAN_MEJORAS.md` | Backlog por olas (§5 hechos, §6 Ola 6 diferida) | Al planear una sesión |
-| `docs/PASO5_FIRMA_EDUCACION.json` | Hoja de firma canónica (29 decisiones de la 2a persona) | Al restaurar/firmar educación |
+| `docs/PASO5_FIRMA_EDUCACION.json` | Hoja de firma canónica (42 decisiones de la 2a persona; cada una anclada a su `text_hash` y con su `fecha`) | Al restaurar/firmar educación |
 | `docs/PASO5_EVIDENCIA_<fecha>.md` | Evidencia de la corrida vigente (GENERADO, no editar; se borra la vieja) | Al verificar el Paso 5 |
 | `docs/PASO5_REVISION_PENDIENTES.md` | Casos `educacion_no_confirmada` abiertos (GENERADO) | Al firmar educación |
 | `docs/bitacora/` | Handoffs históricos y reportes puntuales (arqueología) | Solo si algo no cuadra |
@@ -338,6 +338,10 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
   - CLI: `jobpulse-v15 decision list` / `decision sign --file <firma.json>`
     (`--dry-run` para comprobar sin escribir). La hoja firmada vive en
     `docs/PASO5_FIRMA_EDUCACION.json`.
+  - **La hoja canónica acumula firmas de varias fechas**: cada decisión puede
+    llevar su propio `fecha` (manda sobre el de la hoja); sin él se usa el de
+    la hoja. Firmar la hoja entera es idempotente: reaplica las que siguen
+    vigentes y salta las que cambiaron de texto.
   - **Convención de citas**: en el `criterio`, lo que va entre comillas
     angulares `«...»` es **siempre una cita literal del aviso**; los nombres
     de escalones o de reglas van entre comillas simples (`'...'`). `decision

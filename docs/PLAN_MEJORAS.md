@@ -1209,6 +1209,37 @@ con medición previa (y **nunca** mezclado con el score ATS).
 
 ---
 
+### 6.5 El compendio de conocimientos por TÍTULO — **ABIERTO (2026-12-10)**
+
+**De dónde sale**: la firma `no_bloqueo` del caso HPE
+(`workday-TnF-Manager-Systems---Software_1214477-2`). El «or equivalent» no
+exige otro título: exige el **conocimiento que aporta ese grado** (teórico vía
+certificaciones, práctico vía experiencia). Regla y criterio: §R7 de
+`REGLAS_NEGOCIO_EDUCACION.md`.
+
+**El hueco**: para decidir "esta persona tiene el equivalente de un Bachelor's
+en Computer Science" hace falta **saber qué contiene ese Bachelor's**
+(materias, competencias y nivel de cada una). Hoy el motor **no** tiene ese
+mapa: solo tiene la **escalera de niveles** y los **dominios** del perfil, así
+que el hueco educativo se queda en `faltante` y no se puede valorar la
+suficiencia.
+
+**Qué habría que decidir antes de implementar** (nada de esto está decidido):
+
+1. **Fuente** del compendio: planes de estudio oficiales (p. ej. CONESUP o los
+   planes públicos de las universidades), no una lista inventada.
+2. **Granularidad**: dominio + temas + nivel, reutilizando la capa 1 de §6.4
+   (`dominio`, `dominio_alias`, `dominio_grupo`) en vez de crear otra
+   taxonomía paralela.
+3. **Cómo se mapea el CV**: certificación / proyecto / años por dominio →
+   temas cubiertos, con **cita literal** (la IA clasifica, la regla decide).
+4. **Quién firma** los bordes (la 2ª persona, como hoy).
+
+**No hacer**: reintroducir un "valor global del equivalente" (§6.3) ni volver
+a proponer embeddings como juez.
+
+---
+
 ---
 
 ## Reglas que NO se tocan en ninguna ola

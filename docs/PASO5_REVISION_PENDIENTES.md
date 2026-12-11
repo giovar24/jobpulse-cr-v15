@@ -1,4 +1,4 @@
-# Paso 5 — HOJA DE REVISIÓN PENDIENTE (corrida `20261210_220813`)
+# Paso 5 — HOJA DE REVISIÓN PENDIENTE (corrida `20261210_230315`)
 
 > Documento GENERADO por `generar_revision_pendientes.py` — los textos
 > son **literales de la BD**; el veredicto es el de la **segunda
@@ -23,30 +23,9 @@ que se decida la cuestión de NEGOCIO que lo bloquea (con una fuente).
 
 | casos abiertos | con firma | firmados "dudoso" (siguen abiertos) | sin firma |
 |---|---|---|---|
-| 1 | 0 | 0 | 1 |
+| 0 | 0 | 0 | 0 |
 
-## Casos a revisar (1)
+## Casos a revisar (0)
 
 Columnas de la tabla de firmas: `veredicto` (bloqueo real / no bloqueo /
 dudoso), `criterio que lo justifica`, `revisor`, `fecha`.
-
-### 1. `workday-TnF-Manager-Systems---Software_1214477-2` — TnF Manager Systems / Software
-
-| veredicto | criterio | revisor | fecha |
-|---|---|---|---|
-|   |   |   |   |
-
-**Texto 1 (verbatim):**
-
-> nd infrastructure procurement, vendor coordination, and resource justification. Reports project status, risks, and business impact to senior management and stakeholders. Encourages continuous improvement, innovation, and cost savings through in-house solutions that reduce reliance on external tools and equipment. Education and Experience Required: Bachelor's or Master's degree in Computer Science, Computer/Electronics Engineering, Information Systems, or equivalent. Typically 8+ years of software engineering experience, including at least 2–3 years leading or managing engineering teams. English communication skills Knowledge and Skills: Proven experience leading software engineering teams and delivering complex tools, a
-
-**Texto 2 (verbatim):**
-
-> t environments. Experience with project and portfolio management, including prioritization, planning, and risk management. Strong people leadership skills: coaching, performance management, conflict resolution, and team building. Strong analytical, problem-solving, and decision-making skills. Excellent written and verbal communication skills, with mastery of English and the local language. Able to present technical strategy, project status, and resource needs to senior leadership and negotiate options with them. Accessibility HPE is committed to creating an inclusive and accessible workplace and encourages applications from all qualified individuals, including those with disabilities. If you belie
-
-**Requisito(s) `education` extraído(s) por el extractor** — la
-citas son literales del texto de la oferta:
-
-- `value_text="Bachelor's"` · `requirement_level='required'` · evidencia: > Education and Experience Required: Bachelor's or Master's degree in Computer Science, Computer/Electronics Engineering, Information Systems, or equivalent.
-
----

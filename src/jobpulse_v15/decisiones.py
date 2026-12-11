@@ -319,9 +319,13 @@ def cargar_firma(path: str) -> dict[str, Any]:
           "fecha": "AAAA-MM-DD",
           "decisiones": [
             {"job_id": "...", "veredicto": "no_bloqueo",
-             "criterio": "por que", "text_hash": "sha256..."}
+             "criterio": "por que", "text_hash": "sha256...",
+             "fecha": "AAAA-MM-DD"}   # opcional: manda sobre la de la hoja
           ]
         }
+
+    La hoja canonica acumula firmas de VARIAS fechas, asi que cada decision
+    puede llevar su propia ``fecha``; si no la lleva, se usa la de la hoja.
     """
     import json
     from pathlib import Path
@@ -375,6 +379,9 @@ def aplicar_firma(
     ser LITERAL del texto del aviso: si no, la firma se RECHAZA (no se
     escribe). Es la misma comprobacion que hace ``verificar_evidencia.py``,
     pero aqui falla al firmar y no tres etapas despues.
+
+    Cada decision puede traer su propia ``fecha`` (la hoja canonica acumula
+    firmas de varias sesiones); si no la trae, se usa la de la hoja.
     """
     dimension = validar_dimension(firma.get("dimension"))
     revisor = str(firma.get("revisor") or "").strip()
@@ -408,7 +415,7 @@ def aplicar_firma(
             veredicto=str(item.get("veredicto")),
             criterio=criterio,
             revisor=revisor,
-            fecha=fecha,
+            fecha=str(item.get("fecha") or fecha).strip(),
             text_hash=text_hash,
             corrida_id=item.get("corrida_id"),
         )

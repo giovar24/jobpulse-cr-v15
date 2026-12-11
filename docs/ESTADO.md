@@ -3,32 +3,31 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-10 (3ª parte: los 3 avisos con `languages` contaminado —
-> P8 cerrado; el idioma se extrae del fragmento correcto y el nivel lo
-> decide el texto)**.
+> **2026-12-10 (4ª parte: firma `no_bloqueo` del caso HPE — el último
+> `educacion_no_confirmada`; **0 casos abiertos**)**.
 
 ## Cómo retomar (próxima sesión)
 
 1. **Verificar la suite antes de tocar nada**: `python -m pytest tests/ -q`
    (~11 min; cada test crea una BD temporal con 34 migraciones). Última
-   corrida completa: **1491 passed + 2724 subtests** (2026-12-10, 11m04s,
-   con el fix del idioma).
-2. Después: seguir con "Pendientes en orden" de abajo (firma HPE → P9 →
-   Workday 429 → taxonomía).
+   corrida completa: **1493 passed + 2724 subtests** (2026-12-10, 12m53s,
+   con la `fecha` por decisión de `decisiones.py`).
+2. Después: seguir con "Pendientes en orden" de abajo (compendio por título →
+   P9 → Workday 429 → taxonomía).
 
 ## Dónde estamos (una línea)
 
 Corpus reconstruido desde cero (**697 avisos**), pipeline completo procesado
-desde la UI v2. **Corrida vigente del Paso 5: `20261210_220813`** (evidencia
-**TODO CUADRA**, 76 literales + 23/23 firmas). **P8 cerrado**: los 3 avisos
-con `languages` contaminado ya tienen su requisito de idioma real (Indeed
-**C1 required**, Workday **inglés+español**, Elempleo **sin idioma de
-verdad**). **Solo queda 1 caso `educacion_no_confirmada`** (HPE): espera la
-**firma** de la 2ª persona.
+desde la UI v2. **Corrida vigente del Paso 5: `20261210_230315`** (evidencia
+**TODO CUADRA**, 76 literales + **24/24 firmas**). **P8 cerrado** (idioma).
+**0 casos `educacion_no_confirmada`**: el último (HPE) se firmó `no_bloqueo`
+el 2026-12-10 → el hueco educativo queda `faltante` y la vacante **no** se
+descarta. La pregunta de negocio que queda abierta es **qué contiene cada
+grado** (compendio por título, §R7 y `PLAN_MEJORAS.md` §6.5).
 
 ## Estado del corpus y del pipeline
 
-| Pieza | Estado (2026-12-10, 3ª parte) |
+| Pieza | Estado (2026-12-10, 4ª parte) |
 |---|---|
 | Avisos | **697** (barrido desde la UI v2: 129 sitios activos, 124 sin error) |
 | Análisis | 697/697 vigentes · **2.740 requisitos** (antes 2.713) · 1 sin `codigo_canonico` (`skill:matlab`, en cola) |
@@ -36,11 +35,11 @@ verdad**). **Solo queda 1 caso `educacion_no_confirmada`** (HPE): espera la
 | **Regla de idioma (motor)** | ✅ Corregido el bug del **stem**: `\b(…|communicat|…)\b` **no** casaba con «communicate» (el `\b` final exige palabra completa) → el aviso de Workday quedaba **sin requisito de idioma**. Medido sobre los 697 avisos: **4 requisitos ganados, 0 perdidos, 0 degradaciones** de `required` → `ambiguous`, y **39** que pasaron de `ambiguous` a `required`. |
 | IA local | Gemma 4 E2B QAT · pase de dominios **completo 2026-12-08** (696 consultas, ~2 h): **687 guardados** + 1 ya clasificado = **688/697 ofertas** (9 sin dominios: la IA no vio ninguno). |
 | **Regla C (capas 1-3)** | ✅ **Conectada**: catálogo `dominio` 22 + `dominio_alias` 149 + `dominio_grupo` 5/17 + hechos `profile_fact_dominio` 29 + oferta `job_dominio` 1401 filas. Motor: requisito × dominio por **cita literal** (fallback alias, **nunca** la suma total), mínimo estricto, ancla al `text_hash`. Detalle: `PLAN_MEJORAS.md` §6.4 · `ESTRUCTURA_BD.md` §4.9 |
-| **Corrida vigente Paso 5** | **`20261210_220813`** (697 evaluadas): **25 calificadas** · 365 fuera_de_area · **47 descartadas** · 140 revisar_a_mano · 120 datos_insuficientes. Cambio vs. `20261208_113924`: **4 avisos con cambio de estado** (3 `datos_insuficientes` → **`calificada`**, 1 → `revisar_a_mano`), **`descartada` sin cambios (47 → 47)**, 18 con el mismo estado y distinto puntaje. |
-| `educacion_no_confirmada` | **1 caso abierto** (`workday-TnF-Manager-Systems---Software_1214477-2` — HPE): la IA confirmó que su "or equivalent" es **OTRO TÍTULO** (puesto senior de gestión de ingeniería: 8+ años liderando equipos) → espera la **firma** de la 2ª persona. Hoja: `docs/PASO5_REVISION_PENDIENTES.md` |
-| Firmas de educación | **23 en la BD** (22 `no_bloqueo` + 1 `bloqueo_real`) · hoja canónica `PASO5_FIRMA_EDUCACION.json` con **41 firmas** (las 18 con texto cambiado del corpus reconstruido **no aplican**) |
-| Viabilidad | Corrida `20261210_220813`: Amazon sigue en `no_prioritario` (sin descartar, ajuste bajo) |
-| Evidencia | `PASO5_EVIDENCIA_2026-12-10.md` · verificar: **TODO CUADRA** (76 literales + 23/23 firmas). Se borró la de 2026-12-08 (solo queda la vigente) |
+| **Corrida vigente Paso 5** | **`20261210_230315`** (697 evaluadas): **25 calificadas** · 365 fuera_de_area · **47 descartadas** · 140 revisar_a_mano · 120 datos_insuficientes. Cambio vs. `20261210_220813`: **1 aviso** (HPE, `educacion_no_confirmada` → `educacion_no_cumple`), **`descartada` 47 → 47**, 0 cambios de puntaje. |
+| `educacion_no_confirmada` | **0 casos abiertos** (HPE firmado `no_bloqueo` el 2026-12-10: su «or equivalent» abre vías no universitarias → el hueco queda `faltante`, la vacante NO se descarta). La pregunta de negocio que queda abierta es el **compendio de conocimientos por título** (§R7 · `PLAN_MEJORAS.md` §6.5), no el veredicto. |
+| Firmas de educación | **24 en la BD** (23 `no_bloqueo` + 1 `bloqueo_real`) · hoja canónica `PASO5_FIRMA_EDUCACION.json` con **42 firmas** (18 del corpus viejo ya no aplican: su texto cambió) |
+| Viabilidad | Corrida `20261210_230315`: Amazon sigue en `no_prioritario` (sin descartar, ajuste bajo) |
+| Evidencia | `PASO5_EVIDENCIA_2026-12-10.md` (corrida `20261210_230315`) · verificar: **TODO CUADRA** (76 literales + **24/24 firmas**). Se sobrescribió la del mismo día (solo queda la vigente) |
 | BD | esquema **34** (35 tablas, 45 índices — **sin cambios de esquema**) · `db check` ok · backups: `pre_relanzamiento_2026-12-03.db`, `pre_firma_16_2026-12-03.db`, `pre_030_20261205.db`, `pre_031_20261205.db`, `pre_paso5_20261205.db`, `pre_firma_amazon_20261206.db`, `pre_p6_p8_20261210.db`, **`pre_p8_languages_20261210.db`** |
 | Cola taxonomía | **2.313** variantes sin concepto (se atiende con `taxonomy curate`, NO es bug) |
 | **Vía alternativa (IA)** | `job_match_via_ia` con **3 clasificaciones** (Gemini 2.5 Flash): 1 con vía de experiencia · 2 sin vía. Correr: `run_via_alternativa.py --proveedor google --modelo gemini-2.5-flash`; ver: `jobpulse-v15 via list` |
@@ -59,7 +58,12 @@ verdad**). **Solo queda 1 caso `educacion_no_confirmada`** (HPE): espera la
 
 ## Pendientes en orden
 
-1. **El 1 `educacion_no_confirmada` que queda** (`workday-TnF-Manager-Systems---Software_1214477-2` — HPE): la IA confirmó que su "or equivalent" es **OTRO TÍTULO** → espera la **firma** de la 2ª persona (`jobpulse-v15 decision sign`). La hoja está en `docs/PASO5_REVISION_PENDIENTES.md`. (Los otros 2 ya no están: Amazon firmado y `workday-Senior-Client-Services-Executive` con vía de experiencia.)
+1. **El compendio de CONOCIMIENTOS por título** (decisión de negocio
+   **ABIERTA**, 2026-12-10): para valorar "el equivalente" de un grado hace
+   falta saber **qué contiene** cada grado (materias, competencias, nivel).
+   No hay fuente ni granularidad decididas todavía; ver `REGLAS_NEGOCIO_EDUCACION.md`
+   §R7 y `PLAN_MEJORAS.md` §6.5. **No es un bug**: hoy el hueco educativo se
+   queda `faltante` y la firma `no_bloqueo` ya evita el descarte.
 2. **P9 · punto ciego de `avisos_con_campos_sin_integrar`** (latente, **0
    activos**): la SQL solo revisa los avisos con **0** requisitos
    `source_field`, así que los que ya tienen alguno nunca se verifican.
@@ -94,6 +98,23 @@ verdad**). **Solo queda 1 caso `educacion_no_confirmada`** (HPE): espera la
 > implementará**: era de una herramienta de **repostreo de CV**, no de este
 > proyecto. No volver a pedir el texto truncado ni a buscar dónde encajar esas
 > etiquetas.
+
+## Última sesión — qué se hizo y por qué (2026-12-10, 4ª parte: la firma de HPE)
+
+> El único caso `educacion_no_confirmada` que quedaba era HPE
+> (`workday-TnF-Manager-Systems---Software_1214477-2`). La IA ya había
+> clasificado su «or equivalent» como **otro título** (`hay_via=0`), así que
+> el caso seguía abierto esperando a la 2ª persona. El usuario dio el
+> veredicto: **`no_bloqueo`**, con un criterio distinto del que aplica a la
+> vía por experiencia.
+
+| Se hizo | Por qué |
+|---|---|
+| **Firma `no_bloqueo` de HPE** (tabla `job_match_decision`, id 79, `text_hash` `0c5d99…`), con el criterio: el «or equivalent» **no** exige otro título, exige el **conocimiento** que aporta el grado (teórico vía certificaciones / práctico vía experiencia) | Es la decisión del usuario y es coherente con la regla: un título no es la única forma de tener ese conocimiento. La firma **no** pisa un veredicto del motor: solo aplica donde el motor no pudo decidir. Queda **anclada al texto**: si el aviso se re-raspa y cambia, vuelve a abrirse. |
+| **`decisiones.py`: `fecha` por decisión** (opcional; manda sobre la de la hoja) + 2 tests · suite completa **1493 passed + 2724 subtests** (12m53s) | La hoja canónica acumula firmas de **varias sesiones** y el `--file` aplicaba la `fecha` de la hoja a todas: la firma de hoy habría quedado fechada **2026-12-06**. El defecto era de auditoría, no de matching. |
+| **Corrida NUEVA del Paso 5 `20261210_230315`** (nunca `UPDATE`) | Regla del proyecto. Resultado: **1 solo aviso cambió** (HPE: `educacion_no_confirmada` → `educacion_no_cumple`), **`descartada` 47 → 47**, **0 cambios de puntaje** (el requisito ya contaba como no cubierto, solo cambió de `nc` a `faltante`). |
+| **Evidencia + verificación + hoja de revisión regeneradas**: `PASO5_EVIDENCIA_2026-12-10.md`, `verificar_evidencia.py` **EXIT=0** (76 literales + **24/24 firmas**), `PASO5_REVISION_PENDIENTES.md` con **0 casos** | La evidencia tiene que reflejar la corrida vigente; con 0 casos abiertos la hoja de revisión queda vacía (es el primer estado sin pendientes educativos). |
+| Docs: `ESTADO.md`, `REGLAS_NEGOCIO_EDUCACION.md` **§R7**, `PLAN_MEJORAS.md` **§6.5**, hoja canónica con **42 firmas** | Lo que debe sobrevivir: **por qué** el "or equivalent" se firma `no_bloqueo` y **qué pregunta de negocio** queda abierta (el compendio por título), para que la próxima sesión no la confunda con un bug ni la re-discuta. |
 
 ## Última sesión — qué se hizo y por qué (2026-12-10, 3ª parte: P8, el idioma)
 
@@ -136,6 +157,15 @@ verdad**). **Solo queda 1 caso `educacion_no_confirmada`** (HPE): espera la
   no matchea «communicate».
 
 ## Qué NO rehacer (ya está completo)
+
+- **La firma de HPE (2026-12-10)**: `workday-TnF-Manager-Systems---Software_1214477-2`
+  está firmado **`no_bloqueo`** en `job_match_decision` (id 79) y en la hoja
+  canónica (42 firmas). **No volver a discutir** si ese «or equivalent» exige
+  título: la decisión es que exige el **conocimiento** del grado, no otro
+  título. Tampoco hay que "re-firmar" el caso: quedó con
+  `revisar_a_mano / educacion_no_cumple` (hueco `faltante`, sin descartar).
+  Si se re-raspa el aviso y su texto cambia, la firma se revierte sola y hay
+  que volver a firmarlo (el ancla es el `text_hash`).
 
 - **P8 · los 3 avisos con `languages` contaminado** (2026-12-10): **cerrado
   de punta a punta**. La migración 034 limpió el campo; esta sesión

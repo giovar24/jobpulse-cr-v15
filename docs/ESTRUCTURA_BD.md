@@ -53,7 +53,7 @@ candidate_profile_facts (87) ──┬─ profile_fact_dominio (29)  ← hechos 
    candidate_profile_imports(2)│
    candidate_profile_import_snapshots(0)
                                ├─→ job_match (3485 = 5 corridas × 697)
-                               │        ├─ job_match_decision (23)  ← firmas 2ª persona
+                               │        ├─ job_match_decision (24)  ← firmas 2ª persona
                                │        └─ job_match_via_ia (3)     ← clasificación IA
                                └─→ (viabilidad se calcula al vuelo, sin tabla)
 
@@ -469,7 +469,7 @@ legítimos que una frase de la empresa degradaba).
 `dominio` 22 · `dominio_alias` 149 · `dominio_grupo` 5 ·
 `dominio_grupo_miembro` 17 · `job_analysis` 697 · `job_area` 697 ·
 `job_dominio` 1401 · `job_field_status` 3485 · `job_manual_overrides` 0 ·
-`job_match` 4879 · `job_match_decision` 23 · `job_match_via_ia` 3 ·
+`job_match` 5576 · `job_match_decision` 24 · `job_match_via_ia` 3 ·
 `job_requirements` 2740 · `job_source_records` 697 · `jobs` 697 ·
 `nivel_escala` 12 · `pipeline_etapa` 13 · `postulacion` 0 ·
 `postulacion_senal` 0 · `profile_fact_dominio` 29 ·
@@ -483,32 +483,30 @@ UI v2). Requisitos: **2740** (1 sin `codigo_canonico`: `skill:matlab`, en cola).
 **Taxonomía**: `concepto` — 775 variantes; cola
 `concepto_no_normalizado` 2313.
 
-**Matching**: **7 corridas**, solo `20261210_220813` con `valida=1` (697 filas).
+**Matching**: **8 corridas**, solo `20261210_230315` con `valida=1` (697 filas).
 Vigente, **con el filtro por área del perfil activo** (`informatica`,
 `servicio_cliente`) y **con la regla C conectada** (experiencia evaluada por
 DOMINIO, no por la suma total): `fuera_de_area` 365 · `revisar_a_mano` 140 ·
 `datos_insuficientes` 120 · `descartada` 47 · `calificada` 25.
 
-**Cambio vs `20261208_113924`** (corrida con los requisitos de idioma
-corregidos — §4.12/§4.13): **4 avisos cambiaron de estado, 0 avisos nuevos
-en `descartada`** (47 → 47):
-- 3 `datos_insuficientes/cobertura_insuficiente` → **`calificada/cumple_umbral`**
-  (`ane-123605` cob 0.33→0.67 · `indeed-91e4d6acc0b43c08` cob 0.50→0.67 ·
-  `linkedin-4489199740` cob 0.33→1.00): recuperaron cobertura al quedar el
-  idioma como requisito **cubierto**.
-- 1 `datos_insuficientes/educacion_no_cumple` → `revisar_a_mano/educacion_no_cumple`
-  (`workday-Project-Manager_R18461-1`, cob 0.50→1.00): la cobertura ya es
-  total, pero sigue sin cumplir el título → **revisión manual**.
-- 18 avisos cambiaron de **puntaje** sin cambiar de estado.
+**Cambio vs `20261210_220813`** (la corrida con el requisito de idioma
+corregido — §4.12/§4.13): **1 solo aviso cambió** y **0 avisos nuevos en
+`descartada`** (47 → 47):
+- `workday-TnF-Manager-Systems---Software_1214477-2` (HPE):
+  `revisar_a_mano/educacion_no_confirmada` → `revisar_a_mano/educacion_no_cumple`
+  (puntaje 0.29 → 0.29; el requisito ya contaba como no cubierto y solo pasó
+  de `nc` a `faltante` al firmarse `no_bloqueo`).
+- 0 avisos cambiaron de puntaje sin cambiar de estado.
 
 **Vía alternativa clasificada por IA** (`job_match_via_ia`, 3 filas): 1 con
-vía de experiencia · 2 sin vía (Amazon firmado `no_bloqueo`) → **1**
-`educacion_no_confirmada` abierto (HPE `workday-TnF-Manager-Systems---Software_1214477-2`).
-**Firmas** (`job_match_decision`, 23 filas): 22 `no_bloqueo` + 1
-`bloqueo_real`; la hoja canónica `docs/PASO5_FIRMA_EDUCACION.json` tiene 41
-(las 18 del corpus viejo **no aplican**: su texto cambió).
+vía de experiencia · 2 sin vía (Amazon firmado `no_bloqueo`) → **0**
+`educacion_no_confirmada` abiertos (HPE firmado `no_bloqueo` el 2026-12-10).
+**Firmas** (`job_match_decision`, 24 filas): 23 `no_bloqueo` + 1
+`bloqueo_real`; la hoja canónica `docs/PASO5_FIRMA_EDUCACION.json` tiene 42
+(las 18 del corpus viejo **no aplican**: su texto cambió). Cada decisión
+lleva su propio `fecha` (la hoja acumula firmas de varias sesiones).
 Evidencia de la corrida: `docs/PASO5_EVIDENCIA_2026-12-10.md` —
-**TODO CUADRA** (76 verificaciones con frase literal + 23/23 firmas).
+**TODO CUADRA** (76 verificaciones con frase literal + 24/24 firmas).
 
 **Requisitos de idioma (corpus)**: `required` (regla) 62 · `preferred` 23 ·
 `inferred` (regla) 129 · `inferred` (`source_field`) 515 · `ambiguous`

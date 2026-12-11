@@ -391,6 +391,46 @@ confianza.
 
 ---
 
+### R7 · El equivalente es el CONOCIMIENTO del grado (decidido 2026-12-10) — **ABIERTO**
+
+El caso HPE (`workday-TnF-Manager-Systems---Software_1214477-2`) se firmó
+**`no_bloqueo`** con este criterio: la frase
+
+> «Bachelor's or Master's degree in Computer Science, Computer/Electronics
+> Engineering, Information Systems, or equivalent»
+
+**no** exige otro título: el «or equivalent» **abre vías alternativas que no
+son un grado universitario**. Lo que se exige es el **CONOCIMIENTO que aporta
+ese grado** —teórico vía certificaciones o práctico vía experiencia— y hay que
+evaluarlo **en cada aviso** que ofrece la alternativa: la persona debe reunir
+un **compendio de conocimientos comparable** al del grado.
+
+Consecuencia ya aplicada por la regla: el requisito educativo queda
+**`faltante`** (baja el ajuste, la vacante **no** se descarta). Es el mismo
+efecto que R6, pero la justificación es otra: no es que el aviso nombre una
+vía concreta, es que **el título no es la única forma de tener ese
+conocimiento**.
+
+**La pregunta de negocio que queda ABIERTA** (no confundir con la firma, que
+ya está puesta): **¿qué contiene cada grado?** Para comparar el CV con "el
+equivalente de un Bachelor's en Computer Science" hace falta un **compendio
+por título** (materias, competencias y nivel de cada una) contra el que mapear
+los hechos del perfil (certificaciones, proyectos, años y dominios de
+experiencia). Sin ese compendio, el motor **no puede** decidir la suficiencia:
+solo puede dejar el hueco como `faltante` y que la persona valore.
+
+- **No** hay un "valor global" del equivalente (misma decisión que la regla C,
+  §6.3/§6.4 de `PLAN_MEJORAS.md`): el equivalente se resuelve **concepto por
+  concepto** y **aviso por aviso**.
+- **No** se implementa todavía: primero hay que decidir la **fuente** del
+  compendio (planes de estudio oficiales, p. ej. CONESUP o los planes públicos
+  de las universidades), su **granularidad** (dominio + temas, como la capa 1
+  de la regla C) y quién firma los bordes.
+- Mientras no exista, la firma `no_bloqueo` **no** significa "cumple": el
+  hueco educativo **sigue penalizando** el ajuste.
+
+---
+
 ## 4. El escalón "estudiante avanzado" en el motor — **HECHO (migración 028, 2026-11-10)**
 
 La escalera del motor ya tiene **cinco** escalones:
