@@ -377,9 +377,27 @@ class ScrapingTab(BaseTab):
                  if resumen.cancelado else
                  f"Barrido terminado: {resumen.sitios_ok}/{len(resumen.resultados)} "
                  f"sitio(s) sin error.")
+        if resumen.omitidos_429:
+            # No se finge un barrido completo: la IP quedo castigada (429).
+            texto += f" · {resumen.omitidos_429} omitido(s) por 429"
         self._estado(texto)
         self._log(f"— {texto} Encontradas: {resumen.jobs_found} · "
                   f"Nuevas: {resumen.jobs_new} · Duplicadas: {resumen.jobs_duplicate}")
+        # 2026-12-12: cortacircuitos de 429 (el cupo es por IP, no por tenant).
+        if resumen.aplazadas:
+            self._log(
+                "— IP castigada (429): se aplazo %s al final del barrido."
+                % ", ".join(resumen.aplazadas)
+            )
+        omitidos = [
+            r for r in resumen.resultados
+            if r.estado == scraper.ESTADO_OMITIDO_429
+        ]
+        if omitidos:
+            self._log(
+                "— No se barrieron por 429 (%d): %s. Reintentar mas tarde."
+                % (len(omitidos), ", ".join(r.site_id for r in omitidos))
+            )
         # O13 · Ola 3.3: "pide iniciar sesión" NO es un error.
         piden_login = [
             r for r in resumen.resultados

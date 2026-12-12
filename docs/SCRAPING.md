@@ -408,6 +408,41 @@ sitios seguidos de la misma plataforma, y `pages: 1` en el site_config de los
 51 sitios Workday. Coste: un barrido completo tarda ~2 h, pero sacó
 **204 avisos de 51 sitios** (antes: 14 avisos y 35 sitios en error).
 
+**Presupuesto de 429 por sitio (2026-12-11, NO revertir):** el 429 se reintenta
+**por URL**, y cada aviso es una URL de detalle → un tenant castigado
+reintentaba el 429 en **cada uno** de sus avisos, con tramos de hasta 380 s
+(5 × 120 s). Medido en el barrido del 2026-12-11: `ing` 12,8 min, `fourseasons`
+10,8 min y `roche` 6,4 min **solo esperando**, sin guardar nada; el barrido
+murió a las 1 h 59 min 52 s (16:41:08 → 18:41:00) con 40 de 51 sitios hechos.
+
+`WorkdayFetcher(presupuesto_429=120.0)` acota el **tiempo que un sitio puede
+pasar esperando 429** (el `request_delay` sano NO cuenta: un tenant grande y
+sano con 20 avisos ya tarda ~3 min y no se debe cortar). Al agotarse, el sitio
+se marca `error` y se pasa al siguiente; el contador **se reinicia en cada
+`fetch()`** porque el CLI de grupo reutiliza un solo fetcher para todos los
+sitios. `0` desactiva el tope. Medido: el corte ocurre en la 1.ª o 2.ª espera
+(20 s y 40 s), nunca en el 3.º reintento.
+
+**Cortacircuitos con rotación de plataforma (2026-12-12, NO revertir):** el 429
+castiga la **IP**, así que insistir en la misma plataforma solo **alarga el
+castigo**. `scraper.ejecutar_barrido(cortacircuitos_429=3)`:
+
+1. cuenta los `error` cuyo mensaje contiene `429` **por plataforma** (un
+   resultado normal pone el contador a cero);
+2. al llegar al umbral, **aplaza** los sitios que faltan de esa plataforma al
+   **final del plan** — el barrido sigue con las demás (ANE, LinkedIn, ATS…)
+   mientras la IP se enfría;
+3. al retomarlos, si vuelve a encadenar el umbral, **omite** los restantes sin
+   hacer la petición: estado `omitido_429` y `resumen.omitidos_429`;
+4. `pipeline` marca la etapa `scrape` con `ok=False` si hubo `omitido_429`
+   (no se finge un barrido completo).
+
+Estados nuevos: `aplazado_429` (solo evento de progreso + `resumen.aplazadas`)
+y `omitido_429` (fila en el resumen). `cortacircuitos_429=0` lo desactiva.
+**Alcance**: aplica a `ejecutar_barrido` (pipeline `run_full_flow.py`, UI v2);
+el bucle de `scrape workday --group` de la CLI tiene su propio recorrido y **no**
+lo aplica.
+
 **Recruitee:** falla a ratos con `SSL: CERTIFICATE_VERIFY_FAILED` (cadena
 incompleta del balanceador); al reintentar responde 200. Tiene reintentos
 (3 intentos, retroceso 3·2^n) y 429 honra `Retry-After`. **No marcar el sitio

@@ -326,6 +326,61 @@ class TestWorkdayFetcher(unittest.TestCase):
             with self.assertRaisesRegex(WorkdayFetchError, "429"):
                 fetcher._request_json("https://intel.example/job/1", method="GET")
 
+    def test_el_presupuesto_de_429_abandona_el_sitio_sin_grindear(self):
+        """Regresion 2026-12-11: el 429 se reintenta por URL y cada aviso es
+        una URL, asi que un tenant castigado encadenaba horas de espera.
+
+        Con presupuesto, el sitio se abandona en cuanto la siguiente espera ya
+        no cabe: se deja de dormir y se pasa al sitio siguiente.
+        """
+        from urllib.error import HTTPError
+
+        def urlopen_falso(*_args, **_kwargs):
+            raise HTTPError(
+                "https://intel.example/job/1", 429, "Too Many", {}, None
+            )
+
+        fetcher = WorkdayFetcher(
+            request_delay=0, reintentos_429=5, presupuesto_429=30.0
+        )
+        with patch("jobpulse_v15.workday.urlopen", urlopen_falso), patch(
+            "jobpulse_v15.workday.time.sleep"
+        ) as dormir:
+            with self.assertRaisesRegex(WorkdayFetchError, "presupuesto de 429"):
+                fetcher._request_json("https://intel.example/job/1", method="GET")
+        # Solo cupo la primera espera (20 s); la de 40 s ya no cabe en 30 s.
+        self.assertEqual(dormir.call_count, 1)
+        self.assertEqual(dormir.call_args.args[0], 20.0)
+        self.assertEqual(fetcher._castigo_429, 20.0)
+
+    def test_el_presupuesto_de_429_se_reinicia_en_cada_sitio(self):
+        """El CLI de grupo reutiliza un fetcher: un sitio castigado no puede
+        dejar sin presupuesto al siguiente."""
+        from urllib.error import HTTPError
+
+        def urlopen_falso(*_args, **_kwargs):
+            raise HTTPError(
+                "https://intel.example/job/1", 429, "Too Many", {}, None
+            )
+
+        fetcher = WorkdayFetcher(
+            request_delay=0, reintentos_429=5, presupuesto_429=30.0
+        )
+        with patch("jobpulse_v15.workday.urlopen", urlopen_falso), patch(
+            "jobpulse_v15.workday.time.sleep"
+        ) as dormir:
+            for _ in range(2):
+                with self.assertRaises(WorkdayFetchError):
+                    fetcher.fetch(self.site)
+        # Si el contador no se reiniciara, el segundo sitio se abortaria sin
+        # dormir siquiera una vez: un solo reintento por sitio, no uno menos.
+        self.assertEqual(dormir.call_count, 2)
+
+    def test_presupuesto_de_429_fuera_de_rango_es_rechazado(self):
+        for invalido in (-1, 3601):
+            with self.assertRaisesRegex(ValueError, "presupuesto_429"):
+                WorkdayFetcher(presupuesto_429=invalido)
+
     def test_cli_fetch_is_explicit_and_persists_to_v15(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             database = Database(Path(temp_dir) / "cli.db")

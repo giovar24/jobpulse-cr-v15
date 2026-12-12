@@ -50,6 +50,16 @@ ESTADO_NO_EXISTE = "no_existe"
 ESTADO_CANCELADO = "cancelado"
 # O13 · Ola 3.3: el sitio pide iniciar sesion (NO esta roto).
 ESTADO_REQUIERE_LOGIN = "requiere_login"
+# 2026-12-11: el limitador de la plataforma castigo la IP (429 repetidos). El
+# sitio se APLAZA al final del barrido (se prueba otra plataforma mientras
+# tanto) y, si al retomarlo sigue castigado, se OMITE sin golpearlo mas.
+ESTADO_APLAZADO_429 = "aplazado_429"
+ESTADO_OMITIDO_429 = "omitido_429"
+
+# Numero de errores 429 SEGUIDOS de una plataforma que dispara el
+# cortacircuitos. Medido 2026-12-11: sin el, un barrido de Workday se paso ~50
+# min esperando reintentos de 6 tenants castigados. 0 desactiva el corte.
+CORTACIRCUITOS_429 = 3
 
 # Segundos de espera entre dos sitios SEGUIDOS de la misma plataforma.
 # Medido 2026-12-01: un barrido de 129 sitios encadena los tenants de Workday y
@@ -90,6 +100,8 @@ class ResumenBarrido:
 
     resultados: list[ResultadoSitio] = field(default_factory=list)
     cancelado: bool = False
+    # Plataformas que el cortacircuitos movio al final (2026-12-11).
+    aplazadas: list[str] = field(default_factory=list)
 
     @property
     def jobs_found(self) -> int:
@@ -114,6 +126,13 @@ class ResumenBarrido:
     @property
     def sitios_ok(self) -> int:
         return sum(1 for r in self.resultados if r.estado == ESTADO_OK)
+
+    @property
+    def omitidos_429(self) -> int:
+        """Sitios que no se ejecutaron porque la IP seguia castigada."""
+        return sum(
+            1 for r in self.resultados if r.estado == ESTADO_OMITIDO_429
+        )
 
 
 def instanciar_fetcher(platform_id: str) -> Any | None:
@@ -146,6 +165,7 @@ def ejecutar_barrido(
     on_progress: Callable[[Progreso], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
     pausa_entre_sitios: float = PAUSA_MISMA_PLATAFORMA,
+    cortacircuitos_429: int = CORTACIRCUITOS_429,
 ) -> ResumenBarrido:
     """Barre los sitios indicados y devuelve el resumen de la corrida.
 
@@ -160,6 +180,12 @@ def ejecutar_barrido(
       misma plataforma. Un barrido completo encadena decenas de tenants de
       Workday y dispara su 429 (medido 2026-12-01: 35 de 49 sitios); la pausa
       reparte esas peticiones. 0 lo desactiva (tests).
+    - ``cortacircuitos_429``: nº de errores 429 SEGUIDOS de una plataforma que
+      dispara la rotación. Como el 429 castiga la **IP** y no el tenant, seguir
+      golpeando solo alarga el castigo: los sitios que faltan de esa plataforma
+      se APLAZAN al final del barrido (se prueban las otras plataformas
+      mientras tanto) y, si al retomarlos la IP sigue castigada, se OMITEN sin
+      golpearla más. 0 lo desactiva.
     """
     from jobpulse_v15.db import Database
     from jobpulse_v15.ingestion import IngestionService
@@ -206,7 +232,16 @@ def ejecutar_barrido(
 
     try:
         plataforma_previa = ""
-        for indice, (site_id, plataforma, estado) in enumerate(planes, start=1):
+        pendientes = list(planes)
+        aplazadas: set[str] = set()
+        abandonadas: set[str] = set()
+        fallos_429: dict[str, int] = {}
+        indice = 0
+        posicion = 0
+        while posicion < len(pendientes):
+            site_id, plataforma, estado = pendientes[posicion]
+            posicion += 1
+            indice += 1
             if should_stop is not None and should_stop():
                 resumen.cancelado = True
                 break
@@ -217,6 +252,19 @@ def ejecutar_barrido(
                 _avanzar(on_progress, Progreso(indice, total, site_id,
                                                plataforma, "fin",
                                                _mensaje_estado(estado)))
+                continue
+
+            if plataforma in abandonadas:
+                # Ya se aplazo una vez y al retomarla seguia castigada: no se
+                # golpea la IP otra vez (cada golpe alarga el castigo).
+                mensaje = (
+                    "No se ejecuto: la IP sigue castigada con 429 en "
+                    f"{plataforma}; reintentar mas tarde."
+                )
+                resumen.resultados.append(ResultadoSitio(
+                    site_id, plataforma, ESTADO_OMITIDO_429, mensaje=mensaje))
+                _avanzar(on_progress, Progreso(indice, total, site_id,
+                                               plataforma, "aviso", mensaje))
                 continue
 
             # Pausa entre sitios de la MISMA plataforma: un barrido completo
@@ -248,40 +296,81 @@ def ejecutar_barrido(
             )
             _avanzar(on_progress, Progreso(indice, total, site_id, plataforma,
                                            "inicio", f"{paginas} pág."))
+            resultado: ResultadoSitio
             try:
                 crudo = service.fetch_and_import(
                     site_id, llamada, run_kind=plataforma)
             except Exception as exc:  # noqa: BLE001 - un sitio no tumba la corrida
-                mensaje = f"{type(exc).__name__}: {exc}"
-                resumen.resultados.append(ResultadoSitio(
-                    site_id, plataforma, ESTADO_ERROR, mensaje=mensaje))
-                _avanzar(on_progress, Progreso(indice, total, site_id,
-                                               plataforma, "error", mensaje))
-                continue
-            resultado = ResultadoSitio(
-                site_id,
-                plataforma,
-                ESTADO_OK,
-                jobs_found=int(crudo.get("jobs_found", 0) or 0),
-                jobs_new=int(crudo.get("jobs_new", 0) or 0),
-                jobs_duplicate=int(crudo.get("jobs_duplicate", 0) or 0),
-                jobs_skipped=int(crudo.get("jobs_skipped", 0) or 0),
-            )
-            if crudo.get("requires_login"):
-                # El sitio pide sesion: no es un error ni un sitio roto.
+                resultado = ResultadoSitio(
+                    site_id, plataforma, ESTADO_ERROR,
+                    mensaje=f"{type(exc).__name__}: {exc}")
+            else:
                 resultado = ResultadoSitio(
                     site_id,
                     plataforma,
-                    ESTADO_REQUIERE_LOGIN,
-                    mensaje=str(crudo.get("mensaje") or "El sitio exige iniciar sesion."),
+                    ESTADO_OK,
+                    jobs_found=int(crudo.get("jobs_found", 0) or 0),
+                    jobs_new=int(crudo.get("jobs_new", 0) or 0),
+                    jobs_duplicate=int(crudo.get("jobs_duplicate", 0) or 0),
+                    jobs_skipped=int(crudo.get("jobs_skipped", 0) or 0),
                 )
+                if crudo.get("requires_login"):
+                    # El sitio pide sesion: no es un error ni un sitio roto.
+                    resultado = ResultadoSitio(
+                        site_id,
+                        plataforma,
+                        ESTADO_REQUIERE_LOGIN,
+                        mensaje=str(crudo.get("mensaje") or
+                                    "El sitio exige iniciar sesion."),
+                    )
             resumen.resultados.append(resultado)
             _avanzar(on_progress, Progreso(
-                indice, total, site_id, plataforma, "fin",
+                indice, total, site_id, plataforma,
+                "fin" if resultado.estado != ESTADO_ERROR else "error",
                 f"{resultado.jobs_found} encontradas · {resultado.jobs_new} nuevas"
                 if resultado.estado == ESTADO_OK
                 else resultado.mensaje,
             ))
+
+            if not cortacircuitos_429:
+                continue
+            # 2026-12-11: el 429 es de la IP, no del tenant. Si una plataforma
+            # encadena fallos, se rota a las otras y se retoma al final.
+            castigada = (
+                resultado.estado == ESTADO_ERROR
+                and "429" in resultado.mensaje
+            )
+            fallos_429[plataforma] = (
+                fallos_429.get(plataforma, 0) + 1 if castigada else 0
+            )
+            if fallos_429.get(plataforma, 0) < cortacircuitos_429:
+                continue
+            restantes = [
+                plan for plan in pendientes[posicion:]
+                if plan[1] == plataforma
+            ]
+            if restantes and plataforma not in aplazadas:
+                pendientes[posicion:] = (
+                    [plan for plan in pendientes[posicion:]
+                     if plan[1] != plataforma]
+                    + restantes
+                )
+                aplazadas.add(plataforma)
+                resumen.aplazadas.append(plataforma)
+                fallos_429[plataforma] = 0
+                _avanzar(on_progress, Progreso(
+                    indice, total, site_id, plataforma, "aviso",
+                    f"IP castigada ({cortacircuitos_429} 429 seguidos): se "
+                    f"aplazan {len(restantes)} sitio(s) de {plataforma} al "
+                    "final del barrido.",
+                ))
+            else:
+                abandonadas.add(plataforma)
+                _avanzar(on_progress, Progreso(
+                    indice, total, site_id, plataforma, "aviso",
+                    f"IP sigue castigada en {plataforma}: los sitios que "
+                    "faltan no se golpean en esta corrida.",
+                ))
     finally:
         # O7.2: solo se cierra el Brave que ESTA corrida abrió.
         if manager is not None:
@@ -309,4 +398,5 @@ def _mensaje_estado(estado: str) -> str:
         ESTADO_SIN_FETCHER: "No hay adaptador para esta plataforma.",
         ESTADO_CANCELADO: "Cancelado.",
         ESTADO_REQUIERE_LOGIN: "El sitio exige iniciar sesion.",
+        ESTADO_OMITIDO_429: "No se ejecuto: la IP sigue castigada con 429.",
     }.get(estado, estado)

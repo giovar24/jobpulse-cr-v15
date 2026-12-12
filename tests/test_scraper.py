@@ -34,6 +34,27 @@ class FetcherFalso:
         return list(self.ofertas)
 
 
+class FetcherPorSitio:
+    """Fetcher falso que castiga con 429 solo los site_id indicados.
+
+    Sirve para el cortacircuitos: la plataforma castigada es la de esos sitios
+    y el resto de plataformas responde normal.
+    """
+
+    def __init__(self, castigados):
+        self.castigados = set(castigados)
+        self.llamadas: list[str] = []
+
+    def fetch(self, site, **_kwargs):
+        site_id = site["site_id"]
+        self.llamadas.append(site_id)
+        if site_id in self.castigados:
+            raise RuntimeError(
+                f"Workday devolvio HTTP 429 para https://{site_id}.test/jobs."
+            )
+        return []
+
+
 def _oferta(source_job_id: str, titulo: str = "Puesto de prueba") -> dict:
     return {
         "source_job_id": source_job_id,
@@ -159,6 +180,69 @@ class TestEjecutarBarrido(unittest.TestCase):
         with unittest.mock.patch.object(scraper.time, "sleep") as dormir:
             self._barrer(["intel-cr", "acme-cr"], pausa_entre_sitios=1.5)
         dormir.assert_not_called()
+
+    def _registrar_workdays(self, cuantos: int) -> list[str]:
+        ids = ["intel-cr"]
+        for n in range(2, cuantos + 1):
+            site_id = f"intel-cr-{n}"
+            self.repository.register_site(
+                site_id, "workday", f"Intel Careers CR {n}",
+                f"https://intel{n}.example.test",
+                company_name="Intel", country="CR",
+            )
+            ids.append(site_id)
+        return ids
+
+    def test_cortacircuitos_aplaza_la_plataforma_castigada(self):
+        """Regresion 2026-12-11: el 429 castiga la IP, no el tenant.
+
+        Si Workday encadena 429, el barrido NO sigue golpeandolo: aplaza lo
+        que falta al final, prueba las otras plataformas y luego retoma.
+        """
+        ids = self._registrar_workdays(4)
+        self.repository.set_site_enabled("acme-cr", True)
+        ids.append("acme-cr")
+        fetcher = FetcherPorSitio(set(ids) - {"acme-cr"})
+        resumen, _ = self._barrer(
+            ids, fetcher=fetcher, cortacircuitos_429=2)
+        # 2 fallos -> rota ANTES de seguir; greenhouse corre mientras tanto.
+        self.assertEqual(
+            fetcher.llamadas,
+            ["intel-cr", "intel-cr-2", "acme-cr", "intel-cr-3", "intel-cr-4"],
+        )
+        self.assertEqual(resumen.aplazadas, ["workday"])
+        self.assertEqual(resumen.omitidos_429, 0)
+
+    def test_cortacircuitos_omite_lo_que_queda_si_sigue_castigada(self):
+        """Tras el aplazamiento se retoma una sola vez; si sigue en 429, los
+        sitios restantes se OMITEN sin golpear la IP otra vez."""
+        ids = self._registrar_workdays(5)
+        fetcher = FetcherPorSitio(set(ids))
+        resumen, _ = self._barrer(
+            ids, fetcher=fetcher, cortacircuitos_429=2)
+        # El ultimo sitio nunca se pide: ya se sabe que la IP esta castigada.
+        self.assertEqual(fetcher.llamadas, ids[:4])
+        self.assertEqual(resumen.omitidos_429, 1)
+        self.assertEqual(
+            resumen.resultados[-1].estado, scraper.ESTADO_OMITIDO_429)
+        self.assertEqual(resumen.errores, 4)
+
+    def test_un_error_que_no_es_429_no_dispara_el_cortacircuitos(self):
+        ids = self._registrar_workdays(4)
+        fetcher = FetcherFalso(error=RuntimeError("boom"))
+        resumen, _ = self._barrer(
+            ids, fetcher=fetcher, cortacircuitos_429=2)
+        self.assertEqual(resumen.aplazadas, [])
+        self.assertEqual(len(resumen.resultados), len(ids))
+        self.assertEqual(len(fetcher.llamadas), len(ids))
+
+    def test_cortacircuitos_en_cero_no_reordena(self):
+        ids = self._registrar_workdays(4)
+        fetcher = FetcherPorSitio(set(ids))
+        resumen, _ = self._barrer(
+            ids, fetcher=fetcher, cortacircuitos_429=0)
+        self.assertEqual(fetcher.llamadas, ids)
+        self.assertEqual(resumen.omitidos_429, 0)
 
 
 class TestHelpers(unittest.TestCase):

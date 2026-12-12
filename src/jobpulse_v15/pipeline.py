@@ -266,10 +266,16 @@ def _etapa_scrape(
         should_stop=should_stop,
     )
     return {
-        "ok": resumen.errores == 0 and not resumen.cancelado,
+        "ok": (
+            resumen.errores == 0
+            and not resumen.cancelado
+            and resumen.omitidos_429 == 0
+        ),
         "cancelado": resumen.cancelado,
         "sitios": len(resumen.resultados),
         "sitios_ok": resumen.sitios_ok,
+        "aplazadas_429": list(resumen.aplazadas),
+        "omitidos_429": resumen.omitidos_429,
         "jobs_found": resumen.jobs_found,
         "jobs_new": resumen.jobs_new,
         "jobs_duplicate": resumen.jobs_duplicate,

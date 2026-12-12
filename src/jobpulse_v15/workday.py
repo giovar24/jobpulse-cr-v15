@@ -89,6 +89,7 @@ class WorkdayFetcher:
         request_delay: float = 8.0,
         reintentos_429: int = 5,
         espera_429: float = 20.0,
+        presupuesto_429: float = 120.0,
     ) -> None:
         if timeout <= 0:
             raise ValueError("timeout debe ser mayor que cero.")
@@ -98,6 +99,10 @@ class WorkdayFetcher:
             raise ValueError("reintentos_429 debe estar entre 0 y 10.")
         if espera_429 <= 0 or espera_429 > 120:
             raise ValueError("espera_429 debe estar entre 0 y 120 segundos.")
+        if presupuesto_429 < 0 or presupuesto_429 > 3600:
+            raise ValueError(
+                "presupuesto_429 debe estar entre 0 y 3600 segundos."
+            )
         self.timeout = timeout
         # MEDIDO 2026-12-01 (mismo host, mismo endpoint de detalle, 10-25
         # peticiones seguidas):
@@ -115,8 +120,40 @@ class WorkdayFetcher:
         # 5 reintentos con `Retry-After` (y retroceso 20 s, 40 s, 80 s...).
         self.reintentos_429 = reintentos_429
         self.espera_429 = espera_429
+        # MEDIDO 2026-12-11: el 429 se reintenta por URL y CADA aviso es una
+        # URL de detalle, asi que un tenant castigado con 30 avisos encadenaba
+        # 30 tramos de hasta 380 s (5 reintentos x 120 s) = horas de barrido,
+        # sin aportar un solo aviso (ing 12,8 min, fourseasons 10,8 min). El
+        # presupuesto acota lo que UN sitio puede pasar ESPERANDO por 429; el
+        # tiempo de trabajo normal (request_delay) no cuenta, porque si no un
+        # tenant grande y sano se cortaria solo por tener muchos avisos.
+        # 0 desactiva el tope.
+        self.presupuesto_429 = presupuesto_429
+        self._castigo_429 = 0.0
 
     def fetch(
+        self,
+        site: dict[str, Any],
+        *,
+        pages: int = 1,
+        search_text: str | None = None,
+        skip_source_job_ids: set[str] | None = None,
+    ) -> WorkdayOffers:
+        """Barre un tablero con presupuesto de 429 propio de ESTE sitio.
+
+        El contador se reinicia aqui, no en ``__init__``: el CLI de grupo crea
+        un solo fetcher y lo reutiliza para todos los sitios. Sin el reinicio,
+        un tenant castigado dejaria el presupuesto agotado para el siguiente.
+        """
+        self._castigo_429 = 0.0
+        return self._fetch_sitio(
+            site,
+            pages=pages,
+            search_text=search_text,
+            skip_source_job_ids=skip_source_job_ids,
+        )
+
+    def _fetch_sitio(
         self,
         site: dict[str, Any],
         *,
@@ -378,11 +415,24 @@ class WorkdayFetcher:
             error = exc
             while error.code == 429 and intentos < self.reintentos_429:
                 espera = self._espera_429(error, intentos)
+                restante = self.presupuesto_429 - self._castigo_429
+                if self.presupuesto_429 and espera >= restante:
+                    # MEDIDO 2026-12-11: sin este corte, un tenant castigado
+                    # reintenta el 429 en CADA uno de sus avisos y el sitio se
+                    # come horas seguidas sin aportar nada (ing 12,8 min,
+                    # roche 6,4 min, fourseasons 10,8 min). Es mejor dejarlo
+                    # como `error` y seguir con el siguiente sitio.
+                    raise WorkdayFetchError(
+                        "Workday: presupuesto de 429 agotado "
+                        f"({self.presupuesto_429:.0f}s) para el sitio; "
+                        f"se abandona. Ultima URL: {url}."
+                    ) from error
                 logger.warning(
                     "Workday: HTTP 429 en %s; esperando %.0fs (intento %d/%d).",
                     url, espera, intentos + 1, self.reintentos_429,
                 )
                 time.sleep(espera)
+                self._castigo_429 += espera
                 intentos += 1
                 try:
                     with urlopen(request, timeout=self.timeout) as response:
