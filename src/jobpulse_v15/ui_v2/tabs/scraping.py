@@ -133,7 +133,7 @@ class ScrapingTab(BaseTab):
             text=(t("Solo se barren los sitios activos. «Páginas» es el valor "
                   "por defecto: cada sitio usa el suyo de site_config si lo "
                   "tiene. El puerto CDP solo afecta a ANE, Indeed, "
-                  "LinkedIn y Elempleo. «Procesar» corre el pipeline sobre lo que YA está en la base (análisis → IA → re-análisis → Paso 5 → evidencia) sin volver a raspar.")),
+                  "LinkedIn y Elempleo. «Procesar» corre el pipeline sobre lo que YA está en la base (análisis → IA → re-análisis → backfill → Paso 5 → vía alternativa → evidencia) sin volver a raspar.")),
             bg=theme.color("surface"), fg=theme.color("text_faint"),
             font=theme.font(8), anchor="w",
         ).pack(fill="x", pady=(6, 0))
@@ -422,11 +422,20 @@ class ScrapingTab(BaseTab):
         """Pipeline completo sobre lo que YA está en la base.
 
         Etapas: análisis por reglas → IA → re-análisis con los campos de la
-        IA → backfill de códigos canónicos → Paso 5 → evidencia. **No** raspa
-        (para eso están "Ejecutar grupo"/"Ejecutar seleccionados").
+        IA → backfill de códigos canónicos → Paso 5 → vía alternativa (IA) →
+        evidencia. **No** raspa (para eso están "Ejecutar grupo"/"Ejecutar
+        seleccionados").
         """
         self._ejecutar_pipeline(
-            ("analisis", "ia", "reanalisis", "backfill", "paso5", "evidencia"),
+            (
+                "analisis",
+                "ia",
+                "reanalisis",
+                "backfill",
+                "paso5",
+                "via",
+                "evidencia",
+            ),
             "Procesar",
         )
 
@@ -454,9 +463,10 @@ class ScrapingTab(BaseTab):
         if self._corriendo or self._procesando:
             self._estado("Ya hay una operación en marcha.")
             return
-        if "ia" in etapas and not self._confirmar_ia_externa():
-            self._estado("Enriquecimiento cancelado (privacidad).")
-            self._log("— Enriquecimiento cancelado por el usuario.")
+        necesita_confirmacion = "ia" in etapas or "via" in etapas
+        if necesita_confirmacion and not self._confirmar_ia_externa():
+            self._estado("Operación cancelada (privacidad).")
+            self._log("— Proceso cancelado por el usuario.")
             return
 
         # Las variables Tk se leen AQUÍ (hilo principal).
@@ -481,6 +491,7 @@ class ScrapingTab(BaseTab):
                 progreso=_log_linea,
                 db_path=ruta_db,
                 should_stop=self._cancelar.is_set,
+                confirmar_externo=necesita_confirmacion,
             )
             self._programar(lambda: self._fin_pipeline(resultado, etiqueta))
 

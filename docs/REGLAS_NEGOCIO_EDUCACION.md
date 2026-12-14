@@ -285,6 +285,11 @@ software**, no de *tech support* puro). `descartada` **47 → 47**: la firma
 
 **Cómo se usa:**
 
+La vía está integrada como **etapa `via`** de `pipeline.ejecutar`: va después
+del Paso 5, clasifica los casos abiertos y, si encuentra alguna vía, corre sola
+una corrida nueva del Paso 5. Con proveedor externo exige
+`confirmar_externo=True` (la UI lo pregunta). Manual (equivalente):
+
 ```powershell
 # 1) Ver los casos abiertos y su clasificacion
 .\.venv\Scripts\python.exe -X utf8 -m jobpulse_v15 via list

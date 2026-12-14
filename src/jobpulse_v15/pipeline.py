@@ -13,6 +13,7 @@ la base. Mismo patrón que ya resolvió la triplicación de `analysis_flow`:
 | `reanalisis` | `analysis_flow.reananalizar_con_campos_fuente` | integra `skills`/`languages` al análisis |
 | `backfill` | `repository.backfill_requirements_canonico` | rellena `codigo_canonico` NULL (idempotente) |
 | `paso5` | `matching.ejecutar_paso5` | corrida NUEVA de `job_match` |
+| `via` | `via_alternativa.clasificar_vias` | la IA clasifica la vía alternativa de los casos educativos abiertos y, si hay vía, corre otra corrida del Paso 5 |
 | `evidencia` | `jobpulse_v15.evidencia` | genera y verifica el documento |
 
 Reglas del proyecto que este módulo **no** cambia:
@@ -54,6 +55,7 @@ ETAPAS_POR_DEFECTO: tuple[str, ...] = (
     "ia",
     "reanalisis",
     "paso5",
+    "via",
     "evidencia",
 )
 
@@ -82,6 +84,7 @@ def ejecutar(
     docs_dir: str | Path | None = None,
     salida_evidencia: str | Path | None = None,
     should_stop: Callable[[], bool] | None = None,
+    confirmar_externo: bool = False,
 ) -> dict[str, Any]:
     """Ejecuta las etapas pedidas y devuelve el resumen de cada una.
 
@@ -154,6 +157,7 @@ def ejecutar(
                 docs_dir=docs_dir,
                 salida_evidencia=salida_evidencia,
                 should_stop=should_stop,
+                confirmar_externo=confirmar_externo,
             )
         except Exception as exc:  # noqa: BLE001 - se reporta, no se traga
             resultado = {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}
@@ -480,6 +484,153 @@ def _etapa_paso5(
     }
 
 
+def _etapa_via(
+    repository,
+    log,
+    *,
+    db_path,
+    evaluar_todo,
+    confirmar_externo=False,
+    **_ignorados,
+) -> dict[str, Any]:
+    """Clasifica la VÍA ALTERNATIVA de los casos educativos abiertos (R6).
+
+    La IA lee el texto de los avisos que quedaron en
+    `revisar_a_mano / educacion_no_confirmada` y devuelve si abren una segunda
+    vía de calificar que NO sea un título universitario (experiencia,
+    formación o combinación), con cita literal obligatoria. La IA **clasifica**;
+    la REGLA decide, y una firma de la segunda persona siempre manda.
+
+    Si guardó alguna clasificación CON vía, corre una **corrida NUEVA** del
+    Paso 5 para que el motor la aplique (nunca se actualiza la anterior).
+
+    Con proveedor EXTERNO el texto sale de la máquina: la confirmación la hace
+    el CALLER y llega en ``confirmar_externo``. Sin confirmación la etapa se
+    OMITE (no rompe el pipeline y no envía nada).
+    """
+    import asyncio
+
+    from jobpulse_v15 import via_alternativa
+
+    conexion = sqlite3.connect(str(db_path))
+    conexion.row_factory = sqlite3.Row
+    try:
+        pendientes = via_alternativa.avisos_pendientes_via(conexion)
+        fila = conexion.execute(
+            "SELECT corrida_id FROM job_match WHERE valida = 1 LIMIT 1"
+        ).fetchone()
+    finally:
+        conexion.close()
+
+    if not pendientes:
+        log("Vía alternativa: 0 caso(s) abierto(s); nada que clasificar.")
+        return {
+            "ok": True,
+            "estado": "sin_pendientes",
+            "consultados": 0,
+            "guardados": 0,
+            "sin_veredicto": 0,
+            "vias": {},
+        }
+
+    log("Vía alternativa: %d caso(s) abierto(s)." % len(pendientes))
+
+    async def _clasificar():
+        from jobpulse_v15.ia_enrichment import aviso_privacidad, get_ia_client
+        from jobpulse_v15.ia_servidor import asegurar_servidor
+
+        cliente = get_ia_client()
+        if cliente is None:
+            return None
+        try:
+            aviso = aviso_privacidad(cliente)
+            if aviso and not confirmar_externo:
+                log("⚠️ %s" % aviso)
+                log(
+                    "Vía alternativa OMITIDA: proveedor externo sin confirmación "
+                    "(%d caso(s))." % len(pendientes)
+                )
+                return {"omitido_externo": True}
+            servidor = (
+                asegurar_servidor(on_log=log)
+                if getattr(cliente, "es_local", False)
+                else None
+            )
+            conexion = sqlite3.connect(str(db_path))
+            conexion.row_factory = sqlite3.Row
+            try:
+                return await via_alternativa.clasificar_vias(
+                    conexion,
+                    cliente,
+                    job_ids=pendientes,
+                    corrida_id=str(fila["corrida_id"]) if fila else None,
+                    on_event=log,
+                )
+            finally:
+                conexion.close()
+                if servidor is not None:
+                    servidor.detener()
+        finally:
+            await cliente.close()
+
+    resumen = asyncio.run(_clasificar())
+    if resumen is None:
+        log(
+            "IA no configurada; vía alternativa omitida (%d caso(s))."
+            % len(pendientes)
+        )
+        return {
+            "ok": True,
+            "estado": "omitido",
+            "motivo": "IA no configurada",
+            "consultados": 0,
+            "guardados": 0,
+            "sin_veredicto": 0,
+            "vias": {},
+        }
+    if resumen.get("omitido_externo"):
+        return {
+            "ok": True,
+            "estado": "omitido_externo",
+            "motivo": "proveedor externo sin confirmación",
+            "consultados": len(pendientes),
+            "guardados": 0,
+            "sin_veredicto": 0,
+            "vias": {},
+        }
+
+    vias = dict(resumen.get("vias") or {})
+    log(
+        "Vía alternativa: %d consultado(s), %d guardado(s), %d sin veredicto · %s"
+        % (
+            resumen.get("consultados", 0),
+            resumen.get("guardados", 0),
+            resumen.get("sin_veredicto", 0),
+            ", ".join("%s=%d" % (k, v) for k, v in sorted(vias.items())) or "—",
+        )
+    )
+    resultado: dict[str, Any] = {
+        "ok": True,
+        "estado": "clasificado",
+        "consultados": int(resumen.get("consultados", 0)),
+        "guardados": int(resumen.get("guardados", 0)),
+        "sin_veredicto": int(resumen.get("sin_veredicto", 0)),
+        "vias": vias,
+    }
+    # Solo una clasificación CON vía puede cambiar el veredicto del motor.
+    # Un "sin_via" deja el caso abierto: no hace falta otra corrida.
+    hay_via = any(tipo != "sin_via" for tipo in vias)
+    if resultado["guardados"] and hay_via:
+        log("Hay vía alternativa: corrida NUEVA del Paso 5 para aplicarla.")
+        paso5 = _etapa_paso5(
+            repository, log, evaluar_todo=evaluar_todo, db_path=db_path
+        )
+        resultado["corrida_paso5"] = paso5.get("corrida")
+        resultado["paso5"] = paso5
+        resultado["corrida"] = paso5.get("corrida")
+    return resultado
+
+
 def _etapa_evidencia(
     repository,
     log,
@@ -535,6 +686,7 @@ _EJECUTORAS: Mapping[str, Callable[..., dict[str, Any]]] = {
     "reanalisis": _etapa_reanalisis,
     "backfill": _etapa_backfill,
     "paso5": _etapa_paso5,
+    "via": _etapa_via,
     "evidencia": _etapa_evidencia,
 }
 
@@ -550,6 +702,8 @@ def resumen_linea(resultado: Mapping[str, Any]) -> str:
             partes.append("%s=ERROR" % nombre)
         elif nombre == "paso5":
             partes.append("paso5=%s" % etapa.get("corrida"))
+        elif nombre == "via":
+            partes.append("via=%d" % etapa.get("guardados", 0))
         elif nombre == "ia":
             partes.append("ia=%s" % etapa.get("estado"))
         elif nombre == "reanalisis":

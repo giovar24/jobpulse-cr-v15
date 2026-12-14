@@ -19,6 +19,7 @@ ia            avisos enriquecidos        0 (no produce requisitos)  avisos falli
 reanalisis    re-analizados              requisitos de la fuente    avisos con error
 backfill      0 (no toca avisos)         requisitos con codigo      0
 paso5         evaluados                  requisitos EVALUADOS       0
+via           casos consultados a la IA  0                          sin veredicto
 evidencia     avisos documentados        0                          discrepancias
 ============  ==========================  ==========================  ==================
 
@@ -59,6 +60,7 @@ ETAPAS: tuple[str, ...] = (
     "reanalisis",
     "backfill",
     "paso5",
+    "via",
     "evidencia",
 )
 
@@ -171,6 +173,14 @@ def contadores_etapa(nombre: str, resultado: Mapping[str, Any]) -> dict[str, int
             "requisitos": _int(r.get("requisitos_evaluados")),
             "errores": 0,
         }
+    if nombre == "via":
+        # `consultados` = casos abiertos que se mandaron a la IA;
+        # `sin_veredicto` = la IA no pudo sostener una cita literal (fallo).
+        return {
+            "avisos": _int(r.get("consultados")),
+            "requisitos": 0,
+            "errores": _int(r.get("sin_veredicto")),
+        }
     if nombre == "evidencia":
         fallos = r.get("fallos")
         n_fallos = len(fallos) if isinstance(fallos, (list, tuple)) else _int(fallos)
@@ -266,6 +276,16 @@ def detalle_etapa(nombre: str, resultado: Mapping[str, Any]) -> dict[str, Any]:
             "requisitos_evaluados": _int(r.get("requisitos_evaluados")),
             "por_estado": r.get("por_estado") or {},
             "por_motivo": r.get("por_motivo") or {},
+        }
+    if nombre == "via":
+        return {
+            "estado": r.get("estado"),
+            "motivo": r.get("motivo"),
+            "consultados": _int(r.get("consultados")),
+            "guardados": _int(r.get("guardados")),
+            "sin_veredicto": _int(r.get("sin_veredicto")),
+            "vias": r.get("vias") or {},
+            "corrida_paso5": r.get("corrida_paso5"),
         }
     if nombre == "evidencia":
         fallos = r.get("fallos")

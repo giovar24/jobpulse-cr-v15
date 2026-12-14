@@ -309,6 +309,12 @@ redacciones y no puede distinguirlas (medido: **8/18** en la batería real;
 Gemini 2.5 Flash **18/18**). El detalle y la medición están en
 `docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.1–R6.2.
 
+**Ya es una etapa del orquestador (`via`)**, después del Paso 5: clasifica los
+casos abiertos y, si encuentra alguna vía, corre sola una corrida nueva del
+Paso 5. Con proveedor externo exige `confirmar_externo=True` (la UI lo
+pregunta; sin confirmación se omite y no envía nada). El script manual sigue
+existiendo y hace lo mismo:
+
 ```powershell
 # Ver los casos abiertos y su clasificación
 .\.venv\Scripts\python.exe -X utf8 -m jobpulse_v15 via list

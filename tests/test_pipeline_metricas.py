@@ -194,6 +194,32 @@ class TestContadores(Base):
             contadores, {"avisos": 50, "requisitos": 210, "errores": 0}
         )
 
+    def test_via_cuenta_consultados_y_sin_veredicto(self):
+        contadores = pipeline_metricas.contadores_etapa(
+            "via",
+            {"consultados": 5, "guardados": 4, "sin_veredicto": 1,
+             "vias": {"experiencia": 4}},
+        )
+        self.assertEqual(
+            contadores, {"avisos": 5, "requisitos": 0, "errores": 1}
+        )
+
+    def test_el_detalle_de_via_guarda_las_vias(self):
+        detalle = pipeline_metricas.detalle_etapa(
+            "via",
+            {
+                "estado": "clasificado",
+                "consultados": 5,
+                "guardados": 4,
+                "sin_veredicto": 1,
+                "vias": {"experiencia": 4},
+                "corrida_paso5": "20261231_000000",
+            },
+        )
+        self.assertEqual(detalle["guardados"], 4)
+        self.assertEqual(detalle["vias"], {"experiencia": 4})
+        self.assertEqual(detalle["corrida_paso5"], "20261231_000000")
+
     def test_evidencia_cuenta_los_fallos_que_son_lista(self):
         contadores = pipeline_metricas.contadores_etapa(
             "evidencia",
@@ -366,7 +392,7 @@ class TestResumenEnMemoria(Base):
         self.assertEqual(
             pipeline_metricas.ETAPAS,
             ("scrape", "analisis", "ia", "reanalisis", "backfill", "paso5",
-             "evidencia"),
+             "via", "evidencia"),
         )
 
 

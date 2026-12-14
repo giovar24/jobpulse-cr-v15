@@ -144,9 +144,13 @@ async def main() -> int:
             print("Cancelado: no se envio nada al proveedor externo.")
             return 3
 
-        servidor = asegurar_servidor(on_log=print)
+        # Solo se arranca el servidor LOCAL si el cliente es local: con un
+        # proveedor externo no hay nada que levantar (antes se cargaba el
+        # modelo local sin usarlo).
+        es_local = bool(getattr(cliente, "es_local", False))
+        servidor = asegurar_servidor(on_log=print) if es_local else None
         if servidor is None:
-            if getattr(cliente, "es_local", False):
+            if es_local:
                 print("Servidor IA ya arriba: %s (no se toca)" % cliente.base_url)
             else:
                 print(

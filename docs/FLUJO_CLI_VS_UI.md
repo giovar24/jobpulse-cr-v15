@@ -34,7 +34,7 @@ diferencia con su consecuencia.
 
 > **Actualizado 2026-11-05 (Ola 1 + Ola 2 de O12).** Desde entonces:
 > - la UI v2 tiene **orquestador propio pero el mismo motor**: `jobpulse_v15.pipeline`
->   (etapas `scrape → analisis → ia → reanalisis → backfill → paso5 → evidencia`)
+>   (etapas `scrape → analisis → ia → reanalisis → backfill → paso5 → via → evidencia`)
 >   es la implementación ÚNICA y la usan la CLI (`run_full_flow.py`) y la UI v2
 >   (botones **"Procesar"** y **"Enriquecer IA"** de la pestaña "Scraping");
 > - el **re-análisis con los campos de la IA** (`analysis_flow.reananalizar_con_campos_fuente`)

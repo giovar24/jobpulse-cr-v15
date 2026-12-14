@@ -112,12 +112,13 @@ class TestContrato(Base):
         self.assertEqual(
             pipeline.ETAPAS,
             ("scrape", "analisis", "ia", "reanalisis", "backfill", "paso5",
-             "evidencia"),
+             "via", "evidencia"),
         )
         # El default NO raspa (hace falta saber qué sitios) ni hace backfill.
         self.assertNotIn("scrape", pipeline.ETAPAS_POR_DEFECTO)
         self.assertNotIn("backfill", pipeline.ETAPAS_POR_DEFECTO)
         self.assertIn("paso5", pipeline.ETAPAS_POR_DEFECTO)
+        self.assertIn("via", pipeline.ETAPAS_POR_DEFECTO)
 
     def test_scrape_sin_sitios_no_hace_nada(self):
         resultado = pipeline.ejecutar(self.repository, etapas=("scrape",))
@@ -216,6 +217,113 @@ class TestMetricas(Base):
 
 
 class TestEtapas(Base):
+    def _caso_educativo(self, job_id="job-via"):
+        """Aviso con un caso abierto de educación (sin firmar)."""
+        self._job(job_id)
+        with self.database.connection() as connection:
+            connection.execute(
+                "INSERT INTO job_match (job_id, corrida_id, estado, motivo, valida) "
+                "VALUES (?, 'corrida_test', 'revisar_a_mano', "
+                "'educacion_no_confirmada', 1)",
+                (job_id,),
+            )
+
+    def test_via_sin_casos_abiertos_no_llama_a_la_ia(self):
+        resultado = pipeline.ejecutar(
+            self.repository, etapas=("via",), db_path=self.db_path
+        )
+        etapa = resultado["etapas"]["via"]
+        self.assertTrue(etapa["ok"])
+        self.assertEqual(etapa["estado"], "sin_pendientes")
+        self.assertEqual(etapa["consultados"], 0)
+
+    def test_via_externa_sin_confirmacion_se_omite(self):
+        """Con proveedor externo y sin confirmación NO se envía nada."""
+        self._caso_educativo()
+
+        class _ClienteFalso:
+            es_local = False
+            proveedor = "google"
+            base_url = "https://example.invalid/v1"
+            modelo = "gemini-2.5-flash"
+
+            async def close(self):
+                return None
+
+        llamadas = []
+
+        async def _no_clasificar(*args, **kwargs):
+            llamadas.append(args)
+            return {}
+
+        with patch(
+            "jobpulse_v15.ia_enrichment.get_ia_client",
+            return_value=_ClienteFalso(),
+        ), patch(
+            "jobpulse_v15.via_alternativa.clasificar_vias",
+            side_effect=_no_clasificar,
+        ):
+            resultado = pipeline.ejecutar(
+                self.repository, etapas=("via",), db_path=self.db_path
+            )
+        etapa = resultado["etapas"]["via"]
+        self.assertEqual(etapa["estado"], "omitido_externo")
+        self.assertEqual(etapa["consultados"], 1)
+        self.assertEqual(llamadas, [])
+
+    def test_via_con_via_relanza_el_paso5(self):
+        """Si la IA ve vía, el motor la aplica en una corrida NUEVA."""
+        self._caso_educativo()
+
+        class _ClienteFalso:
+            es_local = True
+            proveedor = "custom"
+            base_url = "http://localhost:8081/v1"
+            modelo = "local"
+
+            async def close(self):
+                return None
+
+        async def _clasificar(connection, client, **kwargs):
+            self.assertEqual(kwargs.get("job_ids"), ["job-via"])
+            return {
+                "consultados": 1,
+                "guardados": 1,
+                "sin_veredicto": 0,
+                "vias": {"experiencia": 1},
+            }
+
+        with patch(
+            "jobpulse_v15.ia_enrichment.get_ia_client",
+            return_value=_ClienteFalso(),
+        ), patch(
+            "jobpulse_v15.ia_servidor.asegurar_servidor",
+            return_value=None,
+        ), patch(
+            "jobpulse_v15.via_alternativa.clasificar_vias",
+            side_effect=_clasificar,
+        ), patch.object(
+            pipeline,
+            "_etapa_paso5",
+            return_value={
+                "ok": True,
+                "corrida": "20261231_000000",
+                "evaluadas": 1,
+                "requisitos_evaluados": 0,
+                "por_estado": {},
+                "por_motivo": {},
+            },
+        ) as paso5:
+            resultado = pipeline.ejecutar(
+                self.repository, etapas=("via",), db_path=self.db_path
+            )
+        etapa = resultado["etapas"]["via"]
+        self.assertEqual(etapa["guardados"], 1)
+        self.assertEqual(etapa["vias"], {"experiencia": 1})
+        self.assertEqual(etapa["corrida_paso5"], "20261231_000000")
+        self.assertEqual(resultado["corrida"], "20261231_000000")
+        paso5.assert_called_once()
+
     def test_analisis_analiza_los_pendientes(self):
         self._job()
         resultado = pipeline.ejecutar(

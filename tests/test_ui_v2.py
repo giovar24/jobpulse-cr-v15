@@ -1925,8 +1925,12 @@ class TestScrapingTab(unittest.TestCase):
 
         self.assertEqual(
             llamadas["etapas"],
-            ("analisis", "ia", "reanalisis", "backfill", "paso5", "evidencia"),
+            ("analisis", "ia", "reanalisis", "backfill", "paso5", "via",
+             "evidencia"),
         )
+        # La confirmación de privacidad (aquí no hay proveedor externo) viaja
+        # al pipeline para que la etapa `via` pueda usar la IA configurada.
+        self.assertTrue(llamadas["confirmar_externo"])
         log = self.pestana._widgets["log"].get("1.0", "end")
         self.assertIn("PIPELINE", log)
 

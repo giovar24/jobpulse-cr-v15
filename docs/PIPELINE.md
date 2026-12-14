@@ -45,14 +45,18 @@ $py = ".\.venv\Scripts\python.exe"
 # 6. MATCHING — SIEMPRE corrida nueva (nunca UPDATE de la anterior)
 & $py -X utf8 run_paso5.py [--dry] [--evaluar-todo]
 
-# 6-bis. VÍA ALTERNATIVA (opcional, antes del paso 6 si hay casos abiertos)
+# 6-bis. VÍA ALTERNATIVA (la etapa `via` del orquestador la corre sola)
 #   La IA clasifica si el aviso abre una vía NO universitaria ("or equivalent
 #   experience") o si el "equivalente" es OTRO TÍTULO (sigue exigiendo título).
 #   Usa Gemini 2.5 Flash (18/18 medidos); el E2B local (12/18) no alcanza.
+#   En el orquestador va DESPUÉS del paso 6 y, si encuentra alguna vía, corre
+#   otra corrida nueva del Paso 5. Manual (equivalente):
 & $py -X utf8 -m jobpulse_v15 via list        # ver los casos abiertos
 & $py -X utf8 run_via_alternativa.py --proveedor google --modelo gemini-2.5-flash --confirmar-externo
-#   -> guarda la clasificación en `job_match_via_ia`; después hay que correr
-#      OTRA vez el paso 6 (corrida nueva) para que el motor la aplique.
+& $py -X utf8 run_paso5.py                    # corrida nueva para aplicarla
+#   La etapa `via` con proveedor EXTERNO exige confirmar_externo (la UI lo
+#   pregunta; `run_full_flow.py --confirmar-externo`). Sin confirmación se
+#   omite y no envía nada.
 
 # 6-ter. DOMINIOS DE CADA OFERTA (regla C, opcional; también antes del paso 6)
 #   La IA lee el aviso COMPLETO y devuelve QUÉ dominio de trabajo pide
@@ -95,10 +99,11 @@ $py = ".\.venv\Scripts\python.exe"
 - Si se cambia la **taxonomía** (migración `02x_taxonomia_*`): re-analizar
   TODOS los avisos con `enrich requirements-source --apply` antes del
   backfill y del Paso 5.
-- La **vía alternativa clasificada por IA** (paso 6-bis) es OPCIONAL y va
-  **antes** del paso 6: la clasificación se guarda en `job_match_via_ia` y la
-  aplica la corrida **nueva** del Paso 5. La IA nunca descarta una vacante y
-  la firma de la 2ª persona manda sobre ella.
+- La **vía alternativa clasificada por IA** (etapa `via`) va **después** del
+  Paso 5: la clasificación se guarda en `job_match_via_ia` y, si hay alguna
+  vía, la etapa corre sola una corrida **nueva** del Paso 5. La IA nunca
+  descarta una vacante y la firma de la 2ª persona manda sobre ella. Manual:
+  el script `run_via_alternativa.py` y otra corrida del Paso 5.
 - Los **dominios de cada oferta** (paso 6-ter, regla C) también van **antes**
   del paso 6: se guardan en `job_dominio` anclados al `text_hash` (si el aviso
   cambia, dejan de aplicar). Solo se saltan los ya clasificados (`--reclasificar`
@@ -109,7 +114,7 @@ $py = ".\.venv\Scripts\python.exe"
 
 ```python
 from jobpulse_v15 import pipeline
-resultado = pipeline.ejecutar(repository)   # sin etapas: ("analisis","ia","reanalisis","paso5","evidencia")
+resultado = pipeline.ejecutar(repository)   # sin etapas: ("analisis","ia","reanalisis","paso5","via","evidencia")
 print(pipeline.resumen_linea(resultado))
 ```
 

@@ -1,4 +1,4 @@
-# Paso 5 — HOJA DE REVISIÓN PENDIENTE (corrida `20261210_230315`)
+# Paso 5 — HOJA DE REVISIÓN PENDIENTE (corrida `20261213_110428`)
 
 > Documento GENERADO por `generar_revision_pendientes.py` — los textos
 > son **literales de la BD**; el veredicto es el de la **segunda
@@ -23,9 +23,26 @@ que se decida la cuestión de NEGOCIO que lo bloquea (con una fuente).
 
 | casos abiertos | con firma | firmados "dudoso" (siguen abiertos) | sin firma |
 |---|---|---|---|
-| 0 | 0 | 0 | 0 |
+| 1 | 0 | 0 | 1 |
 
-## Casos a revisar (0)
+## Casos a revisar (1)
 
 Columnas de la tabla de firmas: `veredicto` (bloqueo real / no bloqueo /
 dudoso), `criterio que lo justifica`, `revisor`, `fecha`.
+
+### 1. `workday-ASIC-Verification-Manager_1218322-2` — ASIC Verification Manager
+
+| veredicto | criterio | revisor | fecha |
+|---|---|---|---|
+|   |   |   |   |
+
+**Texto 1 (verbatim):**
+
+> on of VLSI programs. Involved in hiring VLSI engineers for the team. Ownership for setting & measuring performance plans, coaching, career development, and total rewards administration to create a high performance team. Recognizes team accomplishments, focuses on team morale and owns team's organizational health. Education and Experience Required: Bachelor's or Master's degree in Electrical Engineering, Computer engineering or equivalent Advanced university degree preferred Typically 8 or more years of related work experience, including 0 -2 years of people management experience. Knowledge and Skills: Strong leadership skills, including coaching, team-building, and conflict resolution. Advanced project management skills including time and risk management, resource prioritization, and project structuring. Strong analytical and problem solving skills. Expert level knowledge of architecture and logic design, design verification through software developed for component and system simulation, and building physical implementations through development of multidimensional designs involving the layout of complex integrated circuits. Mastery in executive written and verbal communication skills; mastery in English and local language. Accessibility HPE is committed to creating an inclusive and accessible workplace and encourages applications from all qualified individuals, including those with disabilities. If you believe you require accommodation during any stage of the application or interview process, please submit your request by completing o
+
+**Requisito(s) `education` extraído(s) por el extractor** — la
+citas son literales del texto de la oferta:
+
+- `value_text="Bachelor's"` · `requirement_level='ambiguous'` · evidencia: > Education and Experience Required: Bachelor's or Master's degree in Electrical Engineering, Computer engineering or equivalent Advanced university degree preferred Typically 8 or more years of related work experience, including 0 -2 years of people management experience.
+
+---

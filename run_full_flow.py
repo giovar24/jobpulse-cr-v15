@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """Flujo completo: scrape → análisis → IA → re-análisis → backfill → Paso 5 →
-evidencia, con notificación al terminar.
+vía alternativa → evidencia, con notificación al terminar.
 
 ENVOLTORIO del orquestador ÚNICO ``jobpulse_v15.pipeline`` (O12 · Ola 2.1):
 la lógica de cada etapa vive **una sola vez** (la misma que usan la UI v2 y
@@ -27,6 +27,7 @@ ETAPAS_FLUJO_COMPLETO = (
     "reanalisis",
     "backfill",
     "paso5",
+    "via",
     "evidencia",
 )
 
@@ -106,6 +107,7 @@ def run_full_flow(
     pages: int = 1,
     notify_end: bool = True,
     evaluar_todo: bool = False,
+    confirmar_externo: bool = False,
 ) -> bool:
     """Ejecuta el flujo completo y devuelve ``True`` si todo salió bien."""
     db = Database()
@@ -119,6 +121,7 @@ def run_full_flow(
         sites=sites,
         pages=pages,
         evaluar_todo=evaluar_todo,
+        confirmar_externo=confirmar_externo,
         db_path=db.path,
         progreso=print,
     )
@@ -158,6 +161,14 @@ def main() -> int:
         action="store_true",
         help="Paso 5 sin filtro por área (evalúa todas las vacantes)",
     )
+    parser.add_argument(
+        "--confirmar-externo",
+        action="store_true",
+        help=(
+            "Permitir que la etapa 'via' envíe texto de avisos a un proveedor "
+            "IA externo (privacidad). Sin esto, la etapa se omite."
+        ),
+    )
     args = parser.parse_args()
 
     if args.sites:
@@ -174,6 +185,7 @@ def main() -> int:
         pages=args.pages,
         notify_end=not args.no_notify,
         evaluar_todo=args.evaluar_todo,
+        confirmar_externo=args.confirmar_externo,
     )
     return 0 if exito else 1
 

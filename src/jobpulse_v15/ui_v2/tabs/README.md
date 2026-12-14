@@ -107,13 +107,11 @@ montar.
 
 - **Base de datos**: `VacantesTab` escribe corridas de `job_match` (Paso 5) y
   `ScrapingTab` ejecuta `pipeline.ejecutar` con la tupla exacta
-  `("analisis", "ia", "reanalisis", "backfill", "paso5", "evidencia")`
-  (`tabs/scraping.py:410-413`) y `scraper.ejecutar_barrido`; ambos modifican
-  la base apuntada por `context.repository`. **⚠ Discrepancia visible:** el
-  texto auxiliar en pantalla de esa misma pestaña omite `backfill`
-  ("análisis → IA → re-análisis → Paso 5 → evidencia",
-  `tabs/scraping.py:136`), de modo que lo que el usuario lee no coincide con
-  lo que se ejecuta.
+  `("analisis", "ia", "reanalisis", "backfill", "paso5", "via", "evidencia")`
+  (`tabs/scraping.py`) y `scraper.ejecutar_barrido`; ambos modifican la base
+  apuntada por `context.repository`. El texto auxiliar de la pestaña refleja la
+  misma secuencia (análisis → IA → re-análisis → backfill → Paso 5 → vía
+  alternativa → evidencia).
 - **Documentos generados**: `VacantesTab.generar_evidencia` escribe/verifica la
   evidencia del Paso 5 (módulo `jobpulse_v15.evidencia`) y `_texto_evidencia`
   solo la consulta.

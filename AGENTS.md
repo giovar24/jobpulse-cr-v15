@@ -136,7 +136,7 @@ viven en **`docs/PIPELINE.md`** (runbook). Invariantes que NO ceden:
 
 - Orden: scrape → análisis → **IA** (rellena `skills`/`languages`) →
   re-análisis → backfill canónico → **Paso 5 (corrida nueva, nunca UPDATE)**
-  → evidencia + verificación.
+  → **vía alternativa (IA)** → evidencia + verificación.
 - `analysis_flow.extract_job_analysis` es la **implementación única** del
   análisis (la usan CLI, UI v2 y `run_full_flow`): no dupliques la lógica.
 - El Paso 5 evalúa por defecto solo las áreas marcadas en el perfil
@@ -162,10 +162,14 @@ print(pipeline.resumen_linea(resultado))
 
 Reglas: una etapa desconocida es `ValueError`; el Paso 5 es siempre **corrida
 nueva**; la etapa `ia` con proveedor externo **no** arranca nada local y la
-confirmación de privacidad la hace el caller (UI) antes de invocar.
+confirmación de privacidad la hace el caller (UI) antes de invocar. La etapa
+`via` clasifica con IA los casos educativos abiertos; con proveedor externo
+exige `confirmar_externo=True` (sin él se omite y no envía nada) y, si hay vía,
+corre otra corrida nueva del Paso 5.
 `pipeline.ejecutar(repository)` **sin `etapas`** usa
-`("analisis","ia","reanalisis","paso5","evidencia")`: **no scrapea ni hace
-backfill**; pásalos explícitos si los necesitas (`scrape` exige `sites=`).
+`("analisis","ia","reanalisis","paso5","via","evidencia")`: **no scrapea ni
+hace backfill**; pásalos explícitos si los necesitas (`scrape` exige
+`sites=`).
 
 ### Métricas por etapa (Ola 4.3)
 
@@ -373,9 +377,11 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
     para la firma. La clasificación vive en **`job_match_via_ia`**, anclada al
     `text_hash` del aviso (si el texto cambia, deja de aplicar). La IA
     **nunca descarta** una vacante y la **firma de la 2ª persona manda** sobre
-    ella. Clasificar: `run_via_alternativa.py` (usar **Gemini 2.5 Flash**:
-    18/18 medidos; el E2B local 12/18 no alcanza) → después **corrida nueva**
-    del Paso 5. Ver `docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.1.0.
+    ella. Clasificar: la etapa **`via` de `pipeline.ejecutar`** (o el script
+    `run_via_alternativa.py`; usar **Gemini 2.5 Flash**: 18/18 medidos, el E2B
+    local 12/18 no alcanza) → después **corrida nueva** del Paso 5 (la etapa
+    `via` la hace sola si encontró alguna vía). Ver
+    `docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.1.0.
 - **Regla de negocio del nivel educativo** (decidida y firmada 2026-11-08;
   reglas y **todas las fuentes** en `docs/REGLAS_NEGOCIO_EDUCACION.md`):
   - **Escalera** (de mayor a menor): posgrado > título universitario >
@@ -454,11 +460,11 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
    Curar la taxonomía = **migración de datos** nueva (`02x_taxonomia_*`),
    nunca `UPDATE` a mano. **Para medir la demanda usa
    `taxonomia.demanda_corpus`**, no el `veces` de la cola (se reescribe en
-   cada curación). Estado verificado **2026-12-06** (`docs/ESTADO.md` manda):
-   corpus **697 avisos**, 2.713 requisitos (1 sin código), cola **2.313**,
-   **1 caso abierto** de `educacion_no_confirmada`, **23 firmas** en la BD
-   (41 en la hoja canónica: 18 del corpus viejo ya no aplican),
-   corrida vigente `20261208_113924`.
+   cada curación). Estado verificado **2026-12-13** (`docs/ESTADO.md` manda):
+   corpus **1.072 avisos**, 3.698 requisitos (4 sin código), cola **2.891**,
+   **1 caso abierto** de `educacion_no_confirmada`, **24 firmas** en la BD
+   (42 en la hoja canónica: 18 del corpus viejo ya no aplican),
+   corrida vigente `20261213_110428`.
 3. **Nunca insertar requisitos por SQL directo**: `job_requirements` tiene
    `analysis_id` (FK a `job_analysis`), no `job_id`. Usa `Repository.save_analysis`.
 4. `jobs.posting_language` es NOT NULL (tests: `undetermined`); `mixed` es
