@@ -78,9 +78,8 @@ caro de descubrir**; lo puntual vive en los handoffs.
 
 - **App/CLI/scripts** → venv: `.\.venv\Scripts\python.exe -X utf8 …`
 - **Tests** → python del **sistema**: `python -m pytest tests/ -q`
-  (pytest **no** está en el venv; suite completa ~20–25 min; baseline verificado
-  2026-11-12, tras retirar la UI clásica y el motor semántico: **1164 passed +
-  2648 subtests** — 1355,38 s). Un archivo o un test:
+  (pytest **no** está en el venv; suite completa ~13–20 min; baseline verificado
+  2026-12-14: **1546 passed + 2740 subtests** — 792,14 s). Un archivo o un test:
   `python -m pytest tests/test_matching.py -q` /
   `python -m pytest tests/ -k <patrón> -q`.
 - **No hay CI, linter, formatter ni typecheck configurados**: la verificación
@@ -285,6 +284,25 @@ queda `codigo_canonico = NULL` **a propósito** en la cola
     `.requirements-content li .info-tag-not-select`.
     `site_config["max_ofertas"]` acota el barrido (cada oferta abre su ficha).
   Al tocar un scraper: actualizar también su test en `tests/test_<nombre>.py`.
+- **Barrido robusto (2026-12-14, NO revertir)**: `scraper.ejecutar_barrido`
+  1) comprueba el CDP **antes de cada sitio de navegador** y reabre Brave si
+  murió, y si el error es la muerte del navegador (`ECONNREFUSED`,
+  `connect_over_cdp`, `Target closed`, websocket) reintenta **una vez** con
+  fetcher nuevo (un 429 **no** se reintenta); 2) hace una **pasada de
+  recuperación** de los sitios en error tras `espera_recuperacion` s (el
+  pipeline la fija con `JOBPULSE_RECUPERACION_ESPERA`, default 900, `0` la
+  desactiva; si la plataforma vuelve a dar 429 se abandona). El Brave que ya
+  estaba vivo **no** se toca ni se cierra (O7.2).
+- **Workday y el detalle de avisos conocidos (2026-12-14)**: dentro de
+  `DIAS_DETALLE_CONOCIDO = 7` días (`site_config["dias_detalle_conocido"]`,
+  `0` = pedir el detalle siempre) el fetcher **no vuelve a pedir el detalle**
+  de un aviso ya guardado: emite una oferta mínima del listado
+  (`sin_detalle: True`, sin descripción) y la ingesta solo refresca
+  `last_seen_at` (`repository.touch_source_record`). Medido: 181 de 204
+  detalles del barrido del 2026-12-12 eran de avisos conocidos y ese volumen
+  dispara el 429 por IP. **Coste asumido**: un cambio en el tablero de un
+  aviso conocido se ve al vencer la ventana (≤7 días). La elegibilidad sale de
+  `source_job_memory.last_seen_at` (la escribe `save_job`, **no** el toque).
 - **Salud de sitios**: 3 corridas seguidas con 0 avisos → `review_required=1`
   (NO se desactiva solo). `site list --needs-review` y
   `site mark-reviewed --id <id>` (reinicia el racho). `clean_run.py` también

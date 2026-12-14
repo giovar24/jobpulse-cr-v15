@@ -130,6 +130,74 @@ class TestIngestionService(unittest.TestCase):
         self.assertIn("disk unavailable", run["sites"][0]["error_message"])
         self.assertTrue(run["sites"][0]["review_required"])
 
+    def test_una_oferta_sin_detalle_solo_refresca_el_visto(self):
+        """2026-12-14: la oferta minima del listado NO pisa el texto guardado.
+
+        Solo actualiza `last_seen_at` (y el de `jobs`); no toca ningun campo ni
+        `source_job_memory.last_seen_at` (que es la marca de "detalle bajado
+        recientemente" que usa el barrido para omitirlo).
+        """
+        self.service.import_offers("test-site", [self.offer()])
+        antes = self.repository.get_job("test-site:source-1")
+        with self.database.connection() as connection:
+            connection.execute(
+                "UPDATE job_source_records SET last_seen_at = '2020-01-01 00:00:00'"
+            )
+            connection.execute(
+                "UPDATE jobs SET last_seen_at = '2020-01-01 00:00:00'"
+            )
+            connection.execute(
+                "UPDATE source_job_memory SET last_seen_at = '2020-01-01 00:00:00'"
+            )
+        minima = {
+            "source_job_id": "source-1",
+            "source_url": "https://example.test/jobs/source-1",
+            "job": {"job_id": "test-site:source-1", "title": "Otro titulo"},
+            "raw_payload": {"listing": {}, "detail": None, "sin_detalle": True},
+            "sin_detalle": True,
+        }
+
+        resultado = self.service.import_offers("test-site", [minima])
+
+        self.assertEqual(resultado["jobs_new"], 0)
+        self.assertEqual(resultado["jobs_duplicate"], 1)
+        despues = self.repository.get_job("test-site:source-1")
+        self.assertEqual(despues["title"], antes["title"])
+        self.assertEqual(
+            despues["description_raw"], antes["description_raw"])
+        self.assertEqual(despues["city"], antes["city"])
+        self.assertNotEqual(despues["last_seen_at"], "2020-01-01 00:00:00")
+        with self.database.connection() as connection:
+            memoria = connection.execute(
+                "SELECT last_seen_at FROM source_job_memory "
+                "WHERE site_id = 'test-site' AND source_job_id = 'source-1'"
+            ).fetchone()
+        # La marca del detalle NO se refresca: el aviso sigue siendo omisible.
+        self.assertEqual(memoria["last_seen_at"], "2020-01-01 00:00:00")
+
+    def test_una_oferta_sin_detalle_sin_registro_previo_se_guarda(self):
+        """Si el registro de origen desaparecio no se pierde el aviso."""
+        minima = {
+            "source_job_id": "nuevo-1",
+            "source_url": "https://example.test/jobs/nuevo-1",
+            "job": {"job_id": "test-site:nuevo-1", "title": "Puesto nuevo"},
+            "raw_payload": {"listing": {}, "detail": None, "sin_detalle": True},
+            "sin_detalle": True,
+        }
+        resultado = self.service.import_offers("test-site", [minima])
+        self.assertEqual(resultado["jobs_new"], 1)
+        self.assertIsNotNone(self.repository.get_job("test-site:nuevo-1"))
+
+    def test_fetch_and_import_propaga_los_detalles_omitidos(self):
+        class Ofertas(list):
+            jobs_skipped = 0
+            detalles_omitidos = 2
+
+        resultado = self.service.fetch_and_import(
+            "test-site", lambda: Ofertas([self.offer()]), run_kind="test")
+
+        self.assertEqual(resultado["detalles_omitidos"], 2)
+
     def test_cli_import_json_reads_file_and_reports_counts(self):
         input_path = Path(self.temp_dir.name) / "offers.json"
         input_path.write_text(

@@ -3,41 +3,47 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-14 (barrido completo 129/129 sitios, 89 avisos nuevos procesados,
-> Paso 5 sobre las 1.072 y etapa `via` conectada al pipeline)**.
+> **2026-12-14 (3 arreglos del barrido: reapertura CDP + reintento, pasada de
+> recuperación y Workday sin repetir detalles conocidos)**.
 
 ## Cómo retomar (próxima sesión)
 
 1. **Verificar la suite** antes de tocar nada: `python -m pytest tests/ -q`
-   (~18–20 min; cada test crea una BD temporal con 35 migraciones). Última
-   corrida **completa**: **1518 passed + 2727 subtests** (2026-12-12). Esta
-   sesión solo re-corrió lo tocado: `test_pipeline.py` +
-   `test_pipeline_metricas.py` + `test_ui_v2.py::TestScrapingTab` (**62**) y
-   `test_via_alternativa.py` (**22 + 12 subtests**).
-2. **Terminar los 13 sitios que quedaron en `error`** (ver §Scraping): no es un
-   bug del motor, es IP castigada por 429 + un Brave que se murió en
-   `indeed-cr`. Re-barrer solo esos sitios.
+   (~13 min; cada test crea una BD temporal con 35 migraciones). Última
+   corrida **completa**: **1546 passed + 2740 subtests** (792,14 s,
+   2026-12-14, árbol final de esta sesión). Esta sesión también re-corrió lo
+   tocado de forma dirigida: `test_scraper.py` + `test_workday.py` +
+   `test_ingestion.py` + `test_scrape_dispatch.py` (**89 + 71 subtests**),
+   `test_repository.py`, `test_pipeline.py` (`TestScrapeRecuperacion`) y
+   `test_ui_v2.py -k scrap` (**42 + 20 subtests**).
+2. **Re-barrer los 13 sitios que quedaron en `error`** (ver §Scraping): los 3
+   arreglos del 2026-12-14 están hechos para esto, pero **el barrido en vivo no
+   se ha corrido todavía**. Barrer solo esos sitios y comprobar en
+   `pipeline_etapa`/UI el contador `detalles_omitidos` y que la pasada de
+   recuperación actúa.
 3. **El único caso educativo abierto** (`workday-ASIC-Verification-Manager_1218322-2`,
    HPE) sigue esperando la firma de la **segunda persona**. No lo firma el
    asistente; no se actualizan estados sin corrida nueva.
-4. **Opcional**: benchmark de Nemotron sobre los 8 casos de vía ya etiquetados
-   (requiere `NVIDIA_API_KEY` en `.env`; hoy **no** está). La batería original
-   de 18 casos nunca se guardó, así que habría que reconstruirla.
+4. **Opcional**: benchmark de Nemotron sobre los 8 casos de vía ya etiquetados.
+   El `.env` ya tiene un proveedor externo configurado (`IA_PROVEEDOR=nvidia` +
+   `IA_API_KEY`) y `GEMINI_API_KEY`; el script de benchmark está escrito pero
+   **no se corrió**. La batería original de 18 casos nunca se guardó: hay que
+   reconstruirla.
 5. **Taxonomía**: `taxonomy curate --apply` (después hay que re-analizar con
    `enrich requirements-source --apply` **antes** del backfill y del Paso 5).
 
 ## Dónde estamos (una línea)
 
-El **corpus llegó a 1.072 avisos**, **todos** analizados y evaluados por la
+El **corpus sigue en 1.072 avisos**, **todos** analizados y evaluados por la
 corrida vigente **`20261213_110428`**; queda **1 caso `educacion_no_confirmada`**
-(HPE, «or equivalent Advanced university degree» = otro título) y la **vía
-alternativa ya es una etapa automática del pipeline** (`via`), no un paso
-manual: clasifica los casos abiertos, y si encuentra vía corre sola otra corrida
-nueva del Paso 5.
+(HPE) y el **barrido quedó endurecido** (2026-12-14): si Brave muere a mitad se
+reabre y el sitio se reintenta una vez, los sitios en error se reintentan tras
+una espera y Workday **no vuelve a pedir el detalle** de avisos ya conocidos
+(la causa medida del 429 por IP).
 
 ## Estado del corpus y del pipeline
 
-| Pieza | Estado (2026-12-13) |
+| Pieza | Estado (2026-12-13, sin cambios de datos el 2026-12-14) |
 |---|---|
 | Avisos | **1.072** = 697 (barrido 2026-12-03) + 286 (barrido 2026-12-11) + **89 nuevos** (barrido 2026-12-12: ANE 44 · Workday 23 · Elempleo 20 · LinkedIn 2) |
 | Análisis | **1.072/1.072** · **3.698 requisitos** · **4 sin `codigo_canonico`** (`B` ×1 + `matlab` ×3, en cola) |
@@ -48,57 +54,54 @@ nueva del Paso 5.
 | Firmas de educación | **24 en la BD** (23 `no_bloqueo` + 1 `bloqueo_real`) · hoja canónica `PASO5_FIRMA_EDUCACION.json` con **42 firmas** (18 del corpus viejo ya no aplican: su texto cambió) |
 | **Vía alternativa (IA)** | `job_match_via_ia` con **8 clasificaciones** (Gemini 2.5 Flash): **5 con vía** (`experiencia`) · 3 sin vía. Ancladas al `text_hash` |
 | Evidencia | `PASO5_EVIDENCIA_2026-12-13.md` (corrida `20261213_110428`) · `verificar_evidencia.py`: **TODO CUADRA** (68/68 descartadas con cita literal, 1/1 abierto, 24/24 firmas, 98 comprobaciones literales) |
-| BD | esquema **35** (36 tablas) · `db check` ok (integridad + 0 FK) · backup previo al Paso 5: `data/backups/pre_paso5_20261213.db` |
+| BD | esquema **35** (36 tablas) · `db check` ok (integridad + 0 FK) · backup previo al Paso 5: `data/backups/pre_paso5_20261213.db`. **Sin migración nueva el 2026-12-14** (el arreglo 3 se resolvió con `source_job_memory.last_seen_at`, no hizo falta esquema) |
 | Cola taxonomía | **2.891** variantes sin concepto (`taxonomy curate`, NO es bug) |
 | Nota de huecos críticos (035) | Tabla `job_nota_huecos` **0 filas** (bajo demanda). Informativa: **no toca** `job_match`, `viabilidad` ni el ATS |
 | Sitios | **129** registrados: 48 `healthy` · 65 `needs_review` · 13 `error` · 3 `zero_results` · **78 con `review_required=1`** |
 
-## Pipeline: la etapa `via` (nueva, 2026-12-13)
+## Scraping robusto (2026-12-14; detalle medido en `docs/SCRAPING.md`)
 
-`ETAPAS = ("scrape","analisis","ia","reanalisis","backfill","paso5","via","evidencia")`
-y el default sin `etapas` = `("analisis","ia","reanalisis","paso5","via","evidencia")`.
+Tres arreglos, decididos tras medir el barrido del 2026-12-12 (**13 errores**:
+`indeed-cr` por Brave muerto + 12 Workday por presupuesto de 429; de **204**
+detalles de Workday, **181 eran de avisos ya conocidos** = 90 % del tráfico):
 
-- Clasifica con IA los casos **abiertos** de educación (`educacion_no_confirmada`)
-  y guarda el veredicto en `job_match_via_ia` (anclado al `text_hash`).
-- Con proveedor **externo** exige `confirmar_externo=True`; sin él la etapa se
-  **omite** y no envía nada (privacidad).
-- Si encontró **alguna vía**, corre **otra corrida nueva** del Paso 5 (nunca
-  `UPDATE` de la anterior).
-- La **firma de la 2ª persona manda** sobre la IA y la IA **nunca descarta** una
-  vacante: con vía el requisito queda `faltante` (baja el ajuste, no bloquea).
-- Entradas: `pipeline.ejecutar(...)`, UI v2 (botón **Procesar**, que ya pasa
-  `confirmar_externo`) y `run_full_flow.py --confirmar-externo`.
-- Manual (equivalente, para casos sueltos): `run_via_alternativa.py --proveedor
-  google --modelo gemini-2.5-flash` → después corrida nueva del Paso 5.
-
-## Scraping (detalle en `docs/SCRAPING.md`)
-
-- **Barrido del 2026-12-12: 129/129 sitios** (116 ok, 13 error) · **89 avisos
-  nuevos**. El presupuesto de 429 por sitio + el cortacircuitos **funcionaron**:
-  el barrido **ya no muere por timeout** (la validación pendiente del 2026-12-12
-  queda hecha; **no** hay que revertir).
-- **Los 13 en `error`** (pendientes de re-barrer):
-  `indeed-cr` (Brave/CDP se murió a media corrida) + 12 Workday castigados por
-  429: `abb`, `abbott`, `accenture`, `astrazeneca`, `citi`, `fourseasons`,
-  `gsknch`, `ing`, `roche`, `safeguardglobal`, `stryker`, `synnex` (el
-  cortacircuitos los rotó y al retomarlos seguían castigados).
-- **Salud**: 78 sitios con `review_required=1` (65 `needs_review` + 13 `error`);
-  Workable 41 · Workday 22 · Greenhouse 6 · Lever 3 · Ashby 3 · SuccessFactors 2
-  · Indeed CR 1. No se desactiva solo: `site mark-reviewed --id <id>`.
-- **No revertir**: ritmo 8 s de Workday, pausa 15 s entre sitios de la misma
-  plataforma, `location=country_query` de LinkedIn, respaldo de fragmentos,
-  reintentos SSL de Recruitee, presupuesto de 429 y rotación (mediciones en
-  `SCRAPING.md`).
+1. **Reapertura CDP por sitio + reintento único** (`scraper._BraveDeBarrido` /
+   `_ejecutar_sitio`): `cdp_vivo` antes de **cada** sitio de navegador y
+   reapertura si murió; si el error es la muerte del navegador se reabre y se
+   reintenta **una vez** con fetcher nuevo. Un **429 no se reintenta** (solo
+   golpea más la IP). Solo se cierra el Brave que esta corrida abrió (O7.2).
+2. **Pasada de recuperación** (`espera_recuperacion`): al terminar, los sitios
+   en `error` se reintentan **una vez** tras una espera. Config:
+   `scraper.espera_recuperacion_configurada()` ← `JOBPULSE_RECUPERACION_ESPERA`
+   (default **900 s**, `0` la desactiva, tope 2 h); la usan **pipeline y UI v2**.
+   La espera respeta `should_stop` en tramos de 5 s; si una plataforma vuelve a
+   dar 429 en la recuperación se abandona. El resultado del reintento
+   **sustituye** al anterior en el resumen.
+3. **Workday sin repetir detalles conocidos**: dentro de
+   `DIAS_DETALLE_CONOCIDO = 7` días (`site_config["dias_detalle_conocido"]`,
+   `0` = pedir siempre) el fetcher emite una **oferta mínima del listado**
+   (`sin_detalle: True`) y la ingesta **solo refresca `last_seen_at`**
+   (`repository.touch_source_record`); no pisa título, descripción ni campos.
+   Aplica al barrido **y** al CLI `scrape workday` (sitio y `--group`). La
+   elegibilidad sale de `source_job_memory.last_seen_at` (la escribe
+   `save_job`; el toque **no** la toca, así el detalle se refresca al vencer la
+   ventana). Contador `detalles_omitidos` en `ResultadoSitio`/`ResumenBarrido`,
+   `pipeline_etapa.detalle_json` y el log de la UI v2.
+   **Coste asumido**: un cambio del tablero en un aviso conocido se ve al
+   vencer la ventana (≤7 días).
 
 ## Pendientes en orden
 
-1. **Re-barrer los 13 sitios en `error`** (solo esos; `scrape workday --site …`
-   y `login_ane.py --mantener-abierto` no hace falta: ANE fue 44/44).
-2. **Procesar lo que traiga ese barrido**: `analisis` → `ia` → `reanalisis` →
+1. **Suite completa** `python -m pytest tests/ -q` sobre el árbol final y
+   actualizar el baseline de este doc.
+2. **Re-barrer los 13 sitios en `error`** (solo esos; validar en vivo los 3
+   arreglos: `indeed-cr` y los 12 Workday `abb`, `abbott`, `accenture`,
+   `astrazeneca`, `citi`, `fourseasons`, `gsknch`, `ing`, `roche`,
+   `safeguardglobal`, `stryker`, `synnex`).
+3. **Procesar lo que traiga ese barrido**: `analisis` → `ia` → `reanalisis` →
    `backfill` → dominios → **Paso 5 (corrida nueva)** → `via` → `evidencia` +
    `verificar`.
-3. **Firma del caso HPE** (segunda persona) o dejarlo abierto a propósito.
-4. **Suite completa** `python -m pytest tests/ -q` y actualizar el baseline.
+4. **Firma del caso HPE** (segunda persona) o dejarlo abierto a propósito.
 5. **Taxonomía**: `taxonomy curate --apply` (re-analizar después).
 6. **P9 · punto ciego de `avisos_con_campos_sin_integrar`** (latente, 0
    activos): la SQL solo mira avisos con **0** requisitos `source_field`.
@@ -109,48 +112,52 @@ y el default sin `etapas` = `("analisis","ia","reanalisis","paso5","via","eviden
 8. **Refinamiento opcional de la capa 2**: los 19 avisos sin dominio podrían
    clasificarse con Gemini 2.5 Flash cuando haya cuota (Gemini da 503/429 a
    ratos; no es un bug nuestro).
-9. **Benchmark Nemotron** sobre los 8 casos de vía etiquetados (necesita
-   `NVIDIA_API_KEY`; el preset `nvidia` existe con `openai/gpt-oss-20b`).
+9. **Benchmark Nemotron** sobre los 8 casos de vía etiquetados (el `.env` ya
+   tiene `IA_PROVEEDOR=nvidia` + `IA_API_KEY`; el script de benchmark está
+   escrito pero no se corrió).
 10. Postulaciones: pestaña de la UI v2 lista (`postulacion` + `postulacion_senal`),
     sin datos de uso.
 
-## Última sesión — qué se hizo y por qué (2026-12-13/14: cerrar el barrido y automatizar la vía)
+## Última sesión — qué se hizo y por qué (2026-12-14: endurecer el barrido)
 
-> Objetivo del usuario: procesar **solo los avisos nuevos** (no re-analizar el
-> corpus viejo) y que el «or equivalent» deje de necesitar trabajo caso por caso.
+> Objetivo del usuario: hacer que el barrido deje de perder sitios por un Brave
+> que se muere y por el 429 de Workday, con capacidad de revertir a `b94d123`
+> si no funcionaba. Los 3 arreglos se aprobaron antes de implementarlos.
 
 | Se hizo | Por qué |
 |---|---|
-| **Barrido completo 129/129**: 116 ok, 13 error → **89 avisos nuevos** (ANE 44 · Workday 23 · Elempleo 20 · LinkedIn 2) | Cerrar el barrido pendiente del 2026-12-12 con el presupuesto de 429 y el cortacircuitos ya instalados. |
-| **Procesar solo lo nuevo**: análisis de los pendientes, pase IA, re-análisis y backfill canónico → **1.072/1.072** analizados | Pedido explícito: no re-analizar los 697 viejos (ya estaban cerrados). El re-análisis por `text_hash` solo toca lo que cambió. |
-| **Dominios de los nuevos** → **1.053/1.072** (19 sin dominio) | La capa 2 de la regla C necesita `job_dominio`; los 19 restantes son informativos y no bloquean el Paso 5. |
-| **Vía alternativa de los 5 casos abiertos** (Gemini 2.5 Flash) → **5/5 guardados**: 4 `experiencia` · 1 `sin_via` (HPE) | El regex no distingue «or equivalent experience» de «or equivalent field of study»; la IA sí. Los 4 con vía pasan a `faltante` (no descartan) y el de HPE sigue abierto por regla. |
-| **Paso 5 nueva corrida `20261213_110428`** sobre las 1.072 | Toda regla nueva = corrida nueva; nunca `UPDATE` de la anterior. Medido antes en seco: 4 avisos cambian (`educacion_no_confirmada` → `educacion_no_cumple`), **0 cambios de banda**. |
-| **Evidencia regenerada + verificada** (`PASO5_EVIDENCIA_2026-12-13.md`) | Dejar trazable que cada `descartada` tiene su cita literal y que las 24 firmas siguen vigentes por `text_hash`. |
-| **Etapa `via` en `pipeline.py` + `pipeline_metricas.py`** (contadores y orden), UI v2 **Procesar** la incluye y pasa `confirmar_externo`, `run_full_flow.py --confirmar-externo` | Pedido del usuario: **cero trabajo manual** para el «or equivalent». Si hay vía, la etapa re-lanza el Paso 5 sola. |
-| **`run_via_alternativa.py` ya no arranca `llama-server` con proveedor externo** | Arrancaba el modelo local aunque la clasificación fuera a Gemini (desperdicio de RAM y confusión de proveedor). |
-| **Tests**: 3 nuevos de `via` en `test_pipeline.py`, contadores/orden en `test_pipeline_metricas.py`, `TestScrapingTab` con `via` | Fijar el contrato de la etapa (omisión sin confirmación, re-corrida con vía) antes de confiar en ella. |
-| **Docs**: `PIPELINE.md` (orden de etapas), `IA_ENRIQUECIMIENTO.md`, `REGLAS_NEGOCIO_EDUCACION.md` §R6.1.0, `FLUJO_CLI_VS_UI.md`, `AGENTS.md` | La vía dejó de ser un paso manual: el runbook y las reglas debían decirlo. |
-| **`db check`** tras el Paso 5: integridad ok, 0 FK, esquema 35 | Confirmar que la corrida y las 8 clasificaciones no dejaron la BD inconsistente. |
+| **Reapertura CDP antes de cada sitio de navegador + reintento único si el error es la muerte del navegador** (`scraper.py`) | Medido: `indeed-cr` perdió el barrido del 2026-12-12 con `connect_over_cdp: ECONNREFUSED ::1:9222`. Un error del sitio o un 429 **no** se reintenta (no golpear más la IP). |
+| **Pasada de recuperación tras una espera configurable** (`scraper.ejecutar_barrido(espera_recuperacion=…)`, `JOBPULSE_RECUPERACION_ESPERA`) | Los 12 Workday en error eran IP castigada por 429; el castigo se suelta con el tiempo. La recuperación reintenta una vez, respeta `should_stop` y abandona la plataforma si el 429 sigue. |
+| **Workday no vuelve a pedir el detalle de avisos conocidos** (`detalles_omitidos` → oferta mínima → `touch_source_record`) | De 204 detalles del barrido del 2026-12-12, **181 eran de avisos ya guardados** (90 % del tráfico) y ese volumen dispara el 429 por IP. El aviso se sigue viendo y refrescando; el texto se re-baja al vencer la ventana (≤7 días). |
+| **Cableado completo**: `scrape_dispatch` (rama workday), `pipeline` (espera + contadores), `pipeline_metricas`, UI v2 (barrido y log), CLI `scrape workday` (sitio y `--group`) | Una sola decisión debe llegar a todos los caminos: UI, pipeline, CLI y scripts. |
+| **Tests nuevos**: `test_scraper.py` (reapertura, reintento único, no-reintento de 429, recuperación, `should_stop`, abandono por 429, ventana 0/7/4000, paridad de plataformas), `test_workday.py` (detalle omitido y oferta mínima, CLI), `test_ingestion.py` (toque sin pisar campos + fallback), `test_scrape_dispatch.py`, `test_repository.py`, `test_pipeline.py` (env de la espera + etapa scrape) | Fijar el contrato antes de correr el barrido en vivo. |
+| **Docs**: `SCRAPING.md` (sección fechada con los 3 arreglos y el coste asumido), `PIPELINE.md` (paso 1), `AGENTS.md` (invariantes), este `ESTADO.md` | Lo medido debe sobrevivir a la sesión. |
+| **Suite completa sobre el árbol final**: **1546 passed + 2740 subtests** en 792,14 s (13:12) | Verificar los 4 archivos tocados y el cableado de pipeline/UI/CLI con el baseline más alto hasta la fecha (antes 1518 + 2727). |
+| **Decisión: SIN migración 036** | La elegibilidad del arreglo 3 se resuelve con `source_job_memory.last_seen_at` (ya existe y `save_job` la mantiene fresca). No se toca el esquema ni `user_version`. |
 
 ## Qué NO rehacer (ya está completo)
 
+- **Los 3 arreglos del barrido (2026-12-14)**: implementados, con tests y
+  documentados. **No revertir** la reapertura CDP, el reintento único por
+  muerte de navegador, la pasada de recuperación ni la omisión del detalle de
+  Workday. **No** añadir un reintento genérico ni reintentar 429.
+- **La decisión de no migrar**: el arreglo 3 se apoya en
+  `source_job_memory.last_seen_at`; no reabrir la idea de una tabla/columna
+  nueva sin un caso medido.
 - **La etapa `via` (2026-12-13)**: implementada, con tests y documentada. **No**
   volver a clasificar a mano los casos abiertos: corre en el pipeline (o
   `run_via_alternativa.py` si es un caso suelto). Usar **Gemini 2.5 Flash**
   (18/18 medidos); el E2B local da 12/18 y no alcanza.
 - **El barrido del 2026-12-12**: el presupuesto de 429 y el cortacircuitos
   **validados** (129/129, sin timeout). **No revertir** ni re-discutir el
-  reintento por URL.
+  reintento por URL ni el ritmo de 8 s de Workday, la pausa de 15 s entre
+  sitios de la misma plataforma ni el presupuesto de 120 s.
 - **No paralelizar Workday ni buscar una «petición única»**: el 429 es por IP y
   cada tenant es un host/tablero distinto. Ya está medido.
 - **El caso HPE abierto**: no se firma por el asistente (la firma es de una
   **segunda persona**) y no se toca el estado sin corrida nueva.
 - **El compendio de conocimientos por título (decidido 2026-12-11)**: **NO se
   implementa**. Reabrirlo solo con un disparador medido.
-- **La firma de HPE del 2026-12-10** (`workday-TnF-Manager-Systems---Software_1214477-2`,
-  id 79, `no_bloqueo`): su «or equivalent» exige el **conocimiento** del grado.
-  Anclada al `text_hash`: si el texto cambia, se revierte sola.
 - **P8 · el idioma (2026-12-10)**: cerrado de punta a punta. **No** re-pasar la
   IA de esos 3 avisos ni reescribir la regla (`idiomas.contexto_idioma`,
   `idiomas.niveles_declarados_en_texto`, patrones de `analysis.py`).

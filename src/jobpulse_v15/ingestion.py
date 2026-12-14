@@ -64,6 +64,9 @@ class IngestionService:
             skipped = getattr(offers, "jobs_skipped", 0)
             if isinstance(skipped, bool) or not isinstance(skipped, int) or skipped < 0:
                 raise ValueError("jobs_skipped debe ser un entero no negativo.")
+            omitidos = getattr(offers, "detalles_omitidos", 0)
+            if isinstance(omitidos, bool) or not isinstance(omitidos, int) or omitidos < 0:
+                raise ValueError("detalles_omitidos debe ser un entero no negativo.")
             normalized = self._validate_offers(site_id, offers)
         except RequiereLoginError as exc:
             self.repository.record_site_result(
@@ -104,7 +107,8 @@ class IngestionService:
                 f"La obtencion fallo en la corrida {run_id}: {exc}",
             ) from exc
         return self._persist_in_run(
-            site_id, normalized, run_id, jobs_skipped=skipped
+            site_id, normalized, run_id, jobs_skipped=skipped,
+            detalles_omitidos=omitidos,
         )
 
     def _persist_in_run(
@@ -114,12 +118,26 @@ class IngestionService:
         run_id: int,
         *,
         jobs_skipped: int = 0,
+        detalles_omitidos: int = 0,
     ) -> dict[str, int | str]:
         created = 0
         duplicates = 0
+        touched = 0
 
         try:
             for offer in normalized:
+                if offer.get("sin_detalle"):
+                    # Oferta MINIMA de un aviso ya conocido cuyo detalle no se
+                    # volvio a pedir (Workday, 2026-12-14). Solo se refresca
+                    # el "visto": el texto guardado NO se toca. Si el registro
+                    # de origen ya no existe se guarda igual (COALESCE: un
+                    # campo ausente nunca pisa el valor almacenado).
+                    if self.repository.touch_source_record(
+                        site_id, offer["source_job_id"]
+                    ):
+                        touched += 1
+                        duplicates += 1
+                        continue
                 is_new_source_record = self.repository.save_job(
                     offer["job"],
                     site_id=site_id,
@@ -179,6 +197,7 @@ class IngestionService:
             "jobs_new": created,
             "jobs_duplicate": duplicates,
             "jobs_skipped": jobs_skipped,
+            "detalles_omitidos": detalles_omitidos,
         }
 
     @classmethod
@@ -247,6 +266,7 @@ class IngestionService:
                     "source_url": source_url,
                     "raw_payload": raw_payload,
                     "source_updated_at": source_updated_at,
+                    "sin_detalle": offer.get("sin_detalle") is True,
                     "content_hash": hashlib.sha256(
                         serialized.encode("utf-8")
                     ).hexdigest(),

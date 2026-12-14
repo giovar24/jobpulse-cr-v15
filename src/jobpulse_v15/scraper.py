@@ -11,6 +11,11 @@ Es la pieza de dominio que permite **lanzar un barrido desde la interfaz**:
   (``user_job_state.skip_automatic``);
 - abre Brave **solo si hace falta** y lo cierra **solo si esta corrida lo
   abrió** (O7.2): el Brave del usuario nunca se toca;
+- comprueba el CDP **antes de cada sitio de navegador** y lo reabre si murió a
+  mitad del barrido; si el error de un sitio es la muerte del navegador, el
+  sitio se reintenta UNA vez (2026-12-14);
+- puede hacer una **pasada de recuperación** al final para los sitios que
+  quedaron en ``error``, tras una espera configurable (2026-12-14);
 - registra cada corrida en ``source_runs`` vía ``IngestionService``.
 
 REGLA: el llamador debe estar FUERA de un event loop (``fetch_and_import``
@@ -19,6 +24,7 @@ usa ``asyncio.run``). Desde la UI se ejecuta en un hilo.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import os
 from pathlib import Path
 import time
 from typing import Any, Callable, Iterable, Sequence
@@ -40,6 +46,12 @@ FETCHERS: dict[str, str] = {
     "workable": "jobpulse_v15.workable:WorkableFetcher",
     "workday": "jobpulse_v15.workday:WorkdayFetcher",
 }
+
+# Plataformas cuyos fetchers necesitan Brave/CDP. Copia local de
+# `browser_manager.PLATAFORMAS_NAVEGADOR` para NO importar Playwright al cargar
+# este modulo (lo importan la UI, el pipeline y los tests). Un test comprueba
+# que las dos listas no se separen.
+PLATAFORMAS_NAVEGADOR = frozenset({"ane", "indeed", "linkedin", "elempleo"})
 
 # Estados posibles de un sitio dentro del barrido.
 ESTADO_OK = "ok"
@@ -67,6 +79,34 @@ CORTACIRCUITOS_429 = 3
 # ademas honra `Retry-After` (Workday) y su propio `request_delay`.
 PAUSA_MISMA_PLATAFORMA = 15.0
 
+# Pasada de recuperacion (2026-12-14): tras el barrido, los sitios que quedaron
+# en error se reintentan UNA vez. `ESPERA_RECUPERACION` es la espera previa: el
+# 429 castiga la IP y necesita enfriarse (el pipeline usa ~900 s;
+# `JOBPULSE_RECUPERACION_ESPERA` lo configura, 0 la desactiva). En la libreria
+# el valor por defecto es 0 = sin pasada (tests y CLI no esperan 15 min).
+ESPERA_RECUPERACION = 0.0
+
+# Dias durante los que el DETALLE ya bajado de un aviso se considera vigente.
+# Medido 2026-12-14: de 204 detalles pedidos en el barrido del 2026-12-12, 181
+# eran de avisos ya conocidos; ese volumen es lo que dispara el 429 de Workday
+# (por IP). Dentro de la ventana el sitio emite una oferta minima del listado y
+# la ingesta solo refresca `last_seen_at`. Se puede ajustar por sitio con
+# `site_config["dias_detalle_conocido"]` (0 = pedir el detalle siempre).
+DIAS_DETALLE_CONOCIDO = 7
+
+# Señales (en minusculas) de que el error del fetcher fue la MUERTE del
+# navegador, no un fallo del sitio. Solo entonces se reabre y se reintenta:
+# reintentar un 429 o un error del tablero solo golpea mas la IP.
+_SENALES_NAVEGADOR_CAIDO = (
+    "econnrefused",
+    "connect_over_cdp",
+    "connection refused",
+    "target closed",
+    "browser has been closed",
+    "browser closed",
+    "websocket",
+)
+
 
 @dataclass(frozen=True)
 class Progreso:
@@ -91,6 +131,8 @@ class ResultadoSitio:
     jobs_new: int = 0
     jobs_duplicate: int = 0
     jobs_skipped: int = 0
+    # Avisos conocidos cuyo DETALLE no se volvio a pedir (Workday, 2026-12-14).
+    detalles_omitidos: int = 0
     mensaje: str = ""
 
 
@@ -118,6 +160,11 @@ class ResumenBarrido:
     @property
     def jobs_skipped(self) -> int:
         return sum(r.jobs_skipped for r in self.resultados)
+
+    @property
+    def detalles_omitidos(self) -> int:
+        """Avisos conocidos que se refrescaron sin volver a bajar el detalle."""
+        return sum(r.detalles_omitidos for r in self.resultados)
 
     @property
     def errores(self) -> int:
@@ -166,6 +213,8 @@ def ejecutar_barrido(
     should_stop: Callable[[], bool] | None = None,
     pausa_entre_sitios: float = PAUSA_MISMA_PLATAFORMA,
     cortacircuitos_429: int = CORTACIRCUITOS_429,
+    espera_recuperacion: float = ESPERA_RECUPERACION,
+    dias_detalle_conocido: int = DIAS_DETALLE_CONOCIDO,
 ) -> ResumenBarrido:
     """Barre los sitios indicados y devuelve el resumen de la corrida.
 
@@ -186,11 +235,22 @@ def ejecutar_barrido(
       se APLAZAN al final del barrido (se prueban las otras plataformas
       mientras tanto) y, si al retomarlos la IP sigue castigada, se OMITEN sin
       golpearla más. 0 lo desactiva.
+    - ``espera_recuperacion``: segundos de espera antes de la **pasada de
+      recuperación** (2026-12-14). Tras ella se reintentan UNA vez los sitios
+      que quedaron en ``error``; los de una plataforma que vuelve a dar 429 se
+      saltan (la IP ya está castigada). 0 la desactiva (tests); el pipeline y
+      la UI v2 pasan ``espera_recuperacion_configurada()`` (~900 s por
+      defecto).
+    - ``dias_detalle_conocido``: días durante los que el detalle ya bajado de un
+      aviso se considera vigente (solo Workday). Dentro de la ventana el sitio
+      emite una oferta mínima del listado y la ingesta solo refresca
+      ``last_seen_at``: no se pide el detalle y el 429 por IP no se dispara.
+      Cada sitio puede sobreescribirlo con
+      ``site_config["dias_detalle_conocido"]`` (0 = pedir el detalle siempre).
     """
     from jobpulse_v15.db import Database
     from jobpulse_v15.ingestion import IngestionService
     from jobpulse_v15.repository import Repository
-    from jobpulse_v15.scrape_dispatch import construir_llamada
 
     base = Database(database_path) if database_path else Database()
     base.initialize()
@@ -214,21 +274,15 @@ def ejecutar_barrido(
     resumen = ResumenBarrido()
     total = len(planes)
 
-    # 2) Brave: solo si algún sitio elegido lo necesita (O7.2).
-    manager = None
+    # 2) Brave: bajo demanda (O7.2) y con reapertura si muere a mitad del
+    #    barrido (2026-12-14).
     necesita = any(
-        plataforma in {"ane", "indeed", "linkedin", "elempleo"}
+        plataforma in PLATAFORMAS_NAVEGADOR
         for _sid, plataforma, estado in planes if not estado
     )
+    brave = _BraveDeBarrido(port, on_progress, total)
     if necesita:
-        from jobpulse_v15.browser_manager import asegurar_brave, cdp_vivo
-        if cdp_vivo(port):
-            _avanzar(on_progress, Progreso(0, total, "", "", "aviso",
-                                           f"Brave CDP ya vivo en {port}"))
-        else:
-            manager = asegurar_brave(port)
-            _avanzar(on_progress, Progreso(0, total, "", "", "aviso",
-                                           f"Brave abierto por la UI (CDP {port})"))
+        brave.asegurar()
 
     try:
         plataforma_previa = ""
@@ -276,60 +330,33 @@ def ejecutar_barrido(
                 time.sleep(pausa_entre_sitios)
             plataforma_previa = plataforma
 
-            sitio = repo.get_site(site_id) or {}
-            fetcher = instanciar_fetcher(plataforma)
-            if fetcher is None:
-                resumen.resultados.append(ResultadoSitio(
-                    site_id, plataforma, ESTADO_SIN_FETCHER,
-                    mensaje="No hay adaptador para esta plataforma."))
-                _avanzar(on_progress, Progreso(indice, total, site_id,
-                                               plataforma, "error",
-                                               "Sin adaptador para la plataforma"))
-                continue
+            if plataforma in PLATAFORMAS_NAVEGADOR:
+                # 2026-12-14: el navegador puede morir a mitad del barrido. Se
+                # comprueba el CDP antes de CADA sitio de navegador y se
+                # reabre si murio (medido 2026-12-12 en `indeed-cr`).
+                brave.asegurar(indice=indice, site_id=site_id,
+                               plataforma=plataforma)
 
-            config = sitio.get("site_config") or {}
-            paginas = int(config.get("pages", pages) or pages)
-            omitidos = repo.list_skipped_source_job_ids(site_id)
-            llamada = construir_llamada(
-                plataforma, fetcher, sitio, pages=paginas, port=port,
-                dias=dias, skip_source_job_ids=omitidos,
+            resultado = _ejecutar_sitio(
+                service=service,
+                repo=repo,
+                site_id=site_id,
+                plataforma=plataforma,
+                pages=pages,
+                port=port,
+                dias=dias,
+                dias_detalle_conocido=dias_detalle_conocido,
+                es_navegador=plataforma in PLATAFORMAS_NAVEGADOR,
+                brave=brave,
+                indice=indice,
+                total=total,
+                on_progress=on_progress,
             )
-            _avanzar(on_progress, Progreso(indice, total, site_id, plataforma,
-                                           "inicio", f"{paginas} pág."))
-            resultado: ResultadoSitio
-            try:
-                crudo = service.fetch_and_import(
-                    site_id, llamada, run_kind=plataforma)
-            except Exception as exc:  # noqa: BLE001 - un sitio no tumba la corrida
-                resultado = ResultadoSitio(
-                    site_id, plataforma, ESTADO_ERROR,
-                    mensaje=f"{type(exc).__name__}: {exc}")
-            else:
-                resultado = ResultadoSitio(
-                    site_id,
-                    plataforma,
-                    ESTADO_OK,
-                    jobs_found=int(crudo.get("jobs_found", 0) or 0),
-                    jobs_new=int(crudo.get("jobs_new", 0) or 0),
-                    jobs_duplicate=int(crudo.get("jobs_duplicate", 0) or 0),
-                    jobs_skipped=int(crudo.get("jobs_skipped", 0) or 0),
-                )
-                if crudo.get("requires_login"):
-                    # El sitio pide sesion: no es un error ni un sitio roto.
-                    resultado = ResultadoSitio(
-                        site_id,
-                        plataforma,
-                        ESTADO_REQUIERE_LOGIN,
-                        mensaje=str(crudo.get("mensaje") or
-                                    "El sitio exige iniciar sesion."),
-                    )
             resumen.resultados.append(resultado)
             _avanzar(on_progress, Progreso(
                 indice, total, site_id, plataforma,
                 "fin" if resultado.estado != ESTADO_ERROR else "error",
-                f"{resultado.jobs_found} encontradas · {resultado.jobs_new} nuevas"
-                if resultado.estado == ESTADO_OK
-                else resultado.mensaje,
+                _mensaje_resultado(resultado),
             ))
 
             if not cortacircuitos_429:
@@ -371,14 +398,337 @@ def ejecutar_barrido(
                     f"IP sigue castigada en {plataforma}: los sitios que "
                     "faltan no se golpean en esta corrida.",
                 ))
+
+        # 3) Pasada de recuperacion (2026-12-14): el 429 castiga la IP y suele
+        #    soltarse con el tiempo. Los sitios en error se reintentan UNA vez
+        #    tras la espera; si la plataforma vuelve a dar 429 se abandona.
+        if espera_recuperacion > 0 and not resumen.cancelado:
+            en_error = [
+                r for r in resumen.resultados
+                if r.estado == ESTADO_ERROR and r.plataforma not in abandonadas
+            ]
+            if en_error:
+                _avanzar(on_progress, Progreso(
+                    indice, total, "", "", "aviso",
+                    f"Recuperacion: {len(en_error)} sitio(s) en error; se "
+                    f"espera {espera_recuperacion:.0f}s antes de reintentar."))
+                if not _esperar_recuperacion(espera_recuperacion, should_stop):
+                    resumen.cancelado = True
+                else:
+                    plataforma_recuperacion = ""
+                    for anterior in en_error:
+                        if should_stop is not None and should_stop():
+                            resumen.cancelado = True
+                            break
+                        if anterior.plataforma in abandonadas:
+                            continue
+                        if (
+                            pausa_entre_sitios > 0
+                            and anterior.plataforma == plataforma_recuperacion
+                        ):
+                            time.sleep(pausa_entre_sitios)
+                        plataforma_recuperacion = anterior.plataforma
+                        if anterior.plataforma in PLATAFORMAS_NAVEGADOR:
+                            brave.asegurar(
+                                indice=indice, site_id=anterior.site_id,
+                                plataforma=anterior.plataforma,
+                                reapertura=True)
+                        nuevo = _ejecutar_sitio(
+                            service=service,
+                            repo=repo,
+                            site_id=anterior.site_id,
+                            plataforma=anterior.plataforma,
+                            pages=pages,
+                            port=port,
+                            dias=dias,
+                            dias_detalle_conocido=dias_detalle_conocido,
+                            es_navegador=(
+                                anterior.plataforma in PLATAFORMAS_NAVEGADOR
+                            ),
+                            brave=brave,
+                            indice=indice,
+                            total=total,
+                            on_progress=on_progress,
+                        )
+                        # Se SUSTITUYE el resultado anterior (mismo sitio, no
+                        # una fila nueva del resumen).
+                        for pos, previo in enumerate(resumen.resultados):
+                            if previo is anterior:
+                                resumen.resultados[pos] = nuevo
+                                break
+                        if (
+                            nuevo.estado == ESTADO_ERROR
+                            and "429" in nuevo.mensaje
+                        ):
+                            abandonadas.add(anterior.plataforma)
+                            _avanzar(on_progress, Progreso(
+                                indice, total, anterior.site_id,
+                                anterior.plataforma, "aviso",
+                                "429 en la recuperacion: la IP sigue "
+                                f"castigada en {anterior.plataforma}; no se "
+                                "golpea mas en esta corrida."))
+                        _avanzar(on_progress, Progreso(
+                            indice, total, anterior.site_id,
+                            anterior.plataforma,
+                            "fin" if nuevo.estado != ESTADO_ERROR else "error",
+                            _mensaje_resultado(nuevo)))
     finally:
         # O7.2: solo se cierra el Brave que ESTA corrida abrió.
-        if manager is not None:
-            try:
-                manager.stop_brave_sync()
-            except Exception:  # noqa: BLE001
-                pass
+        brave.cerrar()
     return resumen
+
+
+def espera_recuperacion_configurada() -> float:
+    """Segundos de espera antes de la pasada de recuperación del barrido.
+
+    ``JOBPULSE_RECUPERACION_ESPERA`` la configura; **0 la desactiva** y sin
+    valor se usa 900 s (15 min). El 429 de Workday castiga la **IP** y suele
+    soltarse en minutos: reintentar en caliente solo alarga el castigo. Se
+    acota a 2 h para que un valor absurdo no deje el barrido "colgado".
+    Fuente única de la configuración para el pipeline y la UI v2.
+    """
+    valor = os.getenv("JOBPULSE_RECUPERACION_ESPERA")
+    if valor is None or not valor.strip():
+        return 900.0
+    try:
+        espera = float(valor)
+    except ValueError:
+        return 900.0
+    if espera <= 0:
+        return 0.0
+    return min(espera, 7200.0)
+
+
+def detalles_conocidos_workday(
+    repo: Any,
+    site_id: str,
+    *,
+    dias: int = DIAS_DETALLE_CONOCIDO,
+) -> set[str]:
+    """Identidades de origen cuyo detalle está vigente: NO se vuelve a pedir.
+
+    La ventana sale de ``site_config["dias_detalle_conocido"]`` del sitio o de
+    ``dias``. **0 (o negativo) desactiva la omisión**: se pide el detalle de
+    todos (útil para una revisión manual a fondo). Fuente única de la regla
+    para el barrido y para el CLI ``scrape workday``.
+    """
+    sitio = repo.get_site(site_id) or {}
+    config = sitio.get("site_config") or {}
+    ventana = config.get("dias_detalle_conocido", dias)
+    try:
+        ventana = int(ventana)
+    except (TypeError, ValueError):
+        ventana = dias
+    if ventana <= 0:
+        return set()
+    return repo.list_source_job_ids_con_detalle_reciente(
+        site_id, dias=ventana)
+
+
+def _ejecutar_sitio(
+    *,
+    service: Any,
+    repo: Any,
+    site_id: str,
+    plataforma: str,
+    pages: int,
+    port: int,
+    dias: int,
+    dias_detalle_conocido: int,
+    es_navegador: bool,
+    brave: "_BraveDeBarrido",
+    indice: int,
+    total: int,
+    on_progress: Callable[[Progreso], None] | None,
+) -> ResultadoSitio:
+    """Ejecuta UN sitio (fetch + ingesta) y devuelve su resultado.
+
+    Si el error es la MUERTE del navegador (no un fallo del sitio ni un 429),
+    reabre Brave y reintenta UNA vez con un fetcher NUEVO: el que falló pudo
+    quedar con la página/contexto muerto encima. La ingesta del primer intento
+    queda como una corrida fallida más del sitio (auditable).
+    """
+    from jobpulse_v15.scrape_dispatch import construir_llamada
+
+    sitio = repo.get_site(site_id) or {}
+    fetcher = instanciar_fetcher(plataforma)
+    if fetcher is None:
+        _avanzar(on_progress, Progreso(indice, total, site_id, plataforma,
+                                       "error",
+                                       "Sin adaptador para la plataforma"))
+        return ResultadoSitio(
+            site_id, plataforma, ESTADO_SIN_FETCHER,
+            mensaje="No hay adaptador para esta plataforma.")
+
+    config = sitio.get("site_config") or {}
+    paginas = int(config.get("pages", pages) or pages)
+    omitidos = repo.list_skipped_source_job_ids(site_id)
+    detalles: set[str] | None = None
+    if plataforma == "workday":
+        # Avisos ya conocidos: no se vuelve a pedir su detalle hasta que pase
+        # la ventana (el 429 de Workday es por IP y los detalles repetidos
+        # eran el 90 % del trafico medido el 2026-12-14).
+        detalles = detalles_conocidos_workday(
+            repo, site_id, dias=dias_detalle_conocido)
+    llamada = construir_llamada(
+        plataforma, fetcher, sitio, pages=paginas, port=port,
+        dias=dias, skip_source_job_ids=omitidos,
+        detalles_omitidos=detalles,
+    )
+    _avanzar(on_progress, Progreso(indice, total, site_id, plataforma,
+                                   "inicio", f"{paginas} pág."))
+    try:
+        crudo = service.fetch_and_import(site_id, llamada, run_kind=plataforma)
+    except Exception as exc:  # noqa: BLE001 - un sitio no tumba la corrida
+        if not es_navegador or not _parece_muerte_navegador(str(exc)):
+            return ResultadoSitio(
+                site_id, plataforma, ESTADO_ERROR,
+                mensaje=f"{type(exc).__name__}: {exc}")
+        _avanzar(on_progress, Progreso(
+            indice, total, site_id, plataforma, "aviso",
+            "El navegador murio durante el sitio: se reabre y se reintenta "
+            "una vez."))
+        brave.asegurar(indice=indice, site_id=site_id,
+                       plataforma=plataforma, reapertura=True)
+        fetcher = instanciar_fetcher(plataforma) or fetcher
+        llamada = construir_llamada(
+            plataforma, fetcher, sitio, pages=paginas, port=port,
+            dias=dias, skip_source_job_ids=omitidos,
+            detalles_omitidos=detalles,
+        )
+        _avanzar(on_progress, Progreso(indice, total, site_id, plataforma,
+                                       "inicio",
+                                       f"reintento · {paginas} pág."))
+        try:
+            crudo = service.fetch_and_import(
+                site_id, llamada, run_kind=plataforma)
+        except Exception as exc_reintento:  # noqa: BLE001
+            return ResultadoSitio(
+                site_id, plataforma, ESTADO_ERROR,
+                mensaje=f"{type(exc_reintento).__name__}: {exc_reintento}")
+
+    resultado = ResultadoSitio(
+        site_id,
+        plataforma,
+        ESTADO_OK,
+        jobs_found=int(crudo.get("jobs_found", 0) or 0),
+        jobs_new=int(crudo.get("jobs_new", 0) or 0),
+        jobs_duplicate=int(crudo.get("jobs_duplicate", 0) or 0),
+        jobs_skipped=int(crudo.get("jobs_skipped", 0) or 0),
+        detalles_omitidos=int(crudo.get("detalles_omitidos", 0) or 0),
+    )
+    if crudo.get("requires_login"):
+        # El sitio pide sesion: no es un error ni un sitio roto.
+        resultado = ResultadoSitio(
+            site_id,
+            plataforma,
+            ESTADO_REQUIERE_LOGIN,
+            mensaje=str(crudo.get("mensaje") or
+                        "El sitio exige iniciar sesion."),
+        )
+    return resultado
+
+
+class _BraveDeBarrido:
+    """Brave de la corrida: abre bajo demanda y cierra SOLO lo que abrió.
+
+    Antes se abría una vez por barrido; si el navegador moría a mitad (medido
+    2026-12-12: ``indeed-cr`` falló con ``connect_over_cdp: ECONNREFUSED``),
+    todos los sitios de navegador que venían después fallaban. Ahora se
+    comprueba ``cdp_vivo`` antes de cada sitio de navegador y se reabre si
+    murió. Un navegador que ya estaba arriba (el del usuario o del launcher)
+    no se toca ni se cierra (O7.2).
+    """
+
+    def __init__(
+        self,
+        port: int,
+        on_progress: Callable[[Progreso], None] | None,
+        total: int,
+    ) -> None:
+        self.port = int(port)
+        self.manager: Any = None
+        self._on_progress = on_progress
+        self._total = total
+        self._primera = True
+
+    def asegurar(
+        self,
+        *,
+        indice: int = 0,
+        site_id: str = "",
+        plataforma: str = "",
+        reapertura: bool = False,
+    ) -> None:
+        """Garantiza CDP vivo; lo abre (o reabre) si no lo está."""
+        from jobpulse_v15.browser_manager import asegurar_brave, cdp_vivo
+
+        if cdp_vivo(self.port):
+            if self._primera:
+                _avanzar(self._on_progress, Progreso(
+                    indice, self._total, "", "", "aviso",
+                    f"Brave CDP ya vivo en {self.port}"))
+            self._primera = False
+            return
+        # El manager anterior, si lo había, apunta a un proceso muerto: no hay
+        # nada que cerrar de él.
+        self.manager = asegurar_brave(self.port)
+        mensaje = (
+            "Brave reabierto tras la caida del navegador"
+            if reapertura else
+            f"Brave abierto por el barrido (CDP {self.port})"
+        )
+        _avanzar(self._on_progress, Progreso(
+            indice, self._total, site_id, plataforma, "aviso", mensaje))
+        self._primera = False
+
+    def cerrar(self) -> None:
+        """Cierra el Brave que ESTA corrida abrió (nunca uno ajeno)."""
+        if self.manager is None:
+            return
+        try:
+            self.manager.stop_brave_sync()
+        except Exception:  # noqa: BLE001
+            pass
+        self.manager = None
+
+
+def _parece_muerte_navegador(mensaje: str) -> bool:
+    """True si el error del fetcher huele a navegador caído, no a sitio roto."""
+    texto = (mensaje or "").casefold()
+    return any(senal in texto for senal in _SENALES_NAVEGADOR_CAIDO)
+
+
+def _esperar_recuperacion(
+    segundos: float,
+    should_stop: Callable[[], bool] | None,
+    *,
+    tramo: float = 5.0,
+) -> bool:
+    """Espera la recuperación en tramos cortos para poder cancelar.
+
+    Devuelve ``False`` si ``should_stop`` pidió parar durante la espera (el
+    barrido queda cancelado y NO se hace la pasada de recuperación).
+    """
+    restante = float(segundos)
+    while restante > 0:
+        if should_stop is not None and should_stop():
+            return False
+        pausa = min(tramo, restante)
+        time.sleep(pausa)
+        restante -= pausa
+    return True
+
+
+def _mensaje_resultado(resultado: ResultadoSitio) -> str:
+    if resultado.estado != ESTADO_OK:
+        return resultado.mensaje
+    mensaje = (f"{resultado.jobs_found} encontradas · "
+               f"{resultado.jobs_new} nuevas")
+    if resultado.detalles_omitidos:
+        mensaje += f" · {resultado.detalles_omitidos} detalles omitidos"
+    return mensaje
+
 
 
 def _avanzar(on_progress: Callable[[Progreso], None] | None,

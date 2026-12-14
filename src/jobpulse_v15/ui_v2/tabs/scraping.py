@@ -347,6 +347,9 @@ class ScrapingTab(BaseTab):
                 database_path=ruta_db,
                 on_progress=self._progreso,
                 should_stop=self._cancelar.is_set,
+                # 2026-12-14: tras los errores el barrido espera y reintenta
+                # una vez (JOBPULSE_RECUPERACION_ESPERA; 0 lo desactiva).
+                espera_recuperacion=scraper.espera_recuperacion_configurada(),
             )
             self._programar(lambda: self._final(resumen))
 
@@ -383,6 +386,11 @@ class ScrapingTab(BaseTab):
         self._estado(texto)
         self._log(f"— {texto} Encontradas: {resumen.jobs_found} · "
                   f"Nuevas: {resumen.jobs_new} · Duplicadas: {resumen.jobs_duplicate}")
+        if resumen.detalles_omitidos:
+            # 2026-12-14: avisos ya conocidos cuyo detalle NO se volvio a pedir
+            # (solo Workday); se refresca su "visto" sin gastar el cupo de IP.
+            self._log("— Avisos ya conocidos sin volver a pedir su detalle: %d"
+                      % resumen.detalles_omitidos)
         # 2026-12-12: cortacircuitos de 429 (el cupo es por IP, no por tenant).
         if resumen.aplazadas:
             self._log(

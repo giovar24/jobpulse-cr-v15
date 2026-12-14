@@ -35,7 +35,8 @@ class TestConstruirLlamada(unittest.TestCase):
 
     def _llama(self, platform, **kwargs):
         llamada = construir_llamada(
-            platform, self.fetcher, self.site, pages=3, port=9222, dias=30
+            platform, self.fetcher, self.site, pages=3, port=9222, dias=30,
+            **kwargs,
         )
         return llamada()
 
@@ -84,6 +85,18 @@ class TestConstruirLlamada(unittest.TestCase):
     def test_la_llamada_no_toma_argumentos(self):
         llamada = construir_llamada("workday", self.fetcher, self.site)
         self.assertEqual(llamada(), ["oferta"])
+
+    def test_el_dispatcher_pasa_los_detalles_conocidos_solo_a_workday(self):
+        self._llama("workday", detalles_omitidos=["JR1234567"])
+        args, kwargs = self.fetcher.llamadas[0]
+        self.assertEqual(kwargs["detalles_omitidos"], frozenset({"JR1234567"}))
+        for platform in ("ane", "indeed", "linkedin", "elempleo", "workable",
+                         "greenhouse", "harvie"):
+            with self.subTest(platform=platform):
+                self.fetcher.llamadas.clear()
+                self._llama(platform, detalles_omitidos=["JR1234567"])
+                _, kwargs = self.fetcher.llamadas[0]
+                self.assertNotIn("detalles_omitidos", kwargs)
 
     def test_plataformas_de_navegador(self):
         self.assertEqual(

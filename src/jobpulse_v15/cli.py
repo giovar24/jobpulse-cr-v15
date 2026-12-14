@@ -44,6 +44,7 @@ from jobpulse_v15.ubicaciones_cr import (
     resolver_direccion,
 )
 from jobpulse_v15.browser_manager import puerto_cdp_configurado
+from jobpulse_v15.scraper import detalles_conocidos_workday
 from jobpulse_v15.credenciales import (
     lista_sitios_login, resumen, faltantes,
     upsert_credencial, borrar_credencial, credencial,
@@ -2253,6 +2254,9 @@ def main() -> int:
                                 skip_source_job_ids=(
                                     repository.list_skipped_source_job_ids(args.site)
                                 ),
+                                detalles_omitidos=detalles_conocidos_workday(
+                                    repository, args.site
+                                ),
                             ),
                             run_kind="workday",
                         )
@@ -2289,6 +2293,11 @@ def main() -> int:
                                     skip_source_job_ids=(
                                         repository.list_skipped_source_job_ids(
                                             site_id
+                                        )
+                                    ),
+                                    detalles_omitidos=(
+                                        detalles_conocidos_workday(
+                                            repository, site_id
                                         )
                                     ),
                                 ),

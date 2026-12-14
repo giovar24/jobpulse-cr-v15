@@ -18,6 +18,7 @@ REGLAS DURAS que estos tests fijan:
 6. la evidencia se genera y verifica sin subprocess.
 """
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -146,6 +147,57 @@ class TestContrato(Base):
         linea = pipeline.resumen_linea(resultado)
         self.assertIn("PIPELINE:", linea)
         self.assertIn("paso5=", linea)
+
+
+class TestScrapeRecuperacion(Base):
+    """2026-12-14: recuperacion del barrido y detalles omitidos de Workday."""
+
+    def test_la_espera_de_recuperacion_se_configura_por_entorno(self):
+        from jobpulse_v15 import scraper
+
+        with patch.dict("os.environ", {}, clear=False):
+            os.environ.pop("JOBPULSE_RECUPERACION_ESPERA", None)
+            self.assertEqual(scraper.espera_recuperacion_configurada(), 900.0)
+            for valor, esperado in (
+                ("0", 0.0),
+                ("-5", 0.0),
+                ("basura", 900.0),
+                ("   ", 900.0),
+                ("30", 30.0),
+                ("999999", 7200.0),
+            ):
+                with self.subTest(valor=valor):
+                    os.environ["JOBPULSE_RECUPERACION_ESPERA"] = valor
+                    self.assertEqual(
+                        scraper.espera_recuperacion_configurada(), esperado
+                    )
+
+    def test_la_etapa_scrape_reporta_los_detalles_omitidos(self):
+        from jobpulse_v15 import scraper
+
+        resumen = scraper.ResumenBarrido(resultados=[
+            scraper.ResultadoSitio(
+                "sitio", "workday", scraper.ESTADO_OK,
+                jobs_found=4, jobs_new=0, jobs_duplicate=3,
+                detalles_omitidos=2,
+            ),
+        ])
+        with patch.dict("os.environ", {"JOBPULSE_RECUPERACION_ESPERA": "0"}):
+            with patch.object(
+                scraper, "ejecutar_barrido", return_value=resumen
+            ) as barrido:
+                resultado = pipeline.ejecutar(
+                    self.repository,
+                    etapas=("scrape",),
+                    sites=["sitio"],
+                    db_path=self.db_path,
+                )
+
+        self.assertEqual(barrido.call_args.kwargs["espera_recuperacion"], 0.0)
+        etapa = resultado["etapas"]["scrape"]
+        self.assertTrue(etapa["ok"])
+        self.assertEqual(etapa["detalles_omitidos"], 2)
+        self.assertEqual(etapa["por_sitio"][0]["detalles_omitidos"], 2)
 
 
 class TestMetricas(Base):

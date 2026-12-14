@@ -1278,6 +1278,81 @@ class Repository:
             ).fetchall()
         return {str(row["source_job_id"]) for row in rows}
 
+    def list_source_job_ids_con_detalle_reciente(
+        self, site_id: str, *, dias: int
+    ) -> set[str]:
+        """Identidades de origen cuyo detalle COMPLETO se bajo hace menos de N dias.
+
+        La usa el barrido de Workday para **no volver a pedir el detalle** de
+        los avisos que ya estan en la BD (medido 2026-12-14: de 204 detalles
+        pedidos en el barrido del 2026-12-12, **181 eran de avisos ya
+        conocidos**; ese volumen es lo que dispara el 429 por IP).
+
+        La marca es ``source_job_memory.last_seen_at``: ``save_job`` la
+        actualiza SOLO cuando recibe una oferta COMPLETA, y el toque de "visto
+        sin detalle" (``touch_source_record``) **no** la toca. Asi cada aviso
+        se refresca cuando pasan ``dias``, aunque el listado lo siga mostrando.
+        """
+        self._required_text(site_id, "site_id")
+        if isinstance(dias, bool) or not isinstance(dias, int) or dias < 1:
+            raise ValueError("dias debe ser un entero mayor que cero.")
+        with self.database.connection() as connection:
+            site = connection.execute(
+                "SELECT 1 FROM source_sites WHERE site_id = ?",
+                (site_id.strip(),),
+            ).fetchone()
+            if site is None:
+                raise ValueError(f"No existe el sitio {site_id!r}.")
+            rows = connection.execute(
+                """
+                SELECT source_job_id
+                FROM source_job_memory
+                WHERE site_id = ? AND last_seen_at >= datetime('now', ?)
+                """,
+                (site_id.strip(), f"-{dias} days"),
+            ).fetchall()
+        return {str(row["source_job_id"]) for row in rows}
+
+    def touch_source_record(self, site_id: str, source_job_id: str) -> bool:
+        """Marca un aviso como VISTO sin volver a guardar su contenido.
+
+        Actualiza ``job_source_records.last_seen_at`` y ``jobs.last_seen_at``
+        (lo que mira el ciclo de vida) pero **no** ``jobs.updated_at`` ni
+        ningun campo del aviso: una oferta minima del listado no puede pisar
+        el texto que ya se bajo con su detalle.
+
+        Devuelve ``False`` si la identidad de origen no existe; el llamador
+        debe guardar la oferta completa en ese caso.
+        """
+        self._required_text(site_id, "site_id")
+        self._required_text(source_job_id, "source_job_id")
+        with self.database.connection() as connection:
+            fila = connection.execute(
+                """
+                SELECT job_id FROM job_source_records
+                WHERE site_id = ? AND source_job_id = ?
+                """,
+                (site_id.strip(), source_job_id.strip()),
+            ).fetchone()
+            if fila is None:
+                return False
+            connection.execute(
+                """
+                UPDATE job_source_records
+                SET last_seen_at = CURRENT_TIMESTAMP
+                WHERE site_id = ? AND source_job_id = ?
+                """,
+                (site_id.strip(), source_job_id.strip()),
+            )
+            connection.execute(
+                """
+                UPDATE jobs SET last_seen_at = CURRENT_TIMESTAMP
+                WHERE job_id = ?
+                """,
+                (fila["job_id"],),
+            )
+        return True
+
     def list_source_records(
         self, site_id: str, *, limit: int | None = None
     ) -> list[dict[str, Any]]:

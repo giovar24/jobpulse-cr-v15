@@ -37,6 +37,7 @@ def construir_llamada(
     port: int = 9222,
     dias: int = 30,
     skip_source_job_ids: Sequence[str] | None = None,
+    detalles_omitidos: Sequence[str] | None = None,
 ) -> Callable[[], Any]:
     """Devuelve un ``lambda`` sin argumentos que trae las ofertas del sitio.
 
@@ -48,8 +49,18 @@ def construir_llamada(
     a mano (``user_job_state.skip_automatic``): no se vuelven a ofrecer. TODOS
     los fetchers lo aceptan, asi que se pasa siempre (el CLI ya lo hacia; el
     dispatcher se quedaba sin el y re-procesaba lo descartado).
+
+    ``detalles_omitidos`` son los avisos YA conocidos cuyo detalle no hace
+    falta volver a pedir (solo Workday, 2026-12-14): el fetcher devuelve una
+    oferta minima del listado y la ingesta solo refresca ``last_seen_at``.
     """
     omitidos = frozenset(skip_source_job_ids or ())
+    if platform_id == "workday":
+        sin_detalle = frozenset(detalles_omitidos or ())
+        return lambda: fetcher.fetch(
+            site, pages=pages, skip_source_job_ids=omitidos,
+            detalles_omitidos=sin_detalle,
+        )
     if platform_id == "ane":
         return lambda: fetcher.fetch(
             site, pages=pages, port=port, dias=dias,

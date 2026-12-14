@@ -55,6 +55,21 @@ class FetcherPorSitio:
         return []
 
 
+class FetcherQueFallaYLuegoResponde:
+    """Fetcher falso: falla las primeras N llamadas y luego devuelve la oferta."""
+
+    def __init__(self, fallas=1, error=None):
+        self.fallas = fallas
+        self.error = error or RuntimeError("boom")
+        self.llamadas: list[str] = []
+
+    def fetch(self, site, **_kwargs):
+        self.llamadas.append(site["site_id"])
+        if len(self.llamadas) <= self.fallas:
+            raise self.error
+        return [_oferta("REQ-1")]
+
+
 def _oferta(source_job_id: str, titulo: str = "Puesto de prueba") -> dict:
     return {
         "source_job_id": source_job_id,
@@ -243,6 +258,176 @@ class TestEjecutarBarrido(unittest.TestCase):
             ids, fetcher=fetcher, cortacircuitos_429=0)
         self.assertEqual(fetcher.llamadas, ids)
         self.assertEqual(resumen.omitidos_429, 0)
+
+    # -- 2026-12-14: navegador que muere + pasada de recuperacion ----------
+    def _registrar_navegador(self, cuantos: int = 1) -> list[str]:
+        self.repository.register_platform("indeed", "Indeed", "browser")
+        ids = []
+        for n in range(1, cuantos + 1):
+            site_id = "indeed-cr" if n == 1 else f"indeed-cr-{n}"
+            self.repository.register_site(
+                site_id, "indeed", f"Indeed CR {n}",
+                f"https://cr{n}.indeed.test",
+            )
+            ids.append(site_id)
+        return ids
+
+    def test_reconecta_brave_si_murio_entre_sitios(self):
+        """Si el CDP ya no responde, se reabre antes del siguiente sitio."""
+        ids = self._registrar_navegador(2)
+        managers = [unittest.mock.MagicMock(), unittest.mock.MagicMock()]
+        with unittest.mock.patch(
+            "jobpulse_v15.browser_manager.cdp_vivo",
+            side_effect=[False, False, True, True],
+        ), unittest.mock.patch(
+            "jobpulse_v15.browser_manager.asegurar_brave",
+            side_effect=managers,
+        ) as asegurar:
+            resumen, _fetcher = self._barrer(ids)
+
+        # Inicio + sitio 1 se abren; el sitio 2 ya lo encuentra vivo.
+        self.assertEqual(asegurar.call_count, 2)
+        self.assertEqual(len(resumen.resultados), 2)
+        self.assertEqual(resumen.sitios_ok, 2)
+        # Solo se cierra el ultimo que esta corrida abrio.
+        managers[-1].stop_brave_sync.assert_called_once()
+        managers[0].stop_brave_sync.assert_not_called()
+
+    def test_no_toca_el_brave_ajeno(self):
+        """O7.2: si el CDP ya estaba vivo, no se abre ni se cierra nada."""
+        ids = self._registrar_navegador(1)
+        with unittest.mock.patch(
+            "jobpulse_v15.browser_manager.cdp_vivo", return_value=True
+        ), unittest.mock.patch(
+            "jobpulse_v15.browser_manager.asegurar_brave"
+        ) as asegurar:
+            self._barrer(ids)
+        asegurar.assert_not_called()
+
+    def test_reintenta_una_vez_si_el_error_es_la_muerte_del_navegador(self):
+        """Medido 2026-12-12: `indeed-cr` perdio el barrido por un Brave muerto."""
+        ids = self._registrar_navegador(1)
+        fetcher = FetcherQueFallaYLuegoResponde(
+            fallas=1,
+            error=RuntimeError(
+                "BrowserType.connect_over_cdp: connect ECONNREFUSED ::1:9222"),
+        )
+        with unittest.mock.patch(
+            "jobpulse_v15.browser_manager.cdp_vivo", return_value=False
+        ), unittest.mock.patch(
+            "jobpulse_v15.browser_manager.asegurar_brave"
+        ) as asegurar:
+            resumen, _fetcher = self._barrer(ids, fetcher=fetcher)
+
+        self.assertEqual(len(fetcher.llamadas), 2)
+        self.assertEqual(resumen.resultados[0].estado, scraper.ESTADO_OK)
+        self.assertEqual(resumen.jobs_new, 1)
+        # Inicio + antes del sitio + reintento.
+        self.assertEqual(asegurar.call_count, 3)
+
+    def test_el_reintento_por_navegador_es_uno_solo(self):
+        ids = self._registrar_navegador(1)
+        fetcher = FetcherFalso(error=RuntimeError("Target closed"))
+        with unittest.mock.patch(
+            "jobpulse_v15.browser_manager.cdp_vivo", return_value=True
+        ):
+            resumen, _fetcher = self._barrer(ids, fetcher=fetcher)
+        self.assertEqual(len(fetcher.llamadas), 2)
+        self.assertEqual(resumen.resultados[0].estado, scraper.ESTADO_ERROR)
+
+    def test_un_error_que_no_es_del_navegador_no_se_reintenta(self):
+        ids = self._registrar_navegador(1)
+        fetcher = FetcherFalso(error=RuntimeError("boom"))
+        with unittest.mock.patch(
+            "jobpulse_v15.browser_manager.cdp_vivo", return_value=True
+        ):
+            resumen, _fetcher = self._barrer(ids, fetcher=fetcher)
+        self.assertEqual(len(fetcher.llamadas), 1)
+        self.assertEqual(resumen.resultados[0].estado, scraper.ESTADO_ERROR)
+
+    def test_la_pasada_de_recuperacion_reintenta_los_sitios_en_error(self):
+        fetcher = FetcherQueFallaYLuegoResponde(fallas=1)
+        with unittest.mock.patch.object(scraper.time, "sleep") as dormir:
+            resumen, _fetcher = self._barrer(
+                ["intel-cr"], fetcher=fetcher, espera_recuperacion=0.01)
+
+        self.assertEqual(len(fetcher.llamadas), 2)
+        self.assertEqual(len(resumen.resultados), 1)
+        self.assertEqual(resumen.resultados[0].estado, scraper.ESTADO_OK)
+        self.assertEqual(resumen.errores, 0)
+        self.assertEqual(resumen.jobs_new, 1)
+        # La espera se hace en tramos: un solo tramo de 0.01 s.
+        self.assertEqual(dormir.call_args.args[0], 0.01)
+
+    def test_la_recuperacion_respeta_should_stop_durante_la_espera(self):
+        llamadas = {"n": 0}
+
+        def should_stop() -> bool:
+            llamadas["n"] += 1
+            return llamadas["n"] > 1  # el barrido corre; la espera se cancela
+
+        fetcher = FetcherFalso(error=RuntimeError("boom"))
+        resumen, _fetcher = self._barrer(
+            ["intel-cr"], fetcher=fetcher,
+            espera_recuperacion=600, should_stop=should_stop)
+
+        self.assertTrue(resumen.cancelado)
+        self.assertEqual(len(fetcher.llamadas), 1)
+
+    def test_la_recuperacion_abandona_la_plataforma_al_primer_429(self):
+        """Tras la espera, un 429 nuevo significa que la IP sigue castigada."""
+        ids = self._registrar_workdays(2)
+        fetcher = FetcherPorSitio(set(ids))
+        with unittest.mock.patch.object(scraper.time, "sleep"):
+            resumen, _fetcher = self._barrer(
+                ids, fetcher=fetcher, espera_recuperacion=0.01)
+
+        # 2 del barrido + 1 solo reintento (el segundo sitio ya no se golpea).
+        self.assertEqual(fetcher.llamadas, ["intel-cr", "intel-cr-2", "intel-cr"])
+        self.assertEqual(resumen.errores, 2)
+        self.assertEqual(len(resumen.resultados), 2)
+
+    def test_workday_no_pide_el_detalle_de_un_aviso_conocido_reciente(self):
+        self.repository.save_job(
+            {"job_id": "intel-cr:REQ-1", "title": "Puesto conocido"},
+            site_id="intel-cr", source_job_id="REQ-1",
+        )
+        _resumen, fetcher = self._barrer(["intel-cr"])
+        self.assertIn("REQ-1", fetcher.llamadas[0]["detalles_omitidos"])
+
+    def test_la_ventana_de_detalle_conocido_es_configurable(self):
+        self.repository.save_job(
+            {"job_id": "intel-cr:REQ-1", "title": "Puesto conocido"},
+            site_id="intel-cr", source_job_id="REQ-1",
+        )
+        with self.database.connection() as connection:
+            connection.execute(
+                "UPDATE source_job_memory SET last_seen_at = '2020-01-01 00:00:00'"
+            )
+        _resumen, fetcher = self._barrer(
+            ["intel-cr"], dias_detalle_conocido=7)
+        self.assertEqual(
+            set(fetcher.llamadas[0]["detalles_omitidos"]), set())
+        _resumen, fetcher = self._barrer(
+            ["intel-cr"], dias_detalle_conocido=4000)
+        self.assertIn("REQ-1", fetcher.llamadas[0]["detalles_omitidos"])
+
+    def test_una_ventana_cero_pide_el_detalle_de_todos(self):
+        """0 desactiva la omision (revision manual a fondo)."""
+        self.repository.save_job(
+            {"job_id": "intel-cr:REQ-1", "title": "Puesto conocido"},
+            site_id="intel-cr", source_job_id="REQ-1",
+        )
+        _resumen, fetcher = self._barrer(
+            ["intel-cr"], dias_detalle_conocido=0)
+        self.assertEqual(
+            set(fetcher.llamadas[0]["detalles_omitidos"]), set())
+
+    def test_las_plataformas_de_navegador_no_se_separan(self):
+        from jobpulse_v15.browser_manager import (
+            PLATAFORMAS_NAVEGADOR as reales,
+        )
+        self.assertEqual(scraper.PLATAFORMAS_NAVEGADOR, reales)
 
 
 class TestHelpers(unittest.TestCase):

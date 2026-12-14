@@ -234,6 +234,70 @@ class TestWorkdayFetcher(unittest.TestCase):
             self.assertEqual(run["sites"][0]["status"], "ok")
             self.assertEqual(run["sites"][0]["jobs_found"], 1)
 
+    def test_detalles_omitidos_no_piden_el_detalle_y_dejan_oferta_minima(self):
+        """2026-12-14: un aviso YA conocido no vuelve a pedir su detalle.
+
+        Medido: de 204 detalles del barrido del 2026-12-12, 181 eran de avisos
+        ya guardados y ese volumen dispara el 429 por IP de Workday. La oferta
+        minima sale del LISTADO y la ingesta solo refresca `last_seen_at`.
+        """
+        otro = {
+            "title": "Data Engineer",
+            "locationsText": "Heredia, Costa Rica",
+            "externalPath": "/job/Heredia/Data-Engineer_JR7654321",
+        }
+        with patch.object(
+            self.fetcher,
+            "_list_postings",
+            return_value=[self.posting(), otro],
+        ), patch.object(
+            self.fetcher, "_fetch_detail", return_value=self.detail()
+        ) as detalle:
+            offers = self.fetcher.fetch(
+                self.site, detalles_omitidos={"JR7654321"}
+            )
+
+        detalle.assert_called_once()
+        self.assertEqual(len(offers), 2)
+        self.assertEqual(offers.detalles_omitidos, 1)
+        minimas = [oferta for oferta in offers if oferta.get("sin_detalle")]
+        self.assertEqual(len(minimas), 1)
+        minima = minimas[0]
+        self.assertEqual(minima["source_job_id"], "JR7654321")
+        self.assertEqual(minima["job"]["job_id"], "workday-JR7654321")
+        self.assertEqual(minima["job"]["title"], "Data Engineer")
+        self.assertEqual(minima["job"]["region"], "Heredia")
+        self.assertEqual(
+            minima["source_url"],
+            "https://intel.wd1.myworkdayjobs.com/External"
+            "/job/Heredia/Data-Engineer_JR7654321",
+        )
+        # Sin detalle no hay descripcion: la oferta minima no la inventa.
+        self.assertNotIn("description_raw", minima["job"])
+        self.assertIsNone(minima["raw_payload"]["detail"])
+        self.assertTrue(minima["raw_payload"]["sin_detalle"])
+        # La oferta COMPLETA no lleva la marca.
+        self.assertNotIn("sin_detalle", offers[0])
+
+    def test_un_aviso_sin_detalle_sin_titulo_en_el_listado_cae_al_detalle(self):
+        """Si el listado no trae titulo no hay oferta valida: se pide el detalle."""
+        posting = {
+            "locationsText": "Heredia, Costa Rica",
+            "externalPath": "/job/Heredia/Data-Engineer_JR7654321",
+        }
+        with patch.object(
+            self.fetcher, "_list_postings", return_value=[posting]
+        ), patch.object(
+            self.fetcher, "_fetch_detail", return_value=self.detail()
+        ) as detalle:
+            offers = self.fetcher.fetch(
+                self.site, detalles_omitidos={"JR7654321"}
+            )
+
+        detalle.assert_called_once()
+        self.assertEqual(offers.detalles_omitidos, 0)
+        self.assertEqual(len(offers), 1)
+
     def test_fetch_uses_configured_search_and_does_not_import_other_country(self):
         site = {
             **self.site,
@@ -428,6 +492,46 @@ class TestWorkdayFetcher(unittest.TestCase):
             self.assertEqual(result["jobs_new"], 1)
             self.assertEqual(result["status"], "ok")
             self.assertIsNotNone(repository.get_job("workday-JR1234567"))
+
+    def test_cli_fetch_omite_el_detalle_de_un_aviso_conocido(self):
+        """2026-12-14: el CLI tambien respeta la ventana de detalle conocido."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Database(Path(temp_dir) / "cli-detalle.db")
+            database.initialize()
+            repository = Repository(database)
+            repository.register_platform("workday", "Workday", "api")
+            repository.register_site(
+                "intel-cr",
+                "workday",
+                "Intel Careers CR",
+                self.site["base_url"],
+                country="CR",
+            )
+            repository.save_job(
+                {"job_id": "workday-JR1234567", "title": "Software Engineer"},
+                site_id="intel-cr",
+                source_job_id="JR1234567",
+            )
+            output = io.StringIO()
+            with patch(
+                "jobpulse_v15.cli.WorkdayFetcher.fetch", return_value=[]
+            ) as fetch, patch(
+                "sys.argv",
+                [
+                    "jobpulse-v15",
+                    "--db",
+                    str(database.path),
+                    "scrape",
+                    "workday",
+                    "--site",
+                    "intel-cr",
+                ],
+            ), redirect_stdout(output):
+                self.assertEqual(main(), 0)
+
+            self.assertEqual(
+                fetch.call_args.kwargs["detalles_omitidos"], {"JR1234567"}
+            )
 
     def test_location_backfill_defaults_to_preview_and_preserves_existing_values(self):
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -268,6 +268,7 @@ def _etapa_scrape(
         database_path=db_path,
         on_progress=_evento,
         should_stop=should_stop,
+        espera_recuperacion=scraper.espera_recuperacion_configurada(),
     )
     return {
         "ok": (
@@ -284,6 +285,7 @@ def _etapa_scrape(
         "jobs_new": resumen.jobs_new,
         "jobs_duplicate": resumen.jobs_duplicate,
         "jobs_skipped": resumen.jobs_skipped,
+        "detalles_omitidos": resumen.detalles_omitidos,
         "errores": resumen.errores,
         "por_sitio": [
             {
@@ -292,6 +294,7 @@ def _etapa_scrape(
                 "estado": r.estado,
                 "jobs_found": r.jobs_found,
                 "jobs_new": r.jobs_new,
+                "detalles_omitidos": r.detalles_omitidos,
                 "mensaje": r.mensaje,
             }
             for r in resumen.resultados

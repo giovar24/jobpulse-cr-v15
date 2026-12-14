@@ -27,6 +27,11 @@ $py = ".\.venv\Scripts\python.exe"
 #    abren Brave por CDP solos (cerrar el Brave diario sin CDP antes).
 & $py -X utf8 -m jobpulse_v15 scrape <plataforma> --site <id>   # CLI directa
 #    (la UI usa scraper.ejecutar_barrido: misma ingestión)
+#    El barrido reintenta una vez un sitio si el navegador murió y hace una
+#    pasada de recuperación para los sitios en error tras
+#    JOBPULSE_RECUPERACION_ESPERA segundos (default 900; 0 la desactiva).
+#    Workday no vuelve a pedir el detalle de avisos vistos hace <7 días
+#    (site_config["dias_detalle_conocido"]; 0 = pedir el detalle siempre).
 
 # 2. ANÁLISIS por reglas (idempotente: solo lo que falta)
 & $py -X utf8 -m jobpulse_v15 analysis extract-pending --limit 500

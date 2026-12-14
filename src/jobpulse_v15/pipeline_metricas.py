@@ -206,6 +206,7 @@ def detalle_etapa(nombre: str, resultado: Mapping[str, Any]) -> dict[str, Any]:
             "jobs_new": _int(r.get("jobs_new")),
             "jobs_duplicate": _int(r.get("jobs_duplicate")),
             "jobs_skipped": _int(r.get("jobs_skipped")),
+            "detalles_omitidos": _int(r.get("detalles_omitidos")),
             "cancelado": bool(r.get("cancelado")),
         }
         por_sitio = r.get("por_sitio")
@@ -216,6 +217,7 @@ def detalle_etapa(nombre: str, resultado: Mapping[str, Any]) -> dict[str, Any]:
                     "estado": s.get("estado"),
                     "jobs_found": _int(s.get("jobs_found")),
                     "jobs_new": _int(s.get("jobs_new")),
+                    "detalles_omitidos": _int(s.get("detalles_omitidos")),
                 }
                 for s in por_sitio
                 if isinstance(s, Mapping)

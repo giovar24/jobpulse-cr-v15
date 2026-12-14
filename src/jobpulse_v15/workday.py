@@ -43,13 +43,19 @@ class WorkdayFetchError(RuntimeError):
 
 
 class WorkdayOffers(list[dict[str, Any]]):
-    """Ofertas del tablero, junto con el total de anuncios omitidos por estado."""
+    """Ofertas del tablero, junto con los totales omitidos por estado."""
 
     def __init__(
-        self, offers: list[dict[str, Any]], *, jobs_skipped: int = 0
+        self,
+        offers: list[dict[str, Any]],
+        *,
+        jobs_skipped: int = 0,
+        detalles_omitidos: int = 0,
     ) -> None:
         super().__init__(offers)
         self.jobs_skipped = jobs_skipped
+        # Avisos ya conocidos cuyo DETALLE no se volvio a pedir (2026-12-14).
+        self.detalles_omitidos = detalles_omitidos
 
 
 class _HtmlTextParser(HTMLParser):
@@ -138,12 +144,19 @@ class WorkdayFetcher:
         pages: int = 1,
         search_text: str | None = None,
         skip_source_job_ids: set[str] | None = None,
+        detalles_omitidos: set[str] | frozenset[str] | None = None,
     ) -> WorkdayOffers:
         """Barre un tablero con presupuesto de 429 propio de ESTE sitio.
 
         El contador se reinicia aqui, no en ``__init__``: el CLI de grupo crea
         un solo fetcher y lo reutiliza para todos los sitios. Sin el reinicio,
         un tenant castigado dejaria el presupuesto agotado para el siguiente.
+
+        ``detalles_omitidos`` son identidades de origen cuyo detalle YA esta en
+        la BD y no hace falta volver a pedir (2026-12-14). Para esos avisos se
+        devuelve una oferta minima construida con el LISTADO (sin descripcion);
+        la ingesta solo actualiza ``last_seen_at``. El 429 de Workday es por
+        IP y el volumen de detalles de avisos conocidos era el 90 % del trafico.
         """
         self._castigo_429 = 0.0
         return self._fetch_sitio(
@@ -151,6 +164,7 @@ class WorkdayFetcher:
             pages=pages,
             search_text=search_text,
             skip_source_job_ids=skip_source_job_ids,
+            detalles_omitidos=detalles_omitidos,
         )
 
     def _fetch_sitio(
@@ -160,6 +174,7 @@ class WorkdayFetcher:
         pages: int = 1,
         search_text: str | None = None,
         skip_source_job_ids: set[str] | None = None,
+        detalles_omitidos: set[str] | frozenset[str] | None = None,
     ) -> WorkdayOffers:
         if isinstance(pages, bool) or not isinstance(pages, int):
             raise ValueError("pages debe ser un entero.")
@@ -185,8 +200,10 @@ class WorkdayFetcher:
         postings = self._list_postings(api_url, query.strip(), pages)
         offers = []
         skipped = 0
+        detalles_saltados = 0
         seen_ids = set()
         skipped_ids = skip_source_job_ids or set()
+        omitir_detalle = frozenset(detalles_omitidos or ())
         for posting in postings:
             location_text = self._optional_text(posting.get("locationsText"))
             external_path = self._required_text(
@@ -201,6 +218,27 @@ class WorkdayFetcher:
             if listing_source_id in skipped_ids:
                 skipped += 1
                 continue
+            if listing_source_id and listing_source_id in omitir_detalle:
+                # El detalle YA esta en la BD: se refresca cada `dias` (lo
+                # decide el barrido), no en cada barrido. Medido 2026-12-14:
+                # 181 de 204 detalles eran de avisos conocidos y ese volumen
+                # dispara el 429 por IP, que castiga el tenant entero.
+                oferta_minima = self._oferta_sin_detalle(
+                    site=site,
+                    tenant=tenant,
+                    cluster=cluster,
+                    board=board,
+                    country=country,
+                    country_query=country_query,
+                    posting=posting,
+                    external_path=external_path,
+                    source_id=listing_source_id,
+                    location_text=location_text,
+                )
+                if oferta_minima is not None:
+                    offers.append(oferta_minima)
+                    detalles_saltados += 1
+                    continue
             detail = self._fetch_detail(api_url, external_path)
             if self.request_delay:
                 time.sleep(self.request_delay)
@@ -268,7 +306,62 @@ class WorkdayFetcher:
                     "raw_payload": raw_payload,
                 }
             )
-        return WorkdayOffers(offers, jobs_skipped=skipped)
+        return WorkdayOffers(
+            offers,
+            jobs_skipped=skipped,
+            detalles_omitidos=detalles_saltados,
+        )
+
+    def _oferta_sin_detalle(
+        self,
+        *,
+        site: dict[str, Any],
+        tenant: str,
+        cluster: str,
+        board: str,
+        country: str,
+        country_query: str,
+        posting: dict[str, Any],
+        external_path: str,
+        source_id: str,
+        location_text: str | None,
+    ) -> dict[str, Any] | None:
+        """Oferta MINIMA de un aviso ya conocido, armada solo con el LISTADO.
+
+        No lleva descripcion ni requisitos: no se pidio el detalle. La ingesta
+        la reconoce por ``sin_detalle`` y solo refresca ``last_seen_at``; nunca
+        pisa el texto que ya se bajo. Devuelve ``None`` si el listado no trae
+        titulo (sin titulo la oferta no es valida y el aviso se resuelve con
+        su siguiente barrido completo).
+        """
+        title = self._optional_text(posting.get("title"))
+        if not title:
+            return None
+        origin = f"https://{tenant}.{cluster}.myworkdayjobs.com"
+        source_url = f"{origin}/{quote(board, safe='')}{external_path}"
+        location = location_text or country_query
+        job: dict[str, Any] = {
+            "job_id": f"workday-{source_id}",
+            "title": title,
+            "company": site.get("company_name") or site.get("site_name"),
+            "location_raw": location_text,
+            "country": country,
+            **self.normalize_location(location, country, country_query),
+            "posting_language": "undetermined",
+            "posting_language_origin": "unknown",
+        }
+        return {
+            "source_job_id": source_id,
+            "source_url": source_url,
+            "source_updated_at": self._optional_text(posting.get("startDate")),
+            "job": job,
+            "raw_payload": {
+                "listing": posting,
+                "detail": None,
+                "sin_detalle": True,
+            },
+            "sin_detalle": True,
+        }
 
     @staticmethod
     def _listing_source_job_id(

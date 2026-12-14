@@ -243,6 +243,107 @@ class TestRepository(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.repository.list_source_records("  ")
 
+    def test_aviso_con_detalle_reciente_por_sitio_y_ventana(self):
+        """2026-12-14: la marca es `source_job_memory.last_seen_at` (solo la
+        escribe una oferta COMPLETA, nunca el toque de "visto")."""
+        self.repository.save_job(
+            {"job_id": "job-1", "title": "Uno"},
+            site_id="intel-cr",
+            source_job_id="JR-1",
+        )
+        self.repository.register_site(
+            "other-site", "workday", "Other", "https://other.example.test/jobs"
+        )
+        self.repository.save_job(
+            {"job_id": "job-2", "title": "Dos"},
+            site_id="other-site",
+            source_job_id="JR-2",
+        )
+        # Un aviso VIEJO del mismo sitio: fuera de la ventana.
+        with self.database.connection() as connection:
+            connection.execute(
+                "UPDATE source_job_memory SET last_seen_at = '2020-01-01 00:00:00'"
+                " WHERE source_job_id = 'JR-2'"
+            )
+        self.repository.register_site(
+            "tercero", "workday", "Tercero", "https://tercero.example.test/jobs"
+        )
+        self.repository.save_job(
+            {"job_id": "job-3", "title": "Tres"},
+            site_id="tercero",
+            source_job_id="JR-3",
+        )
+        with self.database.connection() as connection:
+            connection.execute(
+                "UPDATE source_job_memory SET last_seen_at = '2020-01-01 00:00:00'"
+                " WHERE source_job_id = 'JR-3'"
+            )
+
+        self.assertEqual(
+            self.repository.list_source_job_ids_con_detalle_reciente(
+                "intel-cr", dias=7),
+            {"JR-1"},
+        )
+        self.assertEqual(
+            self.repository.list_source_job_ids_con_detalle_reciente(
+                "tercero", dias=7),
+            set(),
+        )
+        self.assertEqual(
+            self.repository.list_source_job_ids_con_detalle_reciente(
+                "tercero", dias=4000),
+            {"JR-3"},
+        )
+        with self.assertRaises(ValueError):
+            self.repository.list_source_job_ids_con_detalle_reciente(
+                "no-existe", dias=7)
+        with self.assertRaises(ValueError):
+            self.repository.list_source_job_ids_con_detalle_reciente(
+                "intel-cr", dias=0)
+
+    def test_touch_source_record_solo_refresca_el_visto(self):
+        self.repository.save_job(
+            {
+                "job_id": "job-1",
+                "title": "Uno",
+                "description_raw": "Texto completo.",
+                "city": "San José",
+            },
+            site_id="intel-cr",
+            source_job_id="JR-1",
+        )
+        with self.database.connection() as connection:
+            connection.execute(
+                "UPDATE job_source_records SET last_seen_at = '2020-01-01 00:00:00'"
+            )
+            connection.execute(
+                "UPDATE jobs SET last_seen_at = '2020-01-01 00:00:00'"
+            )
+            connection.execute(
+                "UPDATE source_job_memory SET last_seen_at = '2020-01-01 00:00:00'"
+            )
+
+        self.assertTrue(self.repository.touch_source_record("intel-cr", "JR-1"))
+        self.assertFalse(self.repository.touch_source_record("intel-cr", "NO-EXISTE"))
+        with self.assertRaises(ValueError):
+            self.repository.touch_source_record("  ", "JR-1")
+
+        job = self.repository.get_job("job-1")
+        self.assertEqual(job["description_raw"], "Texto completo.")
+        self.assertEqual(job["city"], "San José")
+        self.assertNotEqual(job["last_seen_at"], "2020-01-01 00:00:00")
+        with self.database.connection() as connection:
+            registro = connection.execute(
+                "SELECT last_seen_at FROM job_source_records "
+                "WHERE site_id = 'intel-cr' AND source_job_id = 'JR-1'"
+            ).fetchone()
+            memoria = connection.execute(
+                "SELECT last_seen_at FROM source_job_memory "
+                "WHERE site_id = 'intel-cr' AND source_job_id = 'JR-1'"
+            ).fetchone()
+        self.assertNotEqual(registro["last_seen_at"], "2020-01-01 00:00:00")
+        self.assertEqual(memoria["last_seen_at"], "2020-01-01 00:00:00")
+
     def test_manual_job_overrides_survive_source_updates_and_can_be_restored(self):
         self.add_job("job-manual-override")
         self.repository.update_job_manual_overrides(

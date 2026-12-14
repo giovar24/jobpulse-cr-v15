@@ -3,8 +3,10 @@
 > Guía técnica de las fuentes: cómo funciona cada una, errores comunes con su
 > solución exacta y procedimientos de recuperación. Fusiona la antigua
 > `SITIOS_PROBLEMATICOS.md` y `SCRAPING_ESTADO.md`.
-> **Última medición real: 2026-12-02** (barrido limpio completo:
-> 558 avisos, 121/129 sitios sin error). Si tocas un scraper, actualiza aquí.
+> **Última medición real: 2026-12-14** (barrido del 2026-12-12: 129/129 sitios,
+> 116 ok y 13 en error por Brave muerto + 429 de Workday; 89 avisos nuevos; los
+> 3 arreglos del 2026-12-14 están en §Rate limit de Workday). Si tocas un
+> scraper, actualiza aquí.
 
 ---
 
@@ -442,6 +444,51 @@ y `omitido_429` (fila en el resumen). `cortacircuitos_429=0` lo desactiva.
 **Alcance**: aplica a `ejecutar_barrido` (pipeline `run_full_flow.py`, UI v2);
 el bucle de `scrape workday --group` de la CLI tiene su propio recorrido y **no**
 lo aplica.
+
+**Tres arreglos del 2026-12-14 (barrido de 129 sitios, 116 ok / 13 error):**
+el barrido del 2026-12-12 dejó `indeed-cr` en error por un Brave que se murió a
+mitad (`BrowserType.connect_over_cdp: connect ECONNREFUSED ::1:9222`) y 12
+sitios Workday en error por el presupuesto de 429 agotado. Medido en la BD: de
+los **204 detalles** de Workday pedidos ese día, **181 eran de avisos ya
+conocidos** (90 % del tráfico de detalles → el 429 por IP).
+
+1. **Reconexión CDP por sitio + un reintento**
+   (`scraper._BraveDeBarrido` / `_ejecutar_sitio`, NO revertir):
+   `cdp_vivo(port)` se comprueba **antes de cada sitio de navegador**; si el
+   navegador murió, se reabre (`asegurar_brave`) y se sigue. Si el error de un
+   sitio de navegador contiene una señal de navegador caído (`ECONNREFUSED`,
+   `connect_over_cdp`, `Target closed`, `Browser has been closed`, `websocket`)
+   se reabre y se **reintenta UNA vez** con un fetcher nuevo. Un 429 o un error
+   del tablero **no** se reintenta (solo golpearía más la IP). El reintento
+   crea una segunda fila `source_run_sites` (la primera queda con el error).
+   Solo se cierra el Brave que esta corrida abrió (O7.2 se mantiene).
+2. **Pasada de recuperación** (`ejecutar_barrido(espera_recuperacion=…)`, NO
+   revertir): al terminar el barrido, si quedaron sitios en `error` (de
+   plataformas no abandonadas por 429), se espera `espera_recuperacion` s
+   (`scraper.espera_recuperacion_configurada`, `JOBPULSE_RECUPERACION_ESPERA`:
+   default **900 s** en el pipeline y la UI v2, `0` la desactiva; la espera
+   respeta `should_stop` en tramos de 5 s) y se
+   reintentan **una vez**. Si en la recuperación una plataforma vuelve a dar
+   429, se **abandona** y no se reintentan los demás sitios de esa plataforma.
+   El resultado del reintento **sustituye** al anterior en el resumen.
+3. **Workday no vuelve a pedir el detalle de avisos conocidos**
+   (`WorkdayFetcher.fetch(..., detalles_omitidos=…)` +
+   `scraper.detalles_conocidos_workday` + `ingestion` → `touch_source_record`,
+   NO revertir): dentro de `DIAS_DETALLE_CONOCIDO = 7` días
+   (`site_config["dias_detalle_conocido"]`; `0` = pedir el detalle siempre) el
+   aviso se emite como **oferta mínima del listado** (`sin_detalle: True`, sin
+   descripción) y la ingesta **solo refresca `last_seen_at`** en
+   `job_source_records` y `jobs`. No pisa título, descripción ni ningún campo, y
+   **no toca `source_job_memory.last_seen_at`** (esa es la marca de "detalle
+   bajado recientemente" que decide la omisión; `touch_source_record` la deja
+   intacta, así el aviso se refresca de verdad al vencer la ventana). Si el
+   registro de origen no existe, se guarda la oferta mínima igual. Contador
+   `detalles_omitidos` en `ResultadoSitio`/`ResumenBarrido`, en
+   `pipeline_etapa.detalle_json` y en el log de la UI v2. También aplica al CLI
+   `scrape workday` (sitio y `--group`).
+   **Coste asumido**: un aviso conocido puede cambiar en el tablero (texto
+   nuevo, cierre) y no se enterará hasta que venza la ventana (≤7 días). El
+   ahorro medido es ~90 % de los detalles → el 429 por IP deja de dispararse.
 
 **Recruitee:** falla a ratos con `SSL: CERTIFICATE_VERIFY_FAILED` (cadena
 incompleta del balanceador); al reintentar responde 200. Tiene reintentos
