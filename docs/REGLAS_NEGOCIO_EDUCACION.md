@@ -382,6 +382,43 @@ para esta tarea: 18/18 y **13× más rápida** que el 4B local. El 4B local
 queda en 12/18 y **no** alcanza para cerrar los 3 casos abiertos con
 confianza.
 
+### R6.2.1 · Repetido sobre los 8 casos REALES que sí tienen etiqueta guardada (2026-12-15)
+
+La batería de 18 avisos de arriba **nunca se guardó en disco** (solo quedó el
+número medido). Lo que sí quedó en la BD son **8 clasificaciones reales** en
+`job_match_via_ia` (7 de Gemini 2.5 Flash + 1 de Nemotron 120B), que se
+usaron como referencia para comparar modelos locales. Tabla completa,
+método y conclusiones en `docs/IA_ENRIQUECIMIENTO.md` §Benchmark de modelos
+locales.
+
+| Modelo local | Aciertos (vía + subtipo) | `hay_via` OK | Sin veredicto | s/aviso |
+|---|---:|---:|---:|---:|
+| Gemma 4 E2B QAT (canónico) | 3/8 | 3/8 | 0 | 26,1 |
+| Gemma 4 E4B QAT | 6/8 | 6/8 | 0 | 36,0 |
+| LFM3 1.7B | 2/8 | 2/8 | 6 | 10,2 |
+| LFM2.5 2.6B | 5/8 | 5/8 | 0 | 24,9 |
+| MiniCPM5 2B | 4/8 | 4/8 | 0 | 16,3 |
+| Nanbeige4.2 3B | 6/8 | 6/8 | 0 | 55,0 |
+| K2 Horizon 3.7B | 6/8 | 6/8 | 0 | 30,0 |
+| NVIDIA Nemotron 3 Nano 4B | 6/8 | **7/8** | 1 | 24,4 |
+
+**Lo que confirma y lo que corrige:**
+
+- **Confirma** el orden de §R6.2: el E4B (4B) duplica al E2B (2B) en esta
+  tarea; **ningún modelo de ~2B** (LFM3, MiniCPM5, LFM2.5) llega al E4B.
+- **Corrige** la expectativa de «cualquier modelo de 2B vale»: **LFM3 1.7B es
+  el más rápido y el PEOR**: alucina la frase del ejemplo del prompt
+  («Bachelor's degree or equivalent experience») en avisos que no la traen y la
+  cita no es literal → el veredicto se descarta (6 de 8 sin veredicto).
+- **El punto débil común de la familia ≤4B** es confundir el «or equivalent»
+  (vía de experiencia) con «otro título» (no vía): fallan en algún caso de ese
+  par E2B, MiniCPM5, LFM2.5, Nanbeige y K2.
+- **Nemotron 3 Nano 4B** da el mejor `hay_via` (7/8) pero falla en el subtipo
+  (1 caso: `formacion` en vez de `experiencia`) → no sustituye al E2B.
+- **La decisión no cambia**: para esta tarea sigue mandando **Gemini 2.5
+  Flash** (externa, 18/18 en la batería de §R6.2) y, si hay que quedarse en la
+  máquina, **Gemma 4 E4B** (16/18).
+
 **Dos trampas medidas (no repetir):**
 
 1. **`max_tokens` holgado para los modelos que razonan.** Gemini 3.x gasta

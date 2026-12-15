@@ -1136,7 +1136,11 @@ class ConfiguracionTab(BaseTab):
                                 "properties": {"ok": {"type": "boolean"}},
                                 "required": ["ok"]},
                         temperature=0.1,
-                        max_tokens=50,
+                        # HOLGADO: un modelo que razona se gasta el tope en
+                        # pensar (medido 2026-12-14 con nemotron) y devuelve
+                        # `content=null` → la prueba de conexión parecería
+                        # fallar con el proveedor caído.
+                        max_tokens=4000,
                         use_cache=False,  # probar la conexión DE verdad
                     )
                     return str(resp)

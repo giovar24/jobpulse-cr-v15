@@ -628,6 +628,16 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
   (3,93 GB)**: para tareas de razonamiento da **16/18** donde el E2B da
   **12/18** (medido 2026-12-03, ~29 s/aviso). Se arranca con el mismo
   `llama-server.exe` cambiando `-m`/`--alias`/`--port`.
+- **Benchmark de 8 modelos locales (2026-12-15): el E2B canónico sigue
+  ganando** → **no cambiar el modelo por defecto**. Medido en vía
+  alternativa (8 casos etiquetados) + enriquecimiento (4 avisos) + dominios
+  (4 avisos): E2B **3/8** vía · **26/28** enriquecimiento · **4/4** dominios;
+  E4B 6/8 · 22/28 · 3/4; y los candidatos recientes (LFM3-1.7B, LFM2.5-2.6B,
+  MiniCPM5-2B, Nanbeige4.2-3B, K2-Horizon-3.7B, Nemotron-3-Nano-4B) **ninguno
+  lo supera**. Tablas y causas en `docs/IA_ENRIQUECIMIENTO.md` §Benchmark de
+  modelos locales y `docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.2.1.
+  **No volver a descargar ni medir esos modelos** (los GGUFs quedaron en
+  `D:\Models\bench_ia` por si acaso).
 - La IA **no se pre-arranca**: la UI y `run_enriquecimiento.py` la levantan bajo
   demanda y la apagan al terminar (solo el proceso que ellos abrieron).
 - **La IA externa es una alternativa de primera clase** (mismo cliente

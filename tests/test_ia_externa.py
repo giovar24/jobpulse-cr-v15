@@ -31,6 +31,7 @@ from jobpulse_v15.ia_api import (
     IAClient,
     IAError,
     IACuotaError,
+    IAModeloError,
     IAPeticionError,
     PRESETS,
     opt_int,
@@ -541,6 +542,201 @@ class TestProveedorExternoExtremo_a_Extremo(unittest.TestCase):
                     for p in _HandlerOpenAI.payloads]
         self.assertIn("json_schema", formatos)
         self.assertIn("json_object", formatos)
+
+
+class TestModeloDelEntorno(unittest.TestCase):
+    """`IA_MODEL` del .env también manda para un proveedor EXPLÍCITO.
+
+    Regla nueva (2026-12-14): orden `config > env > preset`. Antes el .env
+    solo mandaba con `proveedor=custom`, así que el camino CLI/pipeline
+    (`get_ia_client()` -> `IAClient()`) ignoraba el modelo elegido y usaba el
+    del preset. La UI v2 ya pasaba `config["modelo"]`, por eso allí sí
+    mandaba.
+    """
+
+    def test_ia_model_del_env_para_proveedor_explicito(self):
+        env = {"IA_PROVEEDOR": "nvidia", "IA_MODEL": "nvidia/mi-modelo",
+               "IA_API_KEY": "nvapi-de-prueba"}
+        with patch.dict(os.environ, env, clear=False):
+            cliente = IAClient()
+        self.assertEqual(cliente.proveedor, "nvidia")
+        self.assertEqual(cliente.modelo, "nvidia/mi-modelo")
+        self.assertFalse(cliente.es_local)
+
+    def test_sin_ia_model_usa_el_del_preset(self):
+        with patch.dict(os.environ, {"IA_PROVEEDOR": "nvidia"}, clear=False):
+            os.environ.pop("IA_MODEL", None)
+            cliente = IAClient({"api_key": "k"})
+        self.assertEqual(cliente.modelo, PRESETS["nvidia"].modelo_default)
+
+    def test_config_gana_sobre_el_env(self):
+        with patch.dict(os.environ, {"IA_MODEL": "del-env"}, clear=False):
+            cliente = IAClient({"proveedor": "nvidia", "modelo": "de-config",
+                                "api_key": "k"})
+        self.assertEqual(cliente.modelo, "de-config")
+
+    def test_ia_model_auto_sigue_siendo_autodeteccion(self):
+        with patch.dict(os.environ, {"IA_MODEL": "auto"}, clear=False):
+            cliente = IAClient({"proveedor": "ollama-local"})
+        self.assertEqual(cliente.modelo, "")
+
+    def test_preset_nvidia_no_apunta_a_un_modelo_retirado(self):
+        # `openai/gpt-oss-20b` respondió 410 Gone (EOL 2026-11-18), medido
+        # el 2026-12-14: con el default viejo TODO el camino CLI/pipeline
+        # fallaba con IA_PROVEEDOR=nvidia.
+        self.assertNotIn("gpt-oss-20b", PRESETS["nvidia"].modelo_default)
+        self.assertTrue(PRESETS["nvidia"].modelo_default.startswith("nvidia/"))
+
+    def test_ia_base_url_del_env_no_secuestra_al_proveedor_explicito(self):
+        # La trampa medida (2026-11-26) sigue cerrada: el .env apunta al
+        # servidor local y aun así un proveedor explícito usa su preset.
+        env = {"IA_PROVEEDOR": "nvidia", "IA_BASE_URL": "http://127.0.0.1:8081/v1"}
+        with patch.dict(os.environ, env, clear=False):
+            cliente = IAClient({"api_key": "k"})
+        self.assertTrue(
+            cliente.base_url.startswith("https://integrate.api.nvidia.com"))
+        self.assertFalse(cliente.es_local)
+
+
+class _RespuestaFalsa:
+    """Respuesta HTTP mínima para parchear `httpx.AsyncClient.post`."""
+
+    def __init__(self, status_code: int, texto: str = "{}") -> None:
+        self.status_code = status_code
+        self.text = texto
+
+    def json(self):
+        return json.loads(self.text)
+
+
+class TestModeloNoDisponible(unittest.TestCase):
+    """404/410 deben ser `IAModeloError` claro, no `KeyError: 'choices'`."""
+
+    TEXTO_410 = (
+        '{"type":"about:blank","title":"Gone","status":410,'
+        '"detail":"The model has reached its end of life on 2026-11-18."}'
+    )
+
+    def _cliente(self, modelo: str) -> IAClient:
+        return IAClient({"proveedor": "nvidia", "modelo": modelo,
+                         "api_key": "k"})
+
+    def test_410_es_iamodeloerror_con_el_detalle(self):
+        cliente = self._cliente("openai/gpt-oss-20b")
+
+        async def fake_post(url, json=None, **_kw):
+            return _RespuestaFalsa(410, self.TEXTO_410)
+
+        with patch.object(cliente._client, "post", fake_post):
+            with self.assertRaises(IAModeloError) as ctx:
+                asyncio.run(cliente.achat(
+                    [{"role": "user", "content": "hola"}], use_cache=False))
+        mensaje = str(ctx.exception)
+        self.assertIn("410", mensaje)
+        self.assertIn("openai/gpt-oss-20b", mensaje)
+        self.assertIn("end of life", mensaje)
+
+    def test_404_sigue_siendo_iamodeloerror(self):
+        cliente = self._cliente("modelo-que-no-existe")
+
+        async def fake_post(url, json=None, **_kw):
+            return _RespuestaFalsa(404, '{"detail":"model not found"}')
+
+        with patch.object(cliente._client, "post", fake_post):
+            with self.assertRaises(IAModeloError) as ctx:
+                asyncio.run(cliente.achat(
+                    [{"role": "user", "content": "hola"}], use_cache=False))
+        self.assertIn("404", str(ctx.exception))
+
+    def test_el_410_no_se_degrada_ni_se_reintenta(self):
+        """Un modelo retirado NO justifica otra pasada de `response_format`."""
+        cliente = self._cliente("openai/gpt-oss-20b")
+        llamadas = []
+
+        async def fake_post(url, json=None, **_kw):
+            llamadas.append(json)
+            return _RespuestaFalsa(410, self.TEXTO_410)
+
+        with patch.object(cliente._client, "post", fake_post):
+            with self.assertRaises(IAModeloError):
+                asyncio.run(cliente.chat_json(
+                    [{"role": "user", "content": "hola"}],
+                    schema=SCHEMA, use_cache=False))
+        self.assertEqual(len(llamadas), 1)
+
+
+class TestRespuestaVacia(unittest.TestCase):
+    """``content: null`` = el modelo se gastó el presupuesto en razonar.
+
+    Medido 2026-12-14 con `nvidia/nemotron-3.5-super-vl-120b`: 261-572 tokens
+    de razonamiento ANTES del JSON. Antes de arreglarlo la respuesta vacía
+    llegaba a `_json_de_texto(None)` y reventaba con
+    `expected string or bytes-like object, got 'NoneType'`, que el preflight
+    traducía como "el proveedor no responde".
+    """
+
+    def _cliente(self) -> IAClient:
+        return IAClient({"proveedor": "nvidia",
+                         "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+                         "api_key": "k"})
+
+    def _post_con(self, respuesta: dict):
+        # Se serializa AQUÍ: dentro de fake_post el parámetro `json` shadows
+        # al módulo.
+        texto = json.dumps(respuesta)
+
+        async def fake_post(url, json=None, **_kw):
+            return _RespuestaFalsa(200, texto)
+
+        return fake_post
+
+    def test_da_un_error_claro_y_no_un_typeerror(self):
+        cliente = self._cliente()
+        respuesta = {"choices": [{
+            "message": {"content": None, "reasoning_content": "pensando…"},
+            "finish_reason": "length",
+        }]}
+        with patch.object(cliente._client, "post",
+                          self._post_con(respuesta)):
+            with self.assertRaises(IAError) as ctx:
+                asyncio.run(cliente.chat_json(
+                    [{"role": "user", "content": "hola"}],
+                    schema=SCHEMA, use_cache=False))
+        mensaje = str(ctx.exception)
+        self.assertIn("max_tokens", mensaje)
+        self.assertIn("length", mensaje)
+        self.assertNotIn("NoneType", mensaje)
+
+    def test_no_intenta_degradar_el_modo_de_respuesta(self):
+        """Truncar NO es un rechazo del `response_format`: reintentar con otro
+        modo gastaría dinero sin cambiar el resultado."""
+        cliente = self._cliente()
+        llamadas = []
+        respuesta = {"choices": [{"message": {"content": None},
+                                  "finish_reason": "length"}]}
+        original = self._post_con(respuesta)
+
+        async def fake_post(url, json=None, **_kw):
+            llamadas.append(json)
+            return await original(url, json=json)
+
+        with patch.object(cliente._client, "post", fake_post):
+            with self.assertRaises(IAError):
+                asyncio.run(cliente.chat_json(
+                    [{"role": "user", "content": "hola"}],
+                    schema=SCHEMA, use_cache=False))
+        self.assertEqual(len(llamadas), 1)
+
+    def test_con_contenido_sigue_funcionando(self):
+        cliente = self._cliente()
+        respuesta = {"choices": [{"message": {"content": '{"ok": true}'},
+                                  "finish_reason": "stop"}]}
+        with patch.object(cliente._client, "post",
+                          self._post_con(respuesta)):
+            r = asyncio.run(cliente.chat_json(
+                [{"role": "user", "content": "hola"}],
+                schema=SCHEMA, use_cache=False))
+        self.assertEqual(r, {"ok": True})
 
 
 if __name__ == "__main__":

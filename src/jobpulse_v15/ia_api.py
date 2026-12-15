@@ -57,7 +57,11 @@ PRESETS: Dict[str, ProviderPreset] = {
         nombre="NVIDIA NIM",
         base_url="https://integrate.api.nvidia.com/v1",
         env_key="NVIDIA_API_KEY",
-        modelo_default="openai/gpt-oss-20b",
+        # `openai/gpt-oss-20b` respondió 410 Gone (end of life 2026-11-18):
+        # con el default viejo TODA llamada por el camino CLI/pipeline fallaba
+        # (medido 2026-12-14). Nemotron responde 200 en los 3 modos de
+        # response_format (sin rf / json_object / json_schema estricto).
+        modelo_default="nvidia/nemotron-3.5-super-vl-120b-a12b",
     ),
     "google": ProviderPreset(
         nombre="Google Gemini",
@@ -262,17 +266,23 @@ class IAClient:
         if preset.requiere_key and not self.api_key:
             raise IAError(f"Falta API key para {preset.nombre}. Define {preset.env_key} o IA_API_KEY en .env")
 
-        # modelo: config > env > preset.default
+        # modelo: config > env (IA_MODEL) > preset.default
         #
-        # Misma regla que la base_url: un modelo del .env (p.ej. el local
-        # "gemma4-e2b-qat") no puede aplicarle a un proveedor explicito.
+        # El override del .env SÍ aplica a un proveedor explícito (2026-12-14).
+        # Antes solo mandaba con proveedor "custom", así que el camino
+        # CLI/pipeline (`get_ia_client()` -> `IAClient()`) ignoraba el modelo
+        # elegido y usaba el del preset: con `nvidia` eso enviaba un modelo
+        # RETIRADO (410 Gone) mientras el .env decía nemotron, y el fallo
+        # salía como `KeyError: 'choices'`. La UI v2 ya pasaba
+        # `config["modelo"]` (por eso allí sí mandaba `IA_MODEL`).
+        # Un modelo equivocado falla RUIDOSO (404/410 -> IAModeloError);
+        # el peligro medido sigue siendo `IA_BASE_URL`, que por eso sigue
+        # restringido a "custom" más abajo.
         modelo_config = config.get("modelo")
         if modelo_config:
             self.modelo = modelo_config
-        elif self.proveedor == "custom":
-            self.modelo = os.getenv("IA_MODEL") or preset.modelo_default
         else:
-            self.modelo = preset.modelo_default
+            self.modelo = os.getenv("IA_MODEL") or preset.modelo_default
         # Permitir modelo vacío para proveedores con auto-detección (lmstudio, ollama)
         # Se resolverá llamando a listar_models() antes de chat()
         auto_detect_proveedores = {"lmstudio", "ollama"}
@@ -363,11 +373,18 @@ class IAClient:
             except httpx.RequestError as e:
                 raise IAError(f"Error de red: {e}") from e
 
-            if resp.status_code == 404:
-                # Modelo no encontrado (404/410) -> fatal
+            if resp.status_code in (404, 410):
+                # Modelo no encontrado (404) o RETIRADO (410): fatal.
+                #
+                # El 410 se midió el 2026-12-14: `openai/gpt-oss-20b` devolvía
+                # `410 Gone` ("end of life on 2026-11-18") y, al no estar en
+                # esta rama, la respuesta se devolvía tal cual -> el fallo
+                # aparecía como `KeyError: 'choices'` dentro de `chat_json`,
+                # escondiendo la causa real.
                 raise IAModeloError(
-                    f"Modelo '{self.modelo}' no encontrado (404) en {self.proveedor}. "
-                    f"Verifica con --ia-listar-modelos y elige otro con --ia-modelo."
+                    f"Modelo '{self.modelo}' no disponible ({resp.status_code}) "
+                    f"en {self.proveedor}: {resp.text[:200]} "
+                    "Verifica con --ia-listar-modelos y elige otro con --ia-modelo."
                 )
             if resp.status_code == 401:
                 raise IAError("API key inválida o expirada (401)")
@@ -558,7 +575,24 @@ class IAClient:
                     else "sin response_format",
                 )
                 continue
-            content = resp["choices"][0]["message"]["content"]
+            eleccion = (resp.get("choices") or [{}])[0]
+            mensaje = eleccion.get("message") or {}
+            content = mensaje.get("content")
+            if not content:
+                # Un modelo que RAZONA gasta el presupuesto de salida en
+                # pensar y devuelve `content: null` con finish_reason=length
+                # (medido 2026-12-14 con nemotron: 261-572 tokens de
+                # razonamiento). Antes llegaba a `_json_de_texto(None)` y
+                # reventaba con `expected string or bytes-like object`,
+                # escondiendo la causa.
+                finish = eleccion.get("finish_reason")
+                raise IAError(
+                    "Respuesta vacía del proveedor (content=null, "
+                    f"finish_reason={finish}): el modelo gastó el presupuesto "
+                    f"de salida (max_tokens={max_tokens}) en razonar. "
+                    "Sube max_tokens (los modelos de razon necesitan tope "
+                    "holgado)."
+                )
             return self._json_de_texto(content)
 
         raise IAError(

@@ -318,9 +318,19 @@ async def _extract_field(
     user_text: str,
     schema: Dict,
     field_name: str,
-    max_tokens: int = 300
+    max_tokens: int = 4000
 ) -> Optional[Dict]:
-    """Extrae un campo individual con reintentos (3 intentos, backoff)."""
+    """Extrae un campo individual con reintentos (3 intentos, backoff).
+
+    ``max_tokens`` es HOLGADO a proposito (4000, igual que
+    ``dominios_ia``/``via_alternativa``/``nota_huecos``): los modelos que
+    RAZONAN descuentan el thinking del mismo presupuesto de salida. Medido
+    el 2026-12-14 con ``nvidia/nemotron-3.5-super-vl-120b``: 261-572 tokens
+    de razonamiento ANTES del JSON, asi que con el tope viejo de 300 la
+    respuesta salia truncada (``content=null``, ``finish_reason=length``)
+    y el campo quedaba sin llenar. Un tope alto NO cuesta mas: es un tope,
+    no un consumo.
+    """
     ultimo_error = None
     for attempt in range(3):
         try:
@@ -543,7 +553,7 @@ async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, 
     
     # Employment type
     if not job.get("employment_type"):
-        result = await _extract_field(client, EMPLOYMENT_PROMPT, full_text, EMPLOYMENT_SCHEMA, "employment_type", 150)
+        result = await _extract_field(client, EMPLOYMENT_PROMPT, full_text, EMPLOYMENT_SCHEMA, "employment_type")
         if result and result.get("employment_type"):
             canonico = _normalizar_employment_type(result["employment_type"])
             if canonico:
@@ -577,7 +587,7 @@ async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, 
             job.get("description_raw"), job.get("requirements_raw")
         )
         result = await _extract_field(
-            client, SALARY_PROMPT, contexto or full_text, SALARY_SCHEMA, "salary", 200
+            client, SALARY_PROMPT, contexto or full_text, SALARY_SCHEMA, "salary"
         )
         if result and result.get("salary_min") is not None:
             filled["salary_min"] = result["salary_min"]
@@ -586,10 +596,11 @@ async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, 
             filled["salary_period"] = result["salary_period"]
     
     # Skills
-    # Skills 600 tokens: la lista puede ser larga y un JSON truncado
-    # aborta el parseo (antes 300 truncaba y se perdian skills).
+    # El tope de salida es HOLGADO (4000): la lista puede ser larga y un
+    # modelo que RAZONA gasta el presupuesto ANTES del JSON (antes 600 con
+    # nemotron devolvía `content=null` truncado).
     if not job.get("skills") and (job.get("description_raw") or job.get("requirements_raw")):
-        result = await _extract_field(client, SKILLS_PROMPT, full_text, SKILLS_SCHEMA, "skills", 600)
+        result = await _extract_field(client, SKILLS_PROMPT, full_text, SKILLS_SCHEMA, "skills")
         if result and result.get("skills"):
             filled["skills"] = result["skills"]
     
@@ -616,7 +627,7 @@ async def enrich_job_fields(job: Dict[str, Any], client: IAClient) -> Dict[str, 
         if contexto_idiomas:
             result = await _extract_field(
                 client, LANGUAGES_PROMPT, contexto_idiomas,
-                LANGUAGES_SCHEMA, "languages", 200,
+                LANGUAGES_SCHEMA, "languages",
             )
             if result and result.get("languages"):
                 limpios = _limpiar_languages(
@@ -698,6 +709,12 @@ def needs_secondary_enrichment(job: Dict[str, Any]) -> bool:
     )
 
 
+#: Tope de salida del preflight (``verificar_servidor_ia``). Holgado a
+#: proposito: un modelo que RAZONA gasta el presupuesto antes de responder
+#: (medido 2026-12-14 con nemotron: 261-572 tokens de razonamiento).
+MAX_TOKENS_PREFLIGHT = 4000
+
+
 async def verificar_servidor_ia(client: IAClient) -> Optional[str]:
     """Preflight: verifica que el backend IA responde antes del pase.
 
@@ -721,7 +738,12 @@ async def verificar_servidor_ia(client: IAClient) -> Optional[str]:
                 "additionalProperties": False,
             },
             temperature=0.0,
-            max_tokens=20,
+            # HOLGADO: un modelo que razona se gasta el presupuesto de salida
+            # en pensar. Medido 2026-12-14 (nemotron): con el tope viejo de
+            # 20 tokens devolvia `content=null` y el preflight fallaba con
+            # "expected string or bytes-like object, got 'NoneType'",
+            # diagnosticando mal al proveedor como caido.
+            max_tokens=MAX_TOKENS_PREFLIGHT,
         )
         return None
     except Exception as e:

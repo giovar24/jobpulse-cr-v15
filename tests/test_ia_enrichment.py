@@ -47,11 +47,13 @@ class FakeIAClient:
         self.tokens_out = 0
         self.fallar = fallar
         self.prompts_pedidos = []
+        self.max_tokens_pedidos = []
         self.cerrado = False
 
     async def chat_json(self, messages, schema=None, temperature=0.0,
                         max_tokens=0):
         self.llamadas += 1
+        self.max_tokens_pedidos.append(max_tokens)
         if self.fallar:
             raise RuntimeError("servidor caido")
         system = messages[0]["content"]
@@ -83,6 +85,15 @@ class TestExtractField(unittest.TestCase):
         ))
         self.assertEqual(resultado, {"work_mode": "onsite"})
         self.assertEqual(cliente.llamadas, 1)
+
+    def test_extract_pide_tope_holgado_para_modelos_que_razonan(self):
+        """Con 300 el JSON salia truncado (nemotron: 261-572 tokens de razonamiento)."""
+        cliente = FakeIAClient()
+        self._run(iae._extract_field(
+            cliente, iae.WORK_MODE_PROMPT, "texto", iae.WORK_MODE_SCHEMA,
+            "work_mode",
+        ))
+        self.assertGreaterEqual(cliente.max_tokens_pedidos[-1], 4000)
 
 
 class TestNeedsEnrichment(unittest.TestCase):
@@ -123,6 +134,13 @@ class TestPreflight(unittest.TestCase):
         error = asyncio.run(iae.verificar_servidor_ia(FakeIAClient(fallar=True)))
         self.assertIsNotNone(error)
         self.assertIn("no responde", error)
+
+    def test_preflight_pide_tope_holgado_para_modelos_que_razonan(self):
+        """Con max_tokens=20 nemotron devolvía content=null y el preflight
+        diagnosticaba mal al proveedor como caído (medido 2026-12-14)."""
+        cliente = FakeIAClient()
+        asyncio.run(iae.verificar_servidor_ia(cliente))
+        self.assertGreaterEqual(cliente.max_tokens_pedidos[-1], 4000)
 
 
 class TestRunIAEnrichment(unittest.TestCase):

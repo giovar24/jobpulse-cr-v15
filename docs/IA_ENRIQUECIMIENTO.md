@@ -173,6 +173,44 @@ proveedor del `.env`.
 La lista vive en `ia_api.PRESETS` (fuente única): las dos UIs la muestran y
 la guardan en el `.env`.
 
+### NVIDIA NIM (medido 2026-12-14)
+
+- **Endpoint y key OK**: `GET https://integrate.api.nvidia.com/v1/models`
+  → **200** con **33** modelos; la key del `.env` (`IA_API_KEY`) autentica.
+- **`nvidia/nemotron-3.5-super-vl-120b-a12b` responde 200 en los tres modos
+  de respuesta** (sin `response_format`, `json_object` y `json_schema`
+  estricto) y devuelve JSON válido. Es un modelo que **razona**: gasta
+  261-572 tokens de razonamiento antes de responder (ver
+  `completion_tokens_details.reasoning_tokens`) → con `max_tokens` justo el
+  JSON sale truncado (misma trampa medida en Gemini 3.x).
+- **El preset apuntaba a un modelo RETIRADO**: `openai/gpt-oss-20b` devolvía
+  **`410 Gone`** ("end of life on 2026-11-18"). Lo arregló el preset →
+  nemotron (2026-12-14).
+- **`IA_MODEL` del `.env` ahora también manda en el camino CLI/pipeline**
+  (orden `config > env > preset`); antes solo mandaba con `proveedor=custom`,
+  así que `get_ia_client()` → `IAClient()` **ignoraba** el modelo elegido y
+  usaba el del preset. La UI v2 ya pasaba `config["modelo"]` (por eso allí
+  sí mandaba). Un modelo equivocado falla **ruidoso**: 404/410 →
+  `IAModeloError` con el detalle del servidor.
+- **`IA_BASE_URL` sigue restringido a `custom`** (la trampa medida el
+  2026-11-26 no se reabrió): un proveedor explícito usa su preset aunque el
+  `.env` apunte a otra URL.
+- **`max_tokens` holgado en TODOS los call sites (medido 2026-12-14)**: la
+  primera corrida real falló masivamente porque nemotron gasta 261-572 tokens
+  en razonar y los topes bajos dejaban `content=null` (`finish_reason=length`).
+  Topes corregidos: preflight 20 → **4000** (`MAX_TOKENS_PREFLIGHT`),
+  `_extract_field` 300 (y los explícitos 150/200/600) → **4000** por
+  defecto, prueba de conexión de la UI v2 50 → **4000**. Además `achat`
+  detecta `content=null` y lanza `IAError` claro (antes reventaba en
+  `_json_de_texto(None)` con `expected string or bytes-like object` y el
+  preflight lo traducía como "el proveedor no responde"). Un tope alto **NO
+  cuesta más**: es un tope, no un consumo.
+- **Los avisos que fallaron por truncado NO se estancan para siempre**: la
+  huella de `data/usuario/ia_estancados.json` guarda `job_id -> text_hash`
+  **sin** distinguir el motivo, así que tras corregir un bug de tope hay que
+  **retirar el archivo** (respaldándolo) o esos avisos se saltan en las
+  corridas siguientes aunque el texto no cambie.
+
 ### Ejemplo: Ollama Cloud (acceso gratis)
 
 ```env
@@ -485,6 +523,101 @@ Resultado del pase con Gemma (2026-10-25): skills 15→**0**, languages
 no menciona modalidad — honesto) y 82 salary sin texto en la fuente (no
 extraíble). Los 24 sin city son en su mayoría postings "Virtual/Remote" o de
 LATAM genérico — ver `tools/huecos_restantes.py`.
+
+## Benchmark de modelos locales (2026-12-15) — **el E2B canónico sigue ganando**
+
+Comparación medida en esta máquina (Windows x64, 16 GB RAM, AMD Radeon
+integrada 8 GB, llama.cpp Vulkan) sobre las **tres tareas donde el proyecto usa
+la IA**: vía alternativa (R6), enriquecimiento de campos y clasificación de
+dominios (regla C, capa 2).
+
+**Método** (reproducible, sin tocar la BD real): la BD se abre en modo
+**solo lectura** (`mode=ro`), los campos extraíbles se vacían **solo en
+memoria** y se comparan contra lo ya guardado; la caché de IA se aísla con
+`JOBPULSE_IA_CACHE` **antes** de importar `ia_api` (si no, se falsea la
+medición). 8 casos de vía (los de `job_match_via_ia`), 4 avisos de
+enriquecimiento y 4 de dominios.
+
+### Vía alternativa (8 casos etiquetados) — acierto = `hay_via` **y** `tipo_via`
+
+| Modelo | Tamaño (Q4) | Aciertos | `hay_via` OK | Sin veredicto | s/aviso |
+|---|---:|---:|---:|---:|---:|
+| Gemma 4 E2B QAT (canónico) | 2,44 GB | 3/8 | 3/8 | 0 | 26,1 |
+| Gemma 4 E4B QAT | 3,93 GB | 6/8 | 6/8 | 0 | 36,0 |
+| LFM3 1.7B | 1,10 GB | 2/8 | 2/8 | 6 | 10,2 |
+| LFM2.5 2.6B | 1,67 GB | 5/8 | 5/8 | 0 | 24,9 |
+| MiniCPM5 2B | 1,56 GB | 4/8 | 4/8 | 0 | 16,3 |
+| Nanbeige4.2 3B | 2,57 GB | 6/8 | 6/8 | 0 | 55,0 |
+| K2 Horizon 3.7B | 3,16 GB | 6/8 | 6/8 | 0 | 30,0 |
+| NVIDIA Nemotron 3 Nano 4B | 2,84 GB | 6/8 | **7/8** | 1 | 24,4 |
+
+### Enriquecimiento (4 avisos, 24 llamadas/modelo) — aciertos exactos por campo
+
+| Modelo | s/job | city | region | work_mode | employment | salary | skills | languages | Total |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Gemma 4 E2B QAT | 29,6 | 4/4 | 4/4 | 3/4 | 3/4 | 4/4 | 4/4 | 4/4 | **26/28** |
+| Gemma 4 E4B QAT | 44,5 | 2/4 | 4/4 | 3/4 | 2/4 | 3/4 | 4/4 | 4/4 | 22/28 |
+| LFM3 1.7B | 20,0 | 3/4 | 4/4 | 2/4 | 2/4 | 1/4 | 4/4 | 4/4 | 20/28 |
+| LFM2.5 2.6B | 33,9 | 3/4 | 4/4 | 4/4 | 2/4 | 2/4 | 4/4 | 4/4 | 23/28 |
+| MiniCPM5 2B | 25,5 | 3/4 | 4/4 | 3/4 | 2/4 | 3/4 | 1/4 | 0/4 | 16/28 |
+| Nanbeige4.2 3B | 96,5 | 3/4 | 3/4 | 3/4 | 2/4 | 2/4 | 4/4 | 4/4 | 21/28 |
+| K2 Horizon 3.7B | 45,1 | 3/4 | 4/4 | 3/4 | 2/4 | 4/4 | 4/4 | 3/4 | 23/28 |
+| NVIDIA Nemotron 3 Nano 4B | 49,2 | 3/4 | 4/4 | 3/4 | 2/4 | 3/4 | 1/4 | 4/4 | 20/28 |
+
+### Dominios (4 avisos, referencia `gemma4-e2b-qat`)
+
+| Modelo | Exactos | Vacíos | s/aviso |
+|---|---:|---:|---:|
+| Gemma 4 E2B QAT | **4/4** | 0 | 45,7 |
+| Gemma 4 E4B QAT | 3/4 | 0 | 63,2 |
+| LFM3 1.7B | 0/4 | 4 | 17,6 |
+| LFM2.5 2.6B | 0/4 | 1 | 34,7 |
+| MiniCPM5 2B | 2/4 | 1 | 26,5 |
+| Nanbeige4.2 3B | 1/4 | 0 | 129,9 |
+| K2 Horizon 3.7B | 0/4 | 1 | 50,4 |
+| NVIDIA Nemotron 3 Nano 4B | 1/4 | 2 | 40,9 |
+
+### Conclusiones (medidas, no opiniones)
+
+1. **Ningún modelo nuevo supera al E2B canónico en el conjunto de tareas.**
+   E2B gana en dominios (4/4) y enriquecimiento (26/28), que es donde más se
+   usa la IA en el pipeline. **No cambiar el canónico.**
+2. **En vía alternativa no hay salto de calidad bajando de 4B**: los que
+   igualan al E4B (Nanbeige, K2, Nemotron Nano) pesan 2,6–3,2 GB y tardan más.
+3. **Nemotron 3 Nano 4B** es el que más se acerca en `hay_via` (7/8) y pesa
+   menos que el E4B, pero falla en el subtipo de vía y en dominios → **no sirve
+   como sustituto directo**.
+4. **LFM3 1.7B es el más rápido (10 s/aviso) pero NO es utilizable**: alucina
+   la frase del ejemplo del prompt («Bachelor's degree or equivalent
+   experience») en avisos que no la traen; al no ser literal, el veredicto se
+   descarta (6 de 8 sin veredicto).
+5. **El punto débil común de la familia ≤4B** es confundir el «or equivalent»
+   (vía de experiencia) con «otro título» (no vía): E2B, MiniCPM5, LFM2.5,
+   Nanbeige y K2 fallan en algún caso de ese par.
+6. **Los modelos de 3–4B duplican o triplican el tiempo** del E2B (que corre el
+   pase completo de 736 avisos en ~81 min) sin mejorar el resultado.
+
+### Trampas del arranque (medidas, no repetir)
+
+- **Los modelos con razonamiento hay que apagarlos**, o se comen el timeout:
+  - LFM2.5 abre `<think>` siempre (su plantilla no tiene interruptor) →
+    `--reasoning-budget 0` lo cierra de inmediato (sin eso: 2.600 tokens por
+    aviso y timeout a los 300 s).
+  - MiniCPM5 y Nanbeige4.2 → `--chat-template-kwargs '{"enable_thinking": false}'`.
+  - K2 Horizon → `--reasoning-effort low` (su plantilla solo admite
+    `high`/`medium`/`low`).
+  - El resto → `--reasoning off` + `{"enable_thinking": false}` (Gemma 4).
+- **`llama-server` b11662 + prompt largo + `json_schema` → HTTP 500**
+  («Unexpected empty grammar stack … <SPECIAL_62>») con Nemotron 3 Nano: el
+  `IAClient` solo degrada el modo de respuesta ante 400/422, así que el 500 se
+  propaga y el veredicto se pierde. **Medido: con el build b13335 el mismo
+  modelo responde bien.** El cliente no necesita cambios; lo que hace falta es
+  un `llama-server` más reciente.
+- **LFM3 no existe en b11662**: «unknown model architecture: 'lfm3'» → hace
+  falta b13335 (o posterior).
+- Los GGUF de los candidatos se probaron en `D:\Models\bench_ia` (fuera del
+  repo): LFM3-1.7B 1,10 GB · MiniCPM5-2B 1,56 GB · LFM2.5-2.6B 1,67 GB ·
+  Nanbeige4.2-3B 2,57 GB · Nemotron-3-Nano-4B 2,84 GB · K2-Horizon 3,16 GB.
 
 ## Depuración (guía rápida)
 
