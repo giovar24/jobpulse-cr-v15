@@ -3,28 +3,27 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-16 (mediciones del plan de mejores puestos, sonda 429 de Workday
-> y tope de refresco de detalles; el 2026-12-15: benchmark de modelos
-> locales — el Gemma 4 E2B canónico sigue ganando; se descartaron 6
+> **2026-12-16 (mediciones del plan de mejores puestos, sonda 429 de Workday,
+> tope de refresco de detalles y push a GitHub; el 2026-12-15: benchmark de
+> modelos locales — el Gemma 4 E2B canónico sigue ganando; se descartaron 6
 > candidatos recientes)**.
 
 ## Cómo retomar (próxima sesión)
 
 1. **Verificar la suite** antes de tocar nada: `python -m pytest tests/ -q`
-   (~13 min; cada test crea una BD temporal con 35 migraciones). Última
-   corrida **completa**: **1546 passed + 2740 subtests** (792,14 s,
-   2026-12-14). Los cambios de esta sesión son **solo de documentación** (docs
-   + `benchmarks/` que se borró al cerrar), así que **no hace falta re-correr
-   la suite** salvo que se toque código.
+   (~15 min; cada test crea una BD temporal con 35 migraciones). Última
+   corrida **completa**: **1564 passed + 2740 subtests** (883,09 s,
+   2026-12-16, con los cambios del tope). No hace falta re-correrla salvo que
+   se toque código.
 2. **Re-barrer los 9 sitios Workday que siguen en `error`** (ver §Scraping):
    sondear PRIMERO con `.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py` — medido
    2026-12-16: **8/9 siguen en 429** y `unisys` ya responde **200** (ese se
-   puede barrer solo hoy). Si la sonda da 429, **no reintentar el mismo día**
+   puede barrer solo). Si la sonda da 429, **no reintentar el mismo día**
    (el 2026-12-15 hubo 6 corridas de un sitio en 11 min, todas «presupuesto
    agotado» → alargaron el castigo): esperar 1-2 días o cambiar de IP.
    Cadencia: Workday **cada 2-3 días, nunca semanal** (la ventana corre desde
    el último detalle: 172 vencen el 12-19 y un barrido semanal los pediría
-   todos de golpe; hay tope de 5 por sitio para partirlos).
+   todos de golpe; hay **tope de 5 por sitio** para partirlos).
 3. **Procesar lo que traiga ese barrido**: `analisis` → `ia` → `reanalisis` →
    `backfill` → dominios → **Paso 5 (corrida nueva)** → `via` → `evidencia` +
    `verificar`.
@@ -38,13 +37,14 @@
 El **corpus quedó en 1.149 avisos**, todos analizados y evaluados por la
 corrida vigente **`20261214_151849`**; queda **0 casos
 `educacion_no_confirmada`** (el último, HPE, se cerró con la vía
-clasificada por Nemotron) y el **barrido sigue endurecido** (reapertura CDP,
-reintento único, pasada de recuperación y Workday sin repetir detalles
-conocidos).
+clasificada por Nemotron) y el **barrido está endurecido y con tope** (reapertura
+CDP, reintento único, pasada de recuperación, Workday sin repetir detalles
+conocidos y **máx. 5 detalles de refresco por sitio y barrido**). Lo único
+que falta para el próximo procesamiento es **IP limpia** (sonda de Workday).
 
 ## Estado del corpus y del pipeline
 
-| Pieza | Estado (2026-12-14/15) |
+| Pieza | Estado (2026-12-14/16) |
 |---|---|
 | Avisos | **1.149** (barrido 2026-12-14: 689 encontrados, **77 nuevos**, 612 duplicados) |
 | Análisis | **1.149** evaluados · **3.807 requisitos** · **4 sin `codigo_canonico`** (en cola) |
@@ -58,7 +58,7 @@ conocidos).
 | Cola taxonomía | **2.891** variantes sin concepto (`taxonomy curate`, NO es bug) |
 | Nota de huecos críticos (035) | Tabla `job_nota_huecos` **0 filas** (bajo demanda). Informativa: **no toca** `job_match`, `viabilidad` ni el ATS |
 
-## Scraping: lo que falta (2026-12-15)
+## Scraping: lo que falta (2026-12-15/16)
 
 El barrido Workday del 2026-12-15 (`pipe_20261215_084602`, 708.874 ms) recuperó
 **un solo sitio**: `workday-goddardenterprisesltd` (9 avisos, 0 nuevos, 9
@@ -68,7 +68,7 @@ Workday) y **3 omitidos por 429** (`roche`, `safeguardglobal`, `unisys`).
 conocidos son más viejos).
 
 **2026-12-16 (sonda + cadencia + tope de refresco):** la sonda
-`python -X utf8 tools\sonda_workday_429.py` (1 petición de listado por
+`.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py` (1 petición de listado por
 tablero, solo lectura) dio **8/9 en 429** y `unisys` en **200** → el 429
 tiene **dos capas** (global por IP + umbral propio por tenant). Reglas
 nuevas en `docs/SCRAPING.md`: **no reintentar un sitio el mismo día**
@@ -106,25 +106,32 @@ no código.
 8. **Postulaciones**: pestaña de la UI v2 lista (`postulacion` +
    `postulacion_senal`), sin datos de uso.
 
-## Última sesión — qué se hizo y por qué (2026-12-15: benchmark de modelos locales)
+## Última sesión — qué se hizo y por qué (2026-12-16: plan + sonda + tope + push)
 
-> Objetivo del usuario: crear una carpeta de pruebas con la info que ya había,
-> descargar modelos locales recientes comparables al Gemma 4 E2B y medir.
-> Al cerrar: la **data vive en los docs del proyecto** y la **carpeta de
-> pruebas se descarta** (el usuario lo pidió así).
+> Objetivo del usuario: **encontrar los mejores puestos para el perfil
+> cargado** (plan `docs/PLAN_MEJORES_PUESTOS.md`). El plan se restauró,
+> se actualizó con mediciones y se implementó lo acordado para desbloquear
+> el paso 1 (Workday bloqueado por 429 de IP).
 
 | Se hizo | Por qué |
 |---|---|
-| **Benchmark reproducible de 3 suites** (vía alternativa, enriquecimiento, dominios) sobre **8 modelos locales**, con la BD en modo **solo lectura** y la caché IA **aislada** (`JOBPULSE_IA_CACHE` antes del import) | Quería decidir si un modelo reciente de 2-4B reemplaza al E2B canónico. La caché y la BD real falsean cualquier medición si no se aíslan. |
-| **6 modelos candidatos descargados y medidos**: LFM3-1.7B, LFM2.5-2.6B, MiniCPM5-2B, Nanbeige4.2-3B, K2-Horizon-3.7B, Nemotron-3-Nano-4B (GGUF Q4_K_M, ~12,9 GB en `D:\Models\bench_ia`, fuera del repo) | Eran los candidatos recientes comparables al E2B que caben en la VRAM compartida de 8 GB. |
-| **Base E2B/E4B medida con el mismo guion** (vía 3/8 y 6/8; dominios 4/4 y 3/4; enriquecimiento 26/28 y 22/28) | Sin la base en el mismo guion no hay comparación válida. |
-| **Veredicto: el E2B canónico sigue ganando**; no se cambia el modelo por defecto | Ningún candidato lo supera en el conjunto: E2B gana en dominios (4/4) y enriquecimiento (26/28). En vía, los que igualan al E4B pesan 2,6-3,2 GB y tardan más. |
-| **Descartes con causa medida**: LFM3 (alucina la frase del ejemplo del prompt → 6/8 sin veredicto), MiniCPM5 (0/4 idiomas), Nemotron Nano (falla el subtipo de vía y dominios) | Cada descarte queda con su motivo medido, no con una opinión. |
-| **Trampas de arranque documentadas**: razonamiento apagado por modelo (`--reasoning-budget 0`, `enable_thinking: false`, `--reasoning-effort low`); `llama-server` b13335 necesario para LFM3 y para Nemotron Nano con `json_schema` (b11662 devuelve HTTP 500 «empty grammar stack») | Un modelo que razona se come el timeout; y el 500 del servidor **no** dispara la degradación de `IAClient` (que solo degrada ante 400/422). |
-| **Data en los docs** (`IA_ENRIQUECIMIENTO.md` §Benchmark, `REGLAS_NEGOCIO_EDUCACION.md` §R6.2.1) y **carpeta `benchmarks/` eliminada** al cerrar | Lo pedido: la información vive en el proyecto, los archivos de prueba no. |
+| **Restaurar `docs/PLAN_MEJORES_PUESTOS.md`** (borrado en la reestructura `92d7238`) y **actualizarlo** con las mediciones 2026-12-16 (§2.2 + tabla S1–S8) — commits `dede584` + `27ab887` | Es el plan del objetivo del usuario y lo referencian `PLAN_MEJORAS` y `checkpoint_objetivos`: sin él la sesión no sabía qué hacer ni medir. |
+| **Sonda de IP** (`tools/sonda_workday_429.py`, nueva, solo lectura): **8/9 tableros en 429**, `unisys` en 200 | Sin medir no se sabía si la IP seguía castigada (lo estaba) ni que el 429 tiene **dos capas**: global por IP + umbral propio por tenant (por eso 1 sitio puede estar en `error` días mientras el resto va `ok`). |
+| **Tope de refresco**: `scraper.MAX_DETALLES_POR_BARRIDO = 5` + `repository.list_source_job_ids_vencidos` (del más viejo al más nuevo) + `site_config["max_detalles_por_barrido"]` (0 = sin tope) — con tests | El lote de **172 detalles** del 12-12 bloqueó la IP y esos 172 vencen **todos juntos el 12-19**: sin tope se repetiría el bloqueo. Con tope 5 el lote baja a ~97 y se disuelve en 4 barridos (97/49/18/8); los avisos **nuevos** no entran en el tope (no se recorta la captura). |
+| **Reglas de cadencia documentadas** (`SCRAPING.md`, `PIPELINE.md`, `AGENTS.md`): **no reintentar un sitio en error el mismo día** (6 corridas en 11 min el 12-15, todas «presupuesto agotado» → alargaron el castigo) y Workday **cada 2-3 días, nunca semanal** (la ventana corre desde el último detalle: un barrido semanal **alinea** los 172 relojes = el patrón que bloqueó) | Era el error conceptual: "cada 7 días" suena conservador pero es justamente lo que sincroniza todos los vencimientos. |
+| **Suite completa en verde** (**1564 passed + 2740 subtests**, 883,09 s) y **push a GitHub** (`f249822`, con `dede584` y `27ab887`; el usuario autorizó el push al cerrar) | La verificación del repo es la suite; el push deja el trabajo remoto sin pérdida. |
 
 ## Qué NO rehacer (ya está completo)
 
+- **El tope de refresco, la sonda y la cadencia (2026-12-16)**:
+  `MAX_DETALLES_POR_BARRIDO = 5`, `list_source_job_ids_vencidos` y
+  `tools/sonda_workday_429.py` están implementados con tests y documentados.
+  **No revertir** ni "optimizar" el tope (por ejemplo subirlo para acabar más
+  rápido: eso vuelve a disparar el 429). **No reintentar Workday en el mismo
+  día** que la sonda dio 429.
+- **El plan de mejores puestos (2026-12-16)**: restaurado y actualizado.
+  **No volver a borrar** `docs/PLAN_MEJORES_PUESTOS.md`; su contenido vive en
+  los docs del proyecto, no en una carpeta de pruebas.
 - **El benchmark de modelos locales (2026-12-15)**: medido y documentado en
   `docs/IA_ENRIQUECIMIENTO.md` §Benchmark de modelos locales y
   `docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.2.1. **No volver a descargar ni a
@@ -137,7 +144,7 @@ no código.
   Workday. **No** añadir un reintento genérico ni reintentar 429.
 - **La decisión de no migrar**: el arreglo 3 se apoya en
   `source_job_memory.last_seen_at`; no reabrir la idea de una tabla/columna
-  nueva sin un caso medido.
+  nueva sin un caso medido. El tope de refresco tampoco necesita migración.
 - **La etapa `via` (2026-12-13)**: implementada, con tests y documentada. **No**
   volver a clasificar a mano los casos abiertos: corre en el pipeline (o
   `run_via_alternativa.py` si es un caso suelto). Usar **Gemini 2.5 Flash**
@@ -147,7 +154,8 @@ no código.
   reintento por URL ni el ritmo de 8 s de Workday, la pausa de 15 s entre
   sitios de la misma plataforma ni el presupuesto de 120 s.
 - **No paralelizar Workday ni buscar una «petición única»**: el 429 es por IP y
-  cada tenant es un host/tablero distinto. Ya está medido.
+  cada tenant es un host/tablero distinto. Ya está medido (y el 2026-12-16 se
+  sumó la segunda capa: umbral por tenant).
 - **El compendio de conocimientos por título (decidido 2026-12-11)**: **NO se
   implementa**. Reabrirlo solo con un disparador medido.
 - **P8 · el idioma (2026-12-10)**: cerrado de punta a punta. **No** re-pasar la
