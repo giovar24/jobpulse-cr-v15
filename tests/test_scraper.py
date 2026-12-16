@@ -423,6 +423,55 @@ class TestEjecutarBarrido(unittest.TestCase):
         self.assertEqual(
             set(fetcher.llamadas[0]["detalles_omitidos"]), set())
 
+    # -- 2026-12-16: tope de detalles de refresco por sitio -----------------
+    def _vencer(self, site_id: str, cuantos: int) -> None:
+        """Deja `cuantos` avisos del sitio con el detalle VENCIDO (2020)."""
+        for n in range(1, cuantos + 1):
+            self.repository.save_job(
+                {"job_id": f"{site_id}:REQ-{n}", "title": f"Puesto {n}"},
+                site_id=site_id, source_job_id=f"REQ-{n}",
+            )
+        with self.database.connection() as connection:
+            for n in range(1, cuantos + 1):
+                connection.execute(
+                    "UPDATE source_job_memory SET last_seen_at = ? "
+                    "WHERE site_id = ? AND source_job_id = ?",
+                    (f"2020-01-{n:02d} 00:00:00", site_id, f"REQ-{n}"),
+                )
+
+    def test_el_tope_de_detalles_refresca_solo_los_mas_viejos(self):
+        """Regresion 2026-12-16: el lote sincronizado del 12-12 (172 detalles
+        en un dia, que bloqueo la IP) no se pide de golpe: se refrescan los
+        `MAX_DETALLES_POR_BARRIDO` vencidos mas viejos y el resto queda para
+        el siguiente barrido (como oferta minima, sin pisar el texto)."""
+        self._vencer("intel-cr", 7)
+        _resumen, fetcher = self._barrer(["intel-cr"])
+
+        self.assertEqual(scraper.MAX_DETALLES_POR_BARRIDO, 5)
+        self.assertEqual(
+            set(fetcher.llamadas[0]["detalles_omitidos"]),
+            {"REQ-6", "REQ-7"},  # los 5 mas viejos (REQ-1..5) si se piden
+        )
+
+    def test_el_tope_de_detalles_no_corta_cuando_no_se_excede(self):
+        """Con vencidos <= tope no se omite nada (sitios pequenos: sin cambio)."""
+        self._vencer("intel-cr", scraper.MAX_DETALLES_POR_BARRIDO)
+        _resumen, fetcher = self._barrer(["intel-cr"])
+        self.assertEqual(
+            set(fetcher.llamadas[0]["detalles_omitidos"]), set())
+
+    def test_el_tope_de_detalles_se_puede_desactivar_por_sitio(self):
+        """`site_config["max_detalles_por_barrido"] = 0` = sin tope."""
+        self.repository.register_site(
+            "intel-cr-libre", "workday", "Intel Libre",
+            "https://libre.example.test", company_name="Intel", country="CR",
+            site_config={"max_detalles_por_barrido": 0},
+        )
+        self._vencer("intel-cr-libre", 7)
+        _resumen, fetcher = self._barrer(["intel-cr-libre"])
+        self.assertEqual(
+            set(fetcher.llamadas[0]["detalles_omitidos"]), set())
+
     def test_las_plataformas_de_navegador_no_se_separan(self):
         from jobpulse_v15.browser_manager import (
             PLATAFORMAS_NAVEGADOR as reales,

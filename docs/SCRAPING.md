@@ -490,6 +490,47 @@ conocidos** (90 % del tráfico de detalles → el 429 por IP).
    nuevo, cierre) y no se enterará hasta que venza la ventana (≤7 días). El
    ahorro medido es ~90 % de los detalles → el 429 por IP deja de dispararse.
 
+**Dos capas de 429, sonda y cadencia (medido 2026-12-16 — NO revertir):**
+
+- **El 429 tiene DOS capas.** (a) *Global por IP*, ya medida el 2026-12-01
+  (golpear solo `hpe` hacía responder 429 a `synnex`). (b) *Umbral propio por
+  tenant*: la sonda del 2026-12-16 hizo **1 petición por tablero desde la
+  misma IP** y 8 de 9 respondieron 429 mientras `unisys` respondió **200** →
+  un tablero tranquilo no alcanza su cupo aunque la IP esté castigada con
+  otros. Por eso un sitio puede estar en `error` días mientras el resto sigue
+  `ok` (histórico en la BD: ~35 tableros nunca fallaron, `goddard` se
+  recuperó solo al día siguiente, y **`roche` lleva en `error` desde el
+  12-03** → ese tenant probablemente bloquea de forma persistente).
+- **Sonda antes de barrer**: `.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py`
+  (solo lectura; 1 petición de listado por sitio; `--todos` para todos los
+  tableros, `--sitio <id>` para uno). **exit 0** = IP limpia → se puede
+  barrer; **exit 2** = hay 429 → no reintentar hoy.
+- **Nunca reintentar un sitio en error el mismo día.** Evidencia: el
+  2026-12-15 hubo **6 corridas de un solo sitio en 11 minutos** (runs
+  513–518), todas con `presupuesto de 429 agotado (120s)` → cada reintento
+  manda más peticiones a un tenant ya castigado y **alarga la ventana**.
+  Recuperación observada: 1-2 días (o cambiar de IP). Cambiar el
+  User-Agent **no** ayuda (medido 2026-12-01: el límite mira el ritmo).
+- **Cadencia: cada 2-3 días, NO una vez por semana.** La ventana de 7 días
+  corre desde el **último detalle**, no desde el último barrido: un barrido
+  semanal hace que **todo venza a la vez** (el lote del 12-12 son 172
+  detalles que vencen todos juntos el 12-19) = el patrón que bloqueó la IP.
+  Con barridos cada 2-3 días los relojes se desincronizan (~40-100 detalles
+  por barrido en vez de ~230). Datos por día: 12-03 **44** (limpio) · 12-11
+  **46** · **12-12 172 (bloqueo)** · 12-14 30 · 12-15 9.
+- **Tope de refresco por sitio (`scraper.MAX_DETALLES_POR_BARRIDO = 5`)**:
+  además de la ventana, un barrido pide como máximo **5 detalles de
+  refresco por sitio** (los vencidos **más viejos**; el resto se emite como
+  oferta mínima y queda para el siguiente barrido, sin pisar el texto
+  guardado). Ajuste por sitio: `site_config["max_detalles_por_barrido"]`
+  (**0 = sin tope**, para una revisión a fondo). Los avisos **nuevos** no
+  entran en el tope (no están en `source_job_memory`), así la captura de
+  puestos nuevos no se recorta. Efecto medido: el lote del 12-19 baja de
+  **172 a ~97** en el primer barrido y se disuelve en 4 (97/49/18/8).
+  Implementación: `scraper.detalles_conocidos_workday` +
+  `repository.list_source_job_ids_vencidos` (ordenado del más viejo al más
+  nuevo). Aplica al barrido (`pipeline`/UI) **y** al CLI `scrape workday`.
+
 **Recruitee:** falla a ratos con `SSL: CERTIFICATE_VERIFY_FAILED` (cadena
 incompleta del balanceador); al reintentar responde 200. Tiene reintentos
 (3 intentos, retroceso 3·2^n) y 429 honra `Retry-After`. **No marcar el sitio

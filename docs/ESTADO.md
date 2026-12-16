@@ -3,8 +3,10 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-15 (benchmark de modelos locales: el Gemma 4 E2B canónico sigue
-> ganando; se descartaron 6 candidatos recientes)**.
+> **2026-12-16 (mediciones del plan de mejores puestos, sonda 429 de Workday
+> y tope de refresco de detalles; el 2026-12-15: benchmark de modelos
+> locales — el Gemma 4 E2B canónico sigue ganando; se descartaron 6
+> candidatos recientes)**.
 
 ## Cómo retomar (próxima sesión)
 
@@ -15,9 +17,14 @@
    + `benchmarks/` que se borró al cerrar), así que **no hace falta re-correr
    la suite** salvo que se toque código.
 2. **Re-barrer los 9 sitios Workday que siguen en `error`** (ver §Scraping):
-   el barrido del 2026-12-15 solo pudo recuperar `workday-goddardenterprisesltd`;
-   los otros 8 fallaron y 3Follow gave 429 (`roche`, `safeguardglobal`,
-   `unisys`). La IP sigue castigada: **hace falta IP limpia**.
+   sondear PRIMERO con `.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py` — medido
+   2026-12-16: **8/9 siguen en 429** y `unisys` ya responde **200** (ese se
+   puede barrer solo hoy). Si la sonda da 429, **no reintentar el mismo día**
+   (el 2026-12-15 hubo 6 corridas de un sitio en 11 min, todas «presupuesto
+   agotado» → alargaron el castigo): esperar 1-2 días o cambiar de IP.
+   Cadencia: Workday **cada 2-3 días, nunca semanal** (la ventana corre desde
+   el último detalle: 172 vencen el 12-19 y un barrido semanal los pediría
+   todos de golpe; hay tope de 5 por sitio para partirlos).
 3. **Procesar lo que traiga ese barrido**: `analisis` → `ia` → `reanalisis` →
    `backfill` → dominios → **Paso 5 (corrida nueva)** → `via` → `evidencia` +
    `verificar`.
@@ -60,6 +67,17 @@ Workday) y **3 omitidos por 429** (`roche`, `safeguardglobal`, `unisys`).
 **0 detalles omitidos** (la ventana de 7 días ya no aplicaba: los avisos
 conocidos son más viejos).
 
+**2026-12-16 (sonda + cadencia + tope de refresco):** la sonda
+`python -X utf8 tools\sonda_workday_429.py` (1 petición de listado por
+tablero, solo lectura) dio **8/9 en 429** y `unisys` en **200** → el 429
+tiene **dos capas** (global por IP + umbral propio por tenant). Reglas
+nuevas en `docs/SCRAPING.md`: **no reintentar un sitio el mismo día**
+(evidencia: 6 corridas en 11 min el 12-15, todas «presupuesto agotado») y
+cadencia **cada 2-3 días, nunca semanal**. Además,
+`scraper.MAX_DETALLES_POR_BARRIDO = 5` (con tests): parte el lote de **172
+detalles que vence el 12-19** en 4 barridos (97/49/18/8) en vez de pedirlos
+de golpe.
+
 **Los 3 arreglos del barrido del 2026-12-14 están implementados, con tests y
 documentados** (`docs/SCRAPING.md`): reapertura CDP + reintento único por
 muerte del navegador, pasada de recuperación, y Workday sin repetir el detalle
@@ -69,8 +87,9 @@ no código.
 ## Pendientes en orden
 
 1. **Suite completa** `python -m pytest tests/ -q` solo si se toca código.
-2. **Re-barrer los sitios Workday en `error`** cuando la IP no esté castigada
-   (8 en error + 3 con 429 el 2026-12-15).
+2. **Re-barrer los sitios Workday en `error`** cuando la IP no esté castigada:
+   sonda `tools\sonda_workday_429.py` (**exit 0** = limpio; hoy 8 en 429 y
+   `unisys` libre). Nunca el mismo día; cadencia cada 2-3 días.
 3. **Procesar lo que traiga ese barrido**: `analisis` → `ia` → `reanalisis` →
    `backfill` → dominios → **Paso 5 (corrida nueva)** → `via` → `evidencia` +
    `verificar`.

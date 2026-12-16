@@ -31,7 +31,14 @@ $py = ".\.venv\Scripts\python.exe"
 #    pasada de recuperación para los sitios en error tras
 #    JOBPULSE_RECUPERACION_ESPERA segundos (default 900; 0 la desactiva).
 #    Workday no vuelve a pedir el detalle de avisos vistos hace <7 días
-#    (site_config["dias_detalle_conocido"]; 0 = pedir el detalle siempre).
+#    (site_config["dias_detalle_conocido"]; 0 = pedir el detalle siempre) y
+#    como máximo pide 5 detalles de REFRESCO por sitio y barrido
+#    (site_config["max_detalles_por_barrido"]; 0 = sin tope).
+#    ANTES de barrer Workday: sonda de IP
+#      & $py -X utf8 tools\sonda_workday_429.py
+#    exit 0 = limpia (barrer) · exit 2 = 429 → NO reintentar ese día.
+#    Cadencia Workday: cada 2-3 días, NUNCA semanal (ver docs/SCRAPING.md,
+#    sección «Rate limit de Workday»).
 
 # 2. ANÁLISIS por reglas (idempotente: solo lo que falta)
 & $py -X utf8 -m jobpulse_v15 analysis extract-pending --limit 500

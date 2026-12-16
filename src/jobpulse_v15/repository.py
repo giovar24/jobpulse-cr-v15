@@ -1313,6 +1313,43 @@ class Repository:
             ).fetchall()
         return {str(row["source_job_id"]) for row in rows}
 
+    def list_source_job_ids_vencidos(
+        self, site_id: str, *, dias: int
+    ) -> list[str]:
+        """Identidades de origen cuyo detalle VENCIO, del mas viejo al mas nuevo.
+
+        Es el complemento de :meth:`list_source_job_ids_con_detalle_reciente`
+        (mismo sitio y misma ventana): los ids que ya estan en la BD pero cuyo
+        detalle tiene mas de ``dias``. Se devuelven **ordenados del mas viejo
+        al mas fresco** para que el tope de detalles por barrido
+        (``scraper.MAX_DETALLES_POR_BARRIDO``) refresque primero el texto mas
+        desactualizado.
+
+        MEDIDO 2026-12-16: el lote del 2026-12-12 (172 detalles de Workday en
+        un solo dia) bloqueo la IP, y esos mismos 172 vencen todos juntos el
+        2026-12-19: sin un tope se volverian a pedir de golpe.
+        """
+        self._required_text(site_id, "site_id")
+        if isinstance(dias, bool) or not isinstance(dias, int) or dias < 1:
+            raise ValueError("dias debe ser un entero mayor que cero.")
+        with self.database.connection() as connection:
+            site = connection.execute(
+                "SELECT 1 FROM source_sites WHERE site_id = ?",
+                (site_id.strip(),),
+            ).fetchone()
+            if site is None:
+                raise ValueError(f"No existe el sitio {site_id!r}.")
+            rows = connection.execute(
+                """
+                SELECT source_job_id
+                FROM source_job_memory
+                WHERE site_id = ? AND last_seen_at < datetime('now', ?)
+                ORDER BY last_seen_at ASC, source_job_id ASC
+                """,
+                (site_id.strip(), f"-{dias} days"),
+            ).fetchall()
+        return [str(row["source_job_id"]) for row in rows]
+
     def touch_source_record(self, site_id: str, source_job_id: str) -> bool:
         """Marca un aviso como VISTO sin volver a guardar su contenido.
 

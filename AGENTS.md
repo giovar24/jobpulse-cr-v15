@@ -303,6 +303,20 @@ queda `codigo_canonico = NULL` **a propósito** en la cola
   dispara el 429 por IP. **Coste asumido**: un cambio en el tablero de un
   aviso conocido se ve al vencer la ventana (≤7 días). La elegibilidad sale de
   `source_job_memory.last_seen_at` (la escribe `save_job`, **no** el toque).
+- **Tope de refresco y cadencia de Workday (2026-12-16, NO revertir)**:
+  además de la ventana, `scraper.MAX_DETALLES_POR_BARRIDO = 5` limita a **5**
+  los detalles de refresco **por sitio y barrido** (los vencidos más viejos;
+  el resto se emite como oferta mínima y queda para el siguiente). Ajuste por
+  sitio: `site_config["max_detalles_por_barrido"]` (**0 = sin tope**). Los
+  avisos **nuevos** no entran en el tope (no están en `source_job_memory`).
+  Motivo: el lote de **172 detalles** del 12-12 bloqueó la IP y esos mismos
+  172 vencen **todos juntos el 12-19** (con tope 5 baja a ~97 y se disuelve
+  en 4 barridos). **Cadencia**: barrer Workday **cada
+  2-3 días, nunca semanal** (la ventana corre desde el último detalle, así
+  que un barrido semanal alinea todos los relojes) y **no reintentar un sitio
+  en error el mismo día** (el 12-15: 6 corridas en 11 min, todas «presupuesto
+  agotado» → alargaron el castigo). Sonda de IP:
+  `.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py` (**exit 0** = limpia).
 - **Salud de sitios**: 3 corridas seguidas con 0 avisos → `review_required=1`
   (NO se desactiva solo). `site list --needs-review` y
   `site mark-reviewed --id <id>` (reinicia el racho). `clean_run.py` también

@@ -94,6 +94,15 @@ ESPERA_RECUPERACION = 0.0
 # `site_config["dias_detalle_conocido"]` (0 = pedir el detalle siempre).
 DIAS_DETALLE_CONOCIDO = 7
 
+# Tope de detalles de REFRESCO por sitio y barrido. Medido 2026-12-16: el lote
+# del 2026-12-12 fueron 172 detalles en un dia (bloqueo la IP) y esos mismos 172
+# vencen todos juntos el 2026-12-19; sin tope se volverian a pedir de golpe.
+# Con tope 5 ese lote queda en ~97 y se disuelve en 4 barridos (97/49/18/8). Solo cuenta el
+# refresco de avisos CONOCIDOS: un aviso nuevo nunca entra en el tope (no esta
+# en `source_job_memory`), asi que la captura de puestos nuevos no se recorta.
+# Ajuste por sitio: `site_config["max_detalles_por_barrido"]` (0 = sin tope).
+MAX_DETALLES_POR_BARRIDO = 5
+
 # Señales (en minusculas) de que el error del fetcher fue la MUERTE del
 # navegador, no un fallo del sitio. Solo entonces se reabre y se reintenta:
 # reintentar un 429 o un error del tablero solo golpea mas la IP.
@@ -504,13 +513,24 @@ def detalles_conocidos_workday(
     site_id: str,
     *,
     dias: int = DIAS_DETALLE_CONOCIDO,
+    tope_sitio: int | None = None,
 ) -> set[str]:
-    """Identidades de origen cuyo detalle está vigente: NO se vuelve a pedir.
+    """Identidades de origen cuyo detalle NO se vuelve a pedir en este barrido.
 
     La ventana sale de ``site_config["dias_detalle_conocido"]`` del sitio o de
     ``dias``. **0 (o negativo) desactiva la omisión**: se pide el detalle de
     todos (útil para una revisión manual a fondo). Fuente única de la regla
     para el barrido y para el CLI ``scrape workday``.
+
+    **Tope de refresco (2026-12-16):** además de la ventana, se refrescan como
+    máximo ``tope_sitio`` detalles por sitio y barrido (por defecto
+    ``site_config["max_detalles_por_barrido"]`` o ``MAX_DETALLES_POR_BARRIDO``;
+    ``0`` = sin tope). De los avisos **vencidos** se piden los ``tope_sitio``
+    más VIEJOS y el resto se emite como oferta mínima: queda pendiente para el
+    siguiente barrido, sin pisar el texto guardado. Así un lote sincronizado
+    (172 detalles el 2026-12-12, todos vencen el 2026-12-19) se disuelve en
+    varios barridos en vez de volver a bloquear la IP. Los avisos **nuevos**
+    no entran en el tope: no están en ``source_job_memory``.
     """
     sitio = repo.get_site(site_id) or {}
     config = sitio.get("site_config") or {}
@@ -521,8 +541,23 @@ def detalles_conocidos_workday(
         ventana = dias
     if ventana <= 0:
         return set()
-    return repo.list_source_job_ids_con_detalle_reciente(
+    frescos = repo.list_source_job_ids_con_detalle_reciente(
         site_id, dias=ventana)
+    if tope_sitio is None:
+        tope_sitio = config.get(
+            "max_detalles_por_barrido", MAX_DETALLES_POR_BARRIDO)
+    try:
+        tope_sitio = int(tope_sitio)
+    except (TypeError, ValueError):
+        tope_sitio = MAX_DETALLES_POR_BARRIDO
+    if tope_sitio <= 0:
+        return frescos
+    vencidos = repo.list_source_job_ids_vencidos(site_id, dias=ventana)
+    if len(vencidos) <= tope_sitio:
+        return frescos
+    # Los `tope_sitio` vencidos más viejos se refrescan (no entran en el set);
+    # el resto se emite mínimo y seguirá vencido hasta el próximo barrido.
+    return frescos | set(vencidos[tope_sitio:])
 
 
 def _ejecutar_sitio(

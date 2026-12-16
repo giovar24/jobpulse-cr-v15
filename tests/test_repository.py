@@ -301,6 +301,51 @@ class TestRepository(unittest.TestCase):
             self.repository.list_source_job_ids_con_detalle_reciente(
                 "intel-cr", dias=0)
 
+    def test_ids_vencidos_del_mas_viejo_al_mas_nuevo(self):
+        """2026-12-16: complemento de la ventana, ordenado para el tope de
+        refresco (gasta el cupo en el texto más desactualizado primero)."""
+        self.repository.save_job(
+            {"job_id": "job-1", "title": "Uno"},
+            site_id="intel-cr", source_job_id="JR-1",
+        )
+        self.repository.save_job(
+            {"job_id": "job-2", "title": "Dos"},
+            site_id="intel-cr", source_job_id="JR-2",
+        )
+        self.repository.save_job(
+            {"job_id": "job-3", "title": "Tres"},
+            site_id="intel-cr", source_job_id="JR-3",
+        )
+        with self.database.connection() as connection:
+            connection.execute(
+                "UPDATE source_job_memory SET last_seen_at = '2021-06-15 00:00:00'"
+                " WHERE source_job_id = 'JR-2'"
+            )
+            connection.execute(
+                "UPDATE source_job_memory SET last_seen_at = '2020-01-01 00:00:00'"
+                " WHERE source_job_id = 'JR-1'"
+            )
+
+        # Vencidos: JR-1 (2020) antes que JR-2 (2021); JR-3 sigue vigente.
+        self.assertEqual(
+            self.repository.list_source_job_ids_vencidos("intel-cr", dias=7),
+            ["JR-1", "JR-2"],
+        )
+        self.assertEqual(
+            self.repository.list_source_job_ids_con_detalle_reciente(
+                "intel-cr", dias=7),
+            {"JR-3"},
+        )
+        # Con una ventana enorme nada está vencido.
+        self.assertEqual(
+            self.repository.list_source_job_ids_vencidos("intel-cr", dias=4000),
+            [],
+        )
+        with self.assertRaises(ValueError):
+            self.repository.list_source_job_ids_vencidos("no-existe", dias=7)
+        with self.assertRaises(ValueError):
+            self.repository.list_source_job_ids_vencidos("intel-cr", dias=0)
+
     def test_touch_source_record_solo_refresca_el_visto(self):
         self.repository.save_job(
             {
