@@ -1,6 +1,7 @@
 # Plan — encontrar los mejores puestos para el perfil cargado
 
-> Creado **2026-11-26**. Este es el **plan operativo** de la meta general
+> Creado **2026-11-26** · actualizado **2026-12-16** (§2.2 + tabla S1–S8).
+> Este es el **plan operativo** de la meta general
 > («encontrar los mejores puestos para el perfil cargado»); el backlog de
 > *código* sigue en `docs/PLAN_MEJORAS.md`. Cada paso lleva su comando y cada
 > **objetivo secundario (S1–S8)** su criterio de cierre verificable, para que
@@ -82,6 +83,35 @@ y `… -m jobpulse_v15 viabilidad top --limit 1` (clave `bandas`).
 > re-basa al alcance declarado (≥ 10 con filtro), porque la base se midió sin
 > filtro y no es comparable.
 
+### 2.2 Estado medido 2026-12-16 (corrida `20261214_151849`)
+
+Todas las cifras salen de mediciones **solo lectura** del día
+(`tools\checkpoint_objetivos.py`, `viabilidad top --limit 1`,
+`perfil_preguntas.py`, `location normalize` en simulación, `taxonomy curate`
+en simulación, `verificar_evidencia.py` y `analysis extract-pending --dry-run`).
+
+| Dimensión | Valor |
+|---|---|
+| Paso 5 (corrida vigente) | `20261214_151849`: fuera_de_area **606** · revisar_a_mano 222 · datos_insuficientes 149 · descartada 69 · calificada **64** · sin_requisitos 39 |
+| Bandas de viabilidad (filtro por área) | aplicar **5** · revisar **5** · no_prioritario 379 · sin_datos 85 · **veto 675** |
+| Perfil | 87 facts · skill 60 (**0 sin código**) · áreas **2** (informatica, servicio_cliente) · education 2 · language 2 · **licencias 0** · 242 descartes «no aplica» |
+| Huecos de perfil abiertos | **6** (nuevos desde 2026-11-27, al crecer el corpus): devops, ocr, refrigeracion, capex, kyc, mulesoft — todos `ambiguous`/`inferred` |
+| Cobertura de skills | **238** evaluables · 50 en perfil · **188 ausentes** (top: python 50, mantenimiento 35, facturacion 28, power-bi 28, azure 26) |
+| Corpus | **1.149** jobs · **270 vencidos** · 219 sin ciudad · 104 loc sin normalizar |
+| Ubicación | `location normalize` (simulación): **0 actualizaciones** → las 104 son país/remoto, no hay ciudad que resolver (S3 ✅) |
+| Análisis | extract-pending **0** · obsoletos **0** (260 candidatos de la SQL, **0 reales** tras `cuenta_analisis_obsoletos` en seco) · requisitos vigentes **3.807** (**4 sin código** en cola) |
+| Evidencia | `verificar_evidencia.py` → **exit 0**, «TODO CUADRA»: 98 verificaciones literales (69 descartadas + 24 firmas + 5 promovidas) |
+| Taxonomía | cola **2.960**; `taxonomy curate --apply` la dejaría en **2.145** (852 ruido · 37 códigos nuevos · 1.767 actualizados) → después re-analizar |
+| Fuentes | **LinkedIn 88** (recuperado) · Indeed 52 · Workday 301 · ANE 334 · Harvie 182 · Elempleo 129 |
+| Salud sitios | **9 Workday en `error`** (IP castigada: accenture, astrazeneca, fourseasons, gsknch, ing, intel, roche, safeguardglobal, unisys) · 78 `needs_review` |
+| Postulaciones | **0** |
+| BD | esquema **35** · `db check` ok · integridad ok · 0 FK |
+
+> **Lectura**: S6 está **en el filo** (5+5 = **10**, el mínimo exacto del
+> criterio) y `veto` subió a **675** (606 son `fuera_de_area`: con solo 2
+> áreas marcadas, el filtro descarta la mayor parte del corpus **antes** de
+> puntuarla). Las palancas honestas para crecer son: marcar más **áreas** del
+> perfil y cerrar los **6 huecos** — no tocar umbrales (congelados).
 
 ---
 
@@ -223,20 +253,20 @@ se pudo cerrar, se anota *por qué* en el handoff (no se salta en silencio).
 
 | ID | Objetivo secundario | Criterio de cierre | Verificación (una sola línea) | Estado |
 |---|---|---|---|---|
-| **S1** | Perfil completo y honesto | El flujo «Completar perfil» (UI) no muestra preguntas pendientes (o solo las que el titular decidió no aplicar); 0 facts de categorías motor sin código | UI → **Perfil** (o `… tools\perfil_preguntas.py` como sustituto) + `… tools\checkpoint_objetivos.py` | ✅ 2026-11-27 (nada que preguntar; 0 sin código) |
-| **S2** | Corpus fresco | LinkedIn e Indeed re-scrapeados (LinkedIn > 1 aviso) | `… -X utf8 tools\estado_bd.py` (recuento por plataforma) | 🟡 2026-11-29: Indeed ✅ **17 avisos nuevos**; LinkedIn ⬜ bloqueado por el **rediseño del listado** (DOM ofuscado por JS + 429 por IP; ver `docs/SITIOS_PROBLEMATICOS.md` §3). Pendiente: re-ingeniería de selectores con sesión manual |
-| **S3** | Ubicación normalizada | 0 ubicaciones **con ciudad normalizable** sin normalizar; las restantes son país/remoto (no hay ciudad que resolver; **90** el 2026-11-29) | `… -m jobpulse_v15 location normalize` (simulación) + `… -X utf8 tools\checkpoint_objetivos.py` | ✅ 2026-11-27 (87 = país/remoto; 2 rellenos aplicados; 2026-11-29: 90, los 3 nuevos también país/remoto) |
-| **S4** | Análisis al día | `analysis_missing` = 0 **en vacantes no excluidas** (`extract-pending` sin `--include-manually-skipped` = 0; el único «faltante» es `linkedin-4476184789`, descartada a mano por país → `skip_automatic=1`), obsoletos = 0, extract-pending = 0 | `quality report` + `… analysis extract-pending --dry-run` + `tools\estado_bd.py` | ✅ 2026-11-29 (extract-pending 0; 17 nuevos analizados + re-análisis IA; 0 requisitos sin código) |
-| **S5** | Corrida nueva con evidencia | `corrida_id` ≠ `20261111_074200`, estados suman el total evaluable, `verificar_evidencia.py` exit 0 | `tools\checkpoint_objetivos.py` + `… verificar_evidencia.py` | ✅ 2026-11-29 (`20261129_205406` = 752 evaluadas, suma exacta; evidencia exit 0 con 84 verificaciones) |
-| **S6** | Mejores puestos visibles | **Re-basado 2026-11-29 al alcance declarado**: con el filtro por área del perfil, `aplicar`+`revisar` ≥ 10 y `no_prioritario` < 600, **sin tocar umbrales** (la base 4+16=20 se midió sin filtro; en corpus completo hoy da 24) | `… -m jobpulse_v15 viabilidad top --limit 1` | ✅ 2026-11-29 (aplicar 2 + revisar 9 = **11** ≥ 10; no_prioritario **206** < 600; corpus completo 8+16 = 24) |
-| **S7** | Postulaciones registradas | `postulaciones` > 0 | `… -m jobpulse_v15 postulaciones list` | ⬜ |
+| **S1** | Perfil completo y honesto | El flujo «Completar perfil» (UI) no muestra preguntas pendientes (o solo las que el titular decidió no aplicar); 0 facts de categorías motor sin código | UI → **Perfil** (o `… tools\perfil_preguntas.py` como sustituto) + `… tools\checkpoint_objetivos.py` | 🟡 2026-12-16: 0 facts sin código ✓, pero el corpus creció y dejó **6 huecos nuevos** (devops, ocr, refrigeracion, capex, kyc, mulesoft); licencias sigue en 0 |
+| **S2** | Corpus fresco | LinkedIn e Indeed re-scrapeados (LinkedIn > 1 aviso) | `… -X utf8 tools\estado_bd.py` (recuento por plataforma) | 🟡 2026-12-16: LinkedIn **88** ✓ e Indeed 52 ✓; ahora el bloqueo es **Workday: 9 sitios en `error`** por 429 de IP (re-intentar con IP fría). Ver `docs/SCRAPING.md` (se fusionó `SITIOS_PROBLEMATICOS.md`) |
+| **S3** | Ubicación normalizada | 0 ubicaciones **con ciudad normalizable** sin normalizar; las restantes son país/remoto (no hay ciudad que resolver; **104** el 2026-12-16) | `… -m jobpulse_v15 location normalize` (simulación) + `… -X utf8 tools\checkpoint_objetivos.py` | ✅ 2026-12-16 (`location normalize` simulado: **0 actualizaciones**; las 104 son país/remoto) |
+| **S4** | Análisis al día | `analysis_missing` = 0 **en vacantes no excluidas** (`extract-pending` sin `--include-manually-skipped` = 0), obsoletos = 0, extract-pending = 0 | `quality report` + `… analysis extract-pending --dry-run` + `tools\estado_bd.py` | ✅ 2026-12-16 (extract-pending 0 · obsoletos **0 reales** de 260 candidatos SQL · 4 requisitos sin código = cola de taxonomía, no bloquea) |
+| **S5** | Corrida nueva con evidencia | `corrida_id` ≠ `20261111_074200`, estados suman el total evaluable, `verificar_evidencia.py` exit 0 | `tools\checkpoint_objetivos.py` + `… verificar_evidencia.py` | ✅ 2026-12-16 (`20261214_151849`; evidencia `PASO5_EVIDENCIA_2026-12-14.md` → **exit 0**, «TODO CUADRA» con 98 verificaciones literales) |
+| **S6** | Mejores puestos visibles | **Re-basado 2026-11-29 al alcance declarado**: con el filtro por área del perfil, `aplicar`+`revisar` ≥ 10 y `no_prioritario` < 600, **sin tocar umbrales** | `… -m jobpulse_v15 viabilidad top --limit 1` | 🟡 2026-12-16: **en el filo** — aplicar 5 + revisar 5 = **10 ≥ 10** ✓ · no_prioritario 379 < 600 ✓ · pero `veto` = **675** (606 `fuera_de_area` por solo 2 áreas marcadas) |
+| **S7** | Postulaciones registradas | `postulaciones` > 0 | `… -m jobpulse_v15 postulaciones list` | ⬜ (0 el 2026-12-16; la pestaña de la UI v2 está implementada y testeada, falta usarla) |
 | **S8** | Decisiones E1–E4 cerradas o explícitamente diferidas | Cada decisión con veredicto escrito en el handoff/PLAN_MEJORAS | `grep` de la decisión en `docs/` | ⬜ |
 
 ---
 
 ## 9. Protocolo de reanudación (sesión nueva, tokens limitados)
 
-1. Leer el **handoff más reciente** `docs/HANDOFF_SESION_*.md` (pendiente inmediato).
+1. Leer el **handoff más reciente** `docs/bitacora/HANDOFF_SESION_*.md` (pendiente inmediato; la bitácora quedó en `bitacora/` desde la reestructura del 2026-12-14).
 2. Leer **este plan**: §2 (base) y §8 (tabla de estados).
 3. Correr:
    ```powershell
