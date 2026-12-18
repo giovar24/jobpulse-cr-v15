@@ -3,34 +3,41 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-16 (mediciones del plan de mejores puestos, sonda 429 de Workday,
-> tope de refresco de detalles y push a GitHub; el 2026-12-15: benchmark de
-> modelos locales — el Gemma 4 E2B canónico sigue ganando; se descartaron 6
-> candidatos recientes)**.
+> **2026-12-17 (lector de postulaciones por correo IMAP/Gmail arreglado y con
+> UI de configuración; filtro de ruido de LinkedIn; dominio `myworkday.com`;
+> 10 señales reales guardadas; sonda Workday 429 → reintento desde el 12-19)**.
 
 ## Cómo retomar (próxima sesión)
 
 1. **Verificar la suite** antes de tocar nada: `python -m pytest tests/ -q`
-   (~15 min; cada test crea una BD temporal con 35 migraciones). Última
-   corrida **completa**: **1564 passed + 2740 subtests** (883,09 s,
-   2026-12-16, con los cambios del tope). No hace falta re-correrla salvo que
-   se toque código.
-2. **Re-barrer los 9 sitios Workday que siguen en `error`** (ver §Scraping):
-   sondear PRIMERO con `.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py` — medido
-   2026-12-16: **8/9 siguen en 429** y `unisys` ya responde **200** (ese se
-   puede barrer solo). Si la sonda da 429, **no reintentar el mismo día**
-   (el 2026-12-15 hubo 6 corridas de un sitio en 11 min, todas «presupuesto
-   agotado» → alargaron el castigo): esperar 1-2 días o cambiar de IP.
-   Cadencia: Workday **cada 2-3 días, nunca semanal** (la ventana corre desde
-   el último detalle: 172 vencen el 12-19 y un barrido semanal los pediría
-   todos de golpe; hay **tope de 5 por sitio** para partirlos).
+   (~12-15 min; cada test crea una BD temporal con 35 migraciones). Última
+   corrida **completa**: **1587 passed + 2740 subtests** (742,34 s,
+   2026-12-17, con el lector de correo + UI + filtro de ruido). No hace falta
+   re-correrla salvo que se toque código.
+2. **Re-barrer los sitios Workday en `error` — NO antes del 2026-12-19**
+   (decisión acordada y anotada en
+   `docs/bitacora/NOTA_2026-12-17_429_workday_reintento_12-19.md`).
+   Sonda 2026-12-17: **7/9 en 429** (`intel` + `unisys` en 200), exit 2 →
+   hoy NO se intenta nada. El **19/12**: sondear PRIMERO con
+   `.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py` — si exit 0
+   se barre; si sale parcial se barre **solo** lo que dio 200; si sigue en
+   429, NO barrer y re-sondar al día siguiente (sin excepciones: el 12-15 hubo
+   6 corridas en 11 min todas «presupuesto agotado» → alargaron el castigo).
+   Cadencia: Workday **cada 2-3 días, nunca semanal**. El lote de **172
+   detalles que vence el 12-19** no justifica apurar (el tope de **5 por
+   sitio** lo reparte en ~4 barridos).
 3. **Procesar lo que traiga ese barrido**: `analisis` → `ia` → `reanalisis` →
    `backfill` → dominios → **Paso 5 (corrida nueva)** → `via` → `evidencia` +
    `verificar`.
 4. **Taxonomía**: `taxonomy curate --apply` (después hay que re-analizar con
    `enrich requirements-source --apply` **antes** del backfill y del Paso 5).
-5. **Postulaciones**: la pestaña de la UI v2 (`postulacion` +
-   `postulacion_senal`) está lista pero sin datos de uso.
+5. **Postulaciones**: el lector por correo (IMAP/Gmail) **ya funciona** y tiene
+   UI de configuración (pestaña Postulaciones → «Configurar correo» /
+   «Importar correo»). Hay **10 señales reales** guardadas (Sysco, JLL,
+   Abbott, HP, Feuji, Empresa Confidencial, Amazon). Quedan **sin casar** con
+   el corpus (no hay `job_id`): están en la bitácora `postulacion_senal` pero
+   **no** en el registro por vacante. Mostrar señales huérfanas = mejora
+   pendiente (ver §Pendientes).
 
 ## Dónde estamos (una línea)
 
@@ -54,6 +61,7 @@ que falta para el próximo procesamiento es **IP limpia** (sonda de Workday).
 | `educacion_no_confirmada` | **0 abiertos** (el caso HPE cerró con vía `experiencia` clasificada por Nemotron 120B) |
 | Firmas de educación | **24 en la BD** · hoja canónica `PASO5_FIRMA_EDUCACION.json` con **42 firmas** (18 del corpus viejo ya no aplican) |
 | **Vía alternativa (IA)** | `job_match_via_ia` con **8 clasificaciones** (7 Gemini 2.5 Flash + 1 Nemotron 120B): **6 con vía** (`experiencia`) · 2 sin vía |
+| **Postulaciones** | **10 señales** en `postulacion_senal` (lector IMAP/Gmail + UI de configuración, 2026-12-17): Sysco/JLL/Abbott/HP/Feuji/Empresa Confidencial/Amazon · todas **sin casar** con el corpus · el registro por vacante (`postulacion`) queda vacío |
 | BD | esquema **35** (36 tablas) · sin migración nueva desde el 2026-12-14 |
 | Cola taxonomía | **2.891** variantes sin concepto (`taxonomy curate`, NO es bug) |
 | Nota de huecos críticos (035) | Tabla `job_nota_huecos` **0 filas** (bajo demanda). Informativa: **no toca** `job_match`, `viabilidad` ni el ATS |
@@ -87,9 +95,12 @@ no código.
 ## Pendientes en orden
 
 1. **Suite completa** `python -m pytest tests/ -q` solo si se toca código.
-2. **Re-barrer los sitios Workday en `error`** cuando la IP no esté castigada:
-   sonda `tools\sonda_workday_429.py` (**exit 0** = limpio; hoy 8 en 429 y
-   `unisys` libre). Nunca el mismo día; cadencia cada 2-3 días.
+2. **Re-barrer los sitios Workday en `error` — no antes del 2026-12-19**
+   (nota: `docs/bitacora/NOTA_2026-12-17_429_workday_reintento_12-19.md`).
+   Sonda primero: `tools\sonda_workday_429.py` (**exit 0** = limpio). Hoy
+   (17-12): 7 en 429, `intel` + `unisys` libres. Regla: nunca reintentar
+   un sitio el mismo día que dio 429; si la sonda del 19 sigue en 429,
+   re-sondar al día siguiente sin barrer.
 3. **Procesar lo que traiga ese barrido**: `analisis` → `ia` → `reanalisis` →
    `backfill` → dominios → **Paso 5 (corrida nueva)** → `via` → `evidencia` +
    `verificar`.
@@ -103,10 +114,36 @@ no código.
 7. **Refinamiento opcional de la capa 2**: los **37 avisos sin dominio**
    podrían clasificarse con Gemini 2.5 Flash cuando haya cuota (Gemini da
    503/429 a ratos; no es un bug nuestro).
-8. **Postulaciones**: pestaña de la UI v2 lista (`postulacion` +
-   `postulacion_senal`), sin datos de uso.
+8. **Postulaciones · señales huérfanas**: las 10 señales guardadas no casan con
+   ninguna vacante del corpus (`casadas: 0`), así que viven en la bitácora
+   `postulacion_senal` pero **no** aparecen en el registro por vacante
+   (`postulaciones list`). Mostrarlas (aunque no estén en el corpus) sería una
+   mejora aparte.
+9. **Postulaciones · afinar clasificación**: los avisos en español («Aplicación
+   recibida») no los catchan los patrones (están en inglés) y la prioridad de
+   `recruiter_contact` (60) gana a `applied` (40) cuando el cuerpo trae
+   «will be in touch». Varias salieron `recruiter_contact` donde cabría
+   `applied`.
 
-## Última sesión — qué se hizo y por qué (2026-12-16: plan + sonda + tope + push)
+## Última sesión — qué se hizo y por qué (2026-12-17: lector de correo + UI + sonda Workday)
+
+> Objetivo del usuario: **encontrar los mejores puestos para el perfil**
+> (plan `docs/PLAN_MEJORES_PUESTOS.md`). Esta sesión trabajó los pendientes que
+> **no dependen de la IP de Workday** (castigada por 429): postulaciones por
+> correo y la decisión de no reintentar Workday hasta el 12-19.
+
+| Se hizo | Por qué |
+|---|---|
+| **Lector de postulaciones por correo (IMAP/Gmail) arreglado** (`correo_postulaciones.py`): comillas en `X-GM-RAW` (el servidor partía la consulta con espacios), `NameError part/parte` en el cuerpo multipart y duplicación plain+html — con tests | Sin comillas Gmail devolvía `BAD Could not parse command` y no leía nada; el `NameError` reventaba con el correo real (siempre multipart). |
+| **Filtro de ruido de LinkedIn** (`postulaciones.py`): descarta remitentes de difusión (`*-noreply`, `invitations@`, `notifications@`) y frases de conexión/mensaje/"open to work"/alerta — con tests | De 33 señales, ~30 eran ruido de LinkedIn (boletines, conexiones, mensajes). El filtro dejó 4 reales. |
+| **Estado correcto de la postulación**: «your application was sent/**completed**» → `applied` («next steps» suelto bajó a prioridad 30, bajo `applied`=40) — con tests | Las confirmaciones de postulación salían `interview` porque el cuerpo trae «next steps». |
+| **Dominio `myworkday.com`** agregado a `DOMINIOS_PORTAL` — con test de regresión | La confirmación de **Sysco** venía de `sysco@myworkday.com` (dominio Distinto, no subdominio de `workday.com`): el filtro `from:` de Gmail no la catchaba. Destapó 6 señales de Workday más. |
+| **UI para configurar el acceso al correo** (pestaña Postulaciones): diálogo `ConfigurarCorreoDialog` + botón «Configurar correo» + `store.guardar_credencial_correo` (keyring) + «Importar correo» ofrece configurarla si falta — con tests (127 UI en verde) | Antes la credencial solo se guardaba por CLI; ahora es un flujo de la UI. |
+| **10 señales reales guardadas** (Sysco `applied`, JLL, Abbott ×2, HP, Feuji ×2, Empresa Confidencial, Amazon) — todas **sin casar** con el corpus | El usuario postuló a Sysco y no aparecía; al arreglar el dominio quedó. Viven en la bitácora, no en el registro por vacante (ver §Pendientes 8-9). |
+| **Sonda Workday 429 (2026-12-17): 7/9 en 429** (`intel`+`unisys` libres) → **no reintentar hasta el 2026-12-19** (nota en `docs/bitacora/`) | La IP sigue castigada; reintentar el mismo día alarga el castigo (evidencia del 12-15). |
+| **Test frágil del keyring aislado** (`test_cli_viabilidad.py`): `test_postulaciones_correo_sin_credencial_no_falla` ahora parchea `credencial` a `None` | Al configurar la credencial real, ese test pasó a leer el buzón de verdad (red). Ahora es determinista. |
+
+## Sesión anterior — qué se hizo y por qué (2026-12-16: plan + sonda + tope + push)
 
 > Objetivo del usuario: **encontrar los mejores puestos para el perfil
 > cargado** (plan `docs/PLAN_MEJORES_PUESTOS.md`). El plan se restauró,
@@ -123,6 +160,14 @@ no código.
 
 ## Qué NO rehacer (ya está completo)
 
+- **El lector de postulaciones por correo (2026-12-17)**: el filtro de ruido de
+  LinkedIn, las comillas en `X-GM-RAW`, el arreglo del `NameError part/parte`,
+  la preferencia de texto plano en multipart y el dominio `myworkday.com` están
+  implementados con tests. **No revertir** el filtro de ruido, ni quitar las
+  comillas `X-GM-RAW`, ni el dominio `myworkday.com`.
+- **La UI de configuración del correo (2026-12-17)**: `ConfigurarCorreoDialog`
+  + `store.guardar_credencial_correo` + botón «Configurar correo». La
+  app-password va al **keyring de Windows**, nunca al repo ni a texto plano.
 - **El tope de refresco, la sonda y la cadencia (2026-12-16)**:
   `MAX_DETALLES_POR_BARRIDO = 5`, `list_source_job_ids_vencidos` y
   `tools/sonda_workday_429.py` están implementados con tests y documentados.

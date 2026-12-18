@@ -730,6 +730,147 @@ class CompletarPerfilDialog(tk.Toplevel):
             pass
 
 
+class ConfigurarCorreoDialog(tk.Toplevel):
+    """Configura el acceso IMAP al correo (Gmail + app-password).
+
+    La app-password se guarda en el Administrador de Credenciales de Windows
+    (keyring), nunca en el repo. Del correo solo se guardan derivados mínimos
+    (el cuerpo nunca se almacena). Devuelve ``(usuario, app_password)`` o
+    ``None`` si se cancela.
+
+    Uso::
+
+        datos = ConfigurarCorreoDialog.mostrar(parent, theme, usuario_actual)
+        if datos:
+            store.guardar_credencial_correo(*datos)
+    """
+
+    def __init__(self, parent: tk.Misc, theme: Theme,
+                 usuario_actual: str = "") -> None:
+        super().__init__(parent)
+        self.theme = theme
+        self.usuario_actual = (usuario_actual or "").strip()
+        self.resultado: tuple[str, str] | None = None
+
+        self.title(t("Configurar acceso al correo"))
+        self.configure(bg=theme.color("surface"))
+        self.geometry("560x420")
+        self.minsize(480, 360)
+        self.transient(parent.winfo_toplevel())
+        self._construir()
+        self._centrar(parent)
+        self.protocol("WM_DELETE_WINDOW", self._cancelar)
+
+    @classmethod
+    def mostrar(cls, parent: tk.Misc, theme: Theme,
+                usuario_actual: str = "") -> tuple[str, str] | None:
+        dialogo = cls(parent, theme, usuario_actual)
+        dialogo.grab_set()
+        dialogo.wait_window()
+        return dialogo.resultado
+
+    # -- construcción --
+    def _construir(self) -> None:
+        theme = self.theme
+        self.grid_rowconfigure(2, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+
+        cabecera = tk.Frame(self, bg=theme.color("surface"))
+        cabecera.grid(row=0, column=0, sticky="ew", padx=20, pady=(18, 8))
+        tk.Label(
+            cabecera, text=t("Acceso al correo (IMAP)"),
+            bg=theme.color("surface"), fg=theme.color("text"),
+            font=theme.font(14, "bold"), anchor="w",
+        ).pack(anchor="w")
+        tk.Label(
+            cabecera,
+            text=t("Lee las notificaciones de postulación de tu buzón. La "
+                   "app-password se guarda en el Administrador de Credenciales "
+                   "de Windows y el cuerpo del correo nunca se almacena."),
+            bg=theme.color("surface"), fg=theme.color("text_muted"),
+            font=theme.font(9), anchor="w", justify="left", wraplength=500,
+        ).pack(anchor="w", pady=(2, 0))
+
+        cuerpo = tk.Frame(self, bg=theme.color("surface"))
+        cuerpo.grid(row=2, column=0, sticky="nsew", padx=20, pady=(6, 0))
+        cuerpo.columnconfigure(1, weight=1)
+
+        tk.Label(
+            cuerpo, text=t("Correo:"), bg=theme.color("surface"),
+            fg=theme.color("text_faint"), font=theme.font(9), anchor="w",
+        ).grid(row=0, column=0, sticky="w", pady=(6, 0))
+        self._var_usuario = tk.StringVar(value=self.usuario_actual)
+        self._entry_usuario = tk.Entry(
+            cuerpo, textvariable=self._var_usuario, bd=0, relief="flat",
+            bg=theme.color("surface_alt"), fg=theme.color("text"),
+            insertbackground=theme.color("text"), font=theme.font(10),
+            highlightthickness=1, highlightbackground=theme.color("border_strong"),
+            highlightcolor=theme.color("accent"),
+        )
+        self._entry_usuario.grid(row=0, column=1, sticky="ew", padx=(10, 0),
+                                 pady=(6, 0), ipady=4)
+
+        tk.Label(
+            cuerpo, text=t("App-password:"), bg=theme.color("surface"),
+            fg=theme.color("text_faint"), font=theme.font(9), anchor="w",
+        ).grid(row=1, column=0, sticky="w", pady=(12, 0))
+        self._var_password = tk.StringVar()
+        self._entry_password = tk.Entry(
+            cuerpo, textvariable=self._var_password, bd=0, relief="flat",
+            bg=theme.color("surface_alt"), fg=theme.color("text"),
+            insertbackground=theme.color("text"), font=theme.font(10),
+            show="*", highlightthickness=1,
+            highlightbackground=theme.color("border_strong"),
+            highlightcolor=theme.color("accent"),
+        )
+        self._entry_password.grid(row=1, column=1, sticky="ew", padx=(10, 0),
+                                  pady=(12, 0), ipady=4)
+
+        tk.Label(
+            cuerpo,
+            text=t("Gmail: cuenta → Seguridad → Verificación en 2 pasos → "
+                   "«App passwords». Genera una y pégala aquí (no es tu "
+                   "contraseña normal)."),
+            bg=theme.color("surface"), fg=theme.color("text_faint"),
+            font=theme.font(8), anchor="w", justify="left", wraplength=500,
+        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(12, 0))
+
+        pie = tk.Frame(self, bg=theme.color("surface"))
+        pie.grid(row=3, column=0, sticky="ew", padx=20, pady=16)
+        FlatButton(pie, theme, t("Cancelar"), command=self._cancelar,
+                   variant="flat").pack(side="left")
+        FlatButton(pie, theme, t("Guardar"), command=self._aceptar,
+                   variant="accent").pack(side="right")
+
+    # -- acciones --
+    def _aceptar(self) -> None:
+        usuario = self._var_usuario.get().strip()
+        password = self._var_password.get().strip()
+        if not usuario or not password:
+            messagebox.showwarning(
+                t("Configurar acceso al correo"),
+                t("Faltan el correo o la app-password."),
+                parent=self,
+            )
+            return
+        self.resultado = (usuario, password)
+        self.destroy()
+
+    def _cancelar(self) -> None:
+        self.resultado = None
+        self.destroy()
+
+    def _centrar(self, parent: tk.Misc) -> None:
+        try:
+            self.update_idletasks()
+            raiz = parent.winfo_toplevel()
+            x = raiz.winfo_rootx() + (raiz.winfo_width() - self.winfo_width()) // 2
+            y = raiz.winfo_rooty() + (raiz.winfo_height() - self.winfo_height()) // 3
+            self.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        except tk.TclError:  # pragma: no cover - depende del SO
+            pass
+
+
 def confirmar(parent: tk.Misc, titulo: str, mensaje: str) -> bool:
     """Confirmación simple (sí/no) con el estilo del sistema."""
     from tkinter import messagebox

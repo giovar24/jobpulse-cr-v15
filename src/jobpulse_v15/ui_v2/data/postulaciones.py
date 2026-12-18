@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Sequence
 
 from jobpulse_v15 import browser_manager
-from jobpulse_v15.credenciales import credencial
+from jobpulse_v15.credenciales import credencial, upsert_credencial
 from jobpulse_v15.correo_postulaciones import (
     ConfigCorreo,
     ErrorCorreoPostulaciones,
@@ -126,6 +126,22 @@ class PostulacionesStore:
         if not datos or not datos.get("usuario") or not datos.get("password"):
             return None
         return datos
+
+    def guardar_credencial_correo(
+        self, usuario: str, password: str, nombre: str = CREDENCIAL_CORREO
+    ) -> dict[str, Any]:
+        """Guarda la credencial IMAP (usuario + app-password) desde la UI.
+
+        La app-password NUNCA va al repo ni a texto plano: `upsert_credencial`
+        la mete en el Administrador de Credenciales de Windows (keyring). El
+        JSON local solo guarda metadatos. Devuelve el registro (sin password).
+        Lanza `ValueError` si falta el usuario o la app-password.
+        """
+        usuario = (usuario or "").strip()
+        password = (password or "").strip()
+        if not usuario or not password:
+            raise ValueError("Faltan el usuario o la app-password del correo.")
+        return upsert_credencial(nombre, usuario, password)
 
     def importar_correo(
         self,

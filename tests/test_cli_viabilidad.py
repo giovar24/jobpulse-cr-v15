@@ -447,7 +447,11 @@ class TestCliPostulaciones(unittest.TestCase):
         self.assertNotIn("[esquema]", salida)
 
     def test_postulaciones_correo_sin_credencial_no_falla(self):
-        salida = self._cli("postulaciones", "correo")
+        # Se aísla del keyring REAL: si el usuario tiene una credencial de
+        # correo guardada, sin este parche el CLI leería el buzón de verdad
+        # (red + datos reales) en vez de tomar la rama «falta credencial».
+        with patch("jobpulse_v15.cli.credencial", return_value=None):
+            salida = self._cli("postulaciones", "correo")
 
         self.assertIn("credencial", salida.lower())
 

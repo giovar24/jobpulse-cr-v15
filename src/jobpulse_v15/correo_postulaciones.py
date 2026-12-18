@@ -100,13 +100,26 @@ def consulta_imap_estandar(dias: int, fecha_corte: datetime | None = None) -> st
     return "SINCE " + corte.strftime("%d-%b-%Y")
 
 
-def _buscar_gmail(imap: Any, consulta: str) -> list[bytes]:
-    """Busca con `X-GM-RAW`; si el servidor no lo soporta, cae a `SINCE`."""
+def _buscar_gmail(imap: Any, consulta: str, respaldo: str = "") -> list[bytes]:
+    """Busca con `X-GM-RAW`; si el servidor lo rechaza, cae a `respaldo`.
+
+    Gmail exige la consulta X-GM-RAW entre **comillas dobles literales**: sin
+    ellas imaplib la manda sin comillar y el servidor la parte en varios
+    tokens, devolviendo ``BAD [Could not parse command]`` en cuanto la
+    consulta lleva espacios (p.ej. ``from:(a OR b)``). Medido 2026-12-17:
+    ``newer_than:90d`` suelto funciona, pero ``newer_than:90d from:(...)``
+    sin comillas falla; entre comillas funciona.
+
+    `respaldo` es una consulta IMAP estandar (``SINCE <fecha>``) que se usa
+    si X-GM-RAW falla; si viene vacia, el error se propaga.
+    """
     try:
-        estado, datos = imap.search(None, "X-GM-RAW", consulta)
-    except Exception as exc:  # pragma: no cover - depende del servidor
-        logger.warning("X-GM-RAW no disponible (%s); se usa SINCE.", exc)
-        estado, datos = imap.search(None, "SINCE", consulta)
+        estado, datos = imap.search(None, "X-GM-RAW", f'"{consulta}"')
+    except Exception as exc:  # depende del servidor
+        if not respaldo:
+            raise
+        logger.warning("X-GM-RAW no disponible (%s); se usa %r.", exc, respaldo)
+        estado, datos = imap.search(None, respaldo)
     if estado != "OK":
         raise ErrorCorreoPostulaciones(f"La busqueda IMAP fallo: {estado!r}.")
     return list(datos[0].split()) if datos and datos[0] else []
@@ -146,7 +159,8 @@ def _cuerpo_texto(mensaje: email.message.Message) -> str:
         if payload is None:
             return normalizar_texto(str(mensaje.get_payload()))
         return _decodificar_cuerpo(payload, mensaje.get_content_charset())
-    partes: list[str] = []
+    plano: list[str] = []
+    html: list[str] = []
     for parte in mensaje.walk():
         if parte.get_content_maintype() == "multipart":
             continue
@@ -156,12 +170,16 @@ def _cuerpo_texto(mensaje: email.message.Message) -> str:
         payload = parte.get_payload(decode=True)
         if payload is None:
             continue
-        texto = _decodificar_cuerpo(payload, part.get_content_charset())
+        texto = _decodificar_cuerpo(payload, parte.get_content_charset())
         if tipo == "text/html":
             texto = _RE_ETIQUETAS_HTML.sub(" ", texto)
         if texto.strip():
-            partes.append(texto)
-    return _limpiar_texto("\n".join(partes))
+            (plano if tipo == "text/plain" else html).append(texto)
+    # En multipart/alternative el text/plain y el text/html son la MISMA
+    # noticia: se prefiere el plano y el HTML solo si no hay plano. Concatenarlos
+    # duplicaba el contenido y pegaba texto del HTML al final de la URL, ensucia
+    # la extraccion de la referencia del aviso (medido 2026-12-17).
+    return _limpiar_texto("\n".join(plano or html))
 
 
 def _decodificar_cuerpo(payload: bytes, charset: str | None) -> str:
@@ -230,7 +248,8 @@ def leer_mensajes(
     """Lista los mensajes crudos (RFC822) que cumplen el filtro."""
     if usar_gmail:
         consulta = consulta_gmail(config.dominios, config.dias)
-        numeros = _buscar_gmail(imap, consulta)
+        respaldo = consulta_imap_estandar(config.dias, config.fecha_corte())
+        numeros = _buscar_gmail(imap, consulta, respaldo)
     else:
         consulta = consulta_imap_estandar(config.dias, config.fecha_corte())
         numeros = _buscar_estandar(imap, consulta)

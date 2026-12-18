@@ -1066,6 +1066,80 @@ class TestPostulacionesTab(unittest.TestCase):
         self.assertEqual(datos["applied"], 0)
         self.assertEqual(datos["sin_respuesta"], 0)
 
+    # -- configurar el acceso al correo (credencial IMAP desde la UI) --
+
+    def test_guardar_credencial_correo_usa_upsert_credencial(self):
+        # La app-password va al keyring vía upsert_credencial (se parchea para
+        # no tocar las credenciales reales del usuario en el test).
+        store = PostulacionesStore(self.repository)
+        with unittest.mock.patch(
+            "jobpulse_v15.ui_v2.data.postulaciones.upsert_credencial"
+        ) as upsert:
+            upsert.return_value = {"empresa": "gmail", "usuario": "yo@gmail.com"}
+            resultado = store.guardar_credencial_correo("yo@gmail.com", "app-pass")
+        upsert.assert_called_once_with("gmail", "yo@gmail.com", "app-pass")
+        self.assertEqual(resultado["usuario"], "yo@gmail.com")
+
+    def test_guardar_credencial_correo_rechaza_usuario_o_clave_vacia(self):
+        store = PostulacionesStore(self.repository)
+        with self.assertRaises(ValueError):
+            store.guardar_credencial_correo("yo@gmail.com", "")
+        with self.assertRaises(ValueError):
+            store.guardar_credencial_correo("", "app-pass")
+
+    def test_dialogo_correo_precarga_usuario_y_devuelve_los_valores(self):
+        from jobpulse_v15.ui_v2.dialogs import ConfigurarCorreoDialog
+
+        dlg = ConfigurarCorreoDialog(self.root, self.theme, "yo@gmail.com")
+        self.root.update()
+        self.assertEqual(dlg._var_usuario.get(), "yo@gmail.com")
+        self.assertEqual(dlg._var_password.get(), "")
+        dlg._var_password.set("app-pass")
+        dlg._aceptar()  # fija resultado y destruye la ventana
+        self.assertEqual(dlg.resultado, ("yo@gmail.com", "app-pass"))
+
+    def test_dialogo_correo_cancelar_devuelve_none(self):
+        from jobpulse_v15.ui_v2.dialogs import ConfigurarCorreoDialog
+
+        dlg = ConfigurarCorreoDialog(self.root, self.theme)
+        dlg._cancelar()
+        self.assertIsNone(dlg.resultado)
+
+    def test_dialogo_correo_sin_clave_avisa_y_no_acepta(self):
+        from jobpulse_v15.ui_v2.dialogs import ConfigurarCorreoDialog
+
+        dlg = ConfigurarCorreoDialog(self.root, self.theme)
+        dlg._var_usuario.set("yo@gmail.com")
+        with unittest.mock.patch(
+            "jobpulse_v15.ui_v2.dialogs.messagebox.showwarning"
+        ) as aviso:
+            dlg._aceptar()
+        aviso.assert_called_once()
+        self.assertIsNone(dlg.resultado)
+        dlg.destroy()
+
+    def test_la_pestana_tiene_el_boton_configurar_correo(self):
+        pestana = self._pestana()
+        self.assertIn("configurar_correo", pestana._widgets)
+        self.assertIn("importar_correo", pestana._widgets)
+
+    def test_configurar_correo_guarda_la_credencial(self):
+        pestana = self._pestana()
+        with unittest.mock.patch(
+            "jobpulse_v15.ui_v2.tabs.postulaciones.ConfigurarCorreoDialog.mostrar",
+            return_value=("nuevo@gmail.com", "app-pass"),
+        ), unittest.mock.patch.object(
+            PostulacionesStore, "credencial_correo", return_value=None
+        ), unittest.mock.patch.object(
+            PostulacionesStore, "guardar_credencial_correo",
+            return_value={"usuario": "nuevo@gmail.com"},
+        ) as guardar, unittest.mock.patch(
+            "jobpulse_v15.ui_v2.tabs.postulaciones.messagebox.showinfo"
+        ):
+            guardado = pestana.configurar_correo()
+        self.assertTrue(guardado)
+        guardar.assert_called_once_with("nuevo@gmail.com", "app-pass")
+
 
 class TestConfiguracionPersistencia(unittest.TestCase):
     """ui_config.json (merge con claves ajenas) y .env (update selectivo). SIN Tk."""

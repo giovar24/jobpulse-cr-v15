@@ -96,6 +96,11 @@ PORTAL_OTRO = "otro"
 DOMINIOS_PORTAL: tuple[tuple[str, str], ...] = (
     ("myworkdayjobs.com", PORTAL_WORKDAY),
     ("workday.com", PORTAL_WORKDAY),
+    # Workday tambien manda confirmaciones de postulación desde myworkday.com
+    # (p.ej. sysco@myworkday.com «Online Application Completed», medido
+    # 2026-12-17). NO es subdominio de workday.com, así que el filtro from:
+    # de Gmail no lo caza sin listarlo aparte.
+    ("myworkday.com", PORTAL_WORKDAY),
     ("greenhouse.io", PORTAL_GREENHOUSE),
     ("linkedin.com", PORTAL_LINKEDIN),
 )
@@ -108,9 +113,15 @@ _PATRONES: tuple[tuple[str | None, str, str, int], ...] = (
     (None, r"\binterview\b|\bentrevista\b|\bscreening call\b|"
           r"\bphone (?:call|screen)\b|\btechnical (?:screen|assessment)\b|"
           r"\bschedule (?:an? )?(?:interview|call)\b|"
-          r"\bnext steps\b|\bnext round\b|"
           r"\bhiring (?:manager|team) (?:wants|would like) to (?:speak|meet)\b",
      ESTADO_INTERVIEW, 90),
+    # "next steps"/"next round" SUeltos son debiles: una confirmacion de
+    # postulacion tambien los menciona ("your application was sent ... next
+    # steps"). Prioridad POR DEBAJO de `applied` (40) para que esa confirmacion
+    # quede como aplicada y no como entrevista (medido 2026-12-17). Una
+    # invitacion real a entrevista trae ademas "interview"/"schedule"/"screen"
+    # (senal fuerte, 90).
+    (None, r"\bnext steps\b|\bnext round\b", ESTADO_INTERVIEW, 30),
     (None, r"\bjob offer\b|\boffer letter\b|\boffer of employment\b|"
           r"\bwe(?:'re| are) (?:pleased|happy) to offer\b|"
           r"\bwe(?:'d| would) like to (?:hire|welcome)\b|"
@@ -131,11 +142,13 @@ _PATRONES: tuple[tuple[str | None, str, str, int], ...] = (
     (None, r"\bwithdrew?n\b|\bwithdrawn\b|\bI(?:'ve| have) withdrawn\b",
      ESTADO_WITHDRAWN, 70),
     # -- aplicacion (prioridad baja: "thank you for applying" no es rechazo) --
-    (None, r"\bapplication (?:was )?(?:received|submitted|successful)\b|"
+    # "completed" cubre el «Online Application Completed» de Workday
+    # (confirmacion de postulación enviada, medido 2026-12-17).
+    (None, r"\bapplication (?:was )?(?:received|submitted|sent|completed|successful)\b|"
           r"\bwe(?:'ve| have) received your application\b|"
           r"\bthank you for (?:applying|your (?:interest|application))\b|"
           r"\bwe(?:'ve| have) received your interest\b|"
-          r"\byour application (?:has been|was) (?:received|submitted)\b",
+          r"\byour application (?:has been|was) (?:received|submitted|sent)\b",
      ESTADO_APPLIED, 40),
 )
 
@@ -150,6 +163,46 @@ _RE_WORKDAY_REQID = re.compile(r"/job/[^?#]*/([^/?#]+)$")
 _RE_GREENHOUSE_ID = re.compile(r"greenhouse\.io/[^/]+/jobs/(\d+)")
 #: LinkedIn: /jobs/view/<id>
 _RE_LINKEDIN_ID = re.compile(r"linkedin\.com/jobs/view/[^/?#]*?-?(\d{6,})")
+
+#: Patrones de RUIDO: si el mensaje casa con uno, NO es una senal de
+#: postulacion aunque aparezcan palabras clave (entrevista, reclutador…).
+#: Medidos 2026-12-17 en el buzon real: el ruido de LinkedIn son solicitudes
+#: de conexion, mensajes, avisos "open to work" y alertas/boletines de empleo,
+#: nunca postulaciones propias. Ningun patron casa con un aviso real de
+#: postulación (Workday/Greenhouse/jobs-noreply).
+_PATRONES_RUIDO: tuple[str, ...] = (
+    r"\b(?:want|wants|would like|i'd like|d like) to connect\b",
+    r"\bconnection (?:request|invitation)\b",
+    r"\b(?:just )?messaged you\b",
+    r"\bsent you a message\b",
+    r"\b(?:is|are) open to work\b",
+    r"\bis hiring:\b",
+    r"\bnew jobs? (?:for|in|near|that match)\b",
+    r"\bjobs? (?:alert|for you|matching your)\b",
+)
+
+
+def _es_ruido_linkedin(remitente: str) -> bool:
+    """True si el remitente es difusion/aviso de LinkedIn (no postulacion).
+
+    LinkedIn manda las confirmaciones de postulacion desde
+    ``jobs-noreply@linkedin.com``; el resto de remitentes automaticos
+    (``*-noreply``, ``invitations@``, ``notifications@``…) son boletines,
+    invitaciones, mensajes y alertas de empleo. Los remitentes interactivos
+    (InMail de una persona) NO se filtran. Medido 2026-12-17.
+    """
+    correo = (remitente or "").strip().lower()
+    if not correo.endswith("@linkedin.com"):
+        return False
+    if correo == "jobs-noreply@linkedin.com":
+        return False  # confirmaciones de postulacion: reales
+    if (
+        correo.endswith("-noreply@linkedin.com")
+        or correo.startswith("invitations@")
+        or correo.startswith("notifications@")
+    ):
+        return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -260,6 +313,16 @@ def clasificar(
     """
     portal = portal_del_remitente(remitente)
     texto = normalizar_texto(f"{asunto or ''}. {cuerpo or ''}").lower()
+
+    # Ruido primero: es mas honesto devolver None que inventar un estado. El
+    # ruido de LinkedIn (boletines, conexiones, mensajes, alertas) trae las
+    # mismas palabras clave que una postulacion, asi que se descarta ANTES de
+    # los patrones positivos (medido 2026-12-17).
+    if _es_ruido_linkedin(remitente):
+        return None
+    for patron in _PATRONES_RUIDO:
+        if re.search(patron, texto, flags=re.IGNORECASE):
+            return None
 
     estado = ""
     prioridad = -1

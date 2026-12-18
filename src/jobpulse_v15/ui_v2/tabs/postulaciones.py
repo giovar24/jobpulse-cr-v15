@@ -22,6 +22,7 @@ from typing import Any
 
 from jobpulse_v15.postulaciones import ESTADOS_POSTULACION, ETIQUETA_ESTADO
 from jobpulse_v15.ui_v2.data.postulaciones import Postulacion, PostulacionesStore
+from jobpulse_v15.ui_v2.dialogs import ConfigurarCorreoDialog
 from jobpulse_v15.ui_v2.tabs.base import BaseTab
 from jobpulse_v15.ui_v2.widgets import (
     Card,
@@ -120,13 +121,19 @@ class PostulacionesTab(BaseTab):
         )
         self._widgets["importar_workday"].grid(row=0, column=2, padx=(12, 0))
 
+        self._widgets["configurar_correo"] = FlatButton(
+            barra, theme, "Configurar correo", command=self.configurar_correo,
+            variant="ghost",
+        )
+        self._widgets["configurar_correo"].grid(row=0, column=3, padx=(8, 0))
+
         self._widgets["importar_correo"] = FlatButton(
             barra, theme, "Importar correo", command=self.importar_correo,
         )
-        self._widgets["importar_correo"].grid(row=0, column=3, padx=(8, 0))
+        self._widgets["importar_correo"].grid(row=0, column=4, padx=(8, 0))
 
         FlatButton(barra, theme, "Actualizar", command=self.refresh,
-                   variant="flat").grid(row=0, column=4, padx=(8, 0))
+                   variant="flat").grid(row=0, column=5, padx=(8, 0))
 
     def _build_metricas(self, parent: tk.Misc) -> None:
         theme = self.theme
@@ -450,18 +457,48 @@ class PostulacionesTab(BaseTab):
                 ),
             )
 
+    def configurar_correo(self) -> bool:
+        """Abre el diálogo y guarda la credencial IMAP. True si quedó guardada.
+
+        La app-password va al Administrador de Credenciales de Windows (keyring),
+        nunca al repo. Antes esto solo se podía hacer con el comando CLI
+        ``credenciales set gmail``; ahora es un flujo de la propia UI.
+        """
+        actual = self.store.credencial_correo()
+        usuario_actual = str(actual.get("usuario") or "") if actual else ""
+        datos = ConfigurarCorreoDialog.mostrar(
+            self.frame, self.theme, usuario_actual
+        )
+        if datos is None:
+            return False
+        usuario, password = datos
+        try:
+            self.store.guardar_credencial_correo(usuario, password)
+        except Exception as error:  # noqa: BLE001 - se muestra al usuario
+            messagebox.showerror(
+                "Configurar correo", f"No se pudo guardar la credencial: {error}"
+            )
+            return False
+        self._estado_texto("Correo: credencial guardada en el sistema.")
+        messagebox.showinfo(
+            "Configurar correo",
+            "Credencial guardada (en el Administrador de Credenciales de "
+            "Windows).\n\nYa puedes pulsar «Importar correo».",
+        )
+        return True
+
     def importar_correo(self) -> None:
         """Lee las notificaciones del buzón (IMAP) si hay credencial guardada."""
         if self._importando_correo:
             return
         if self.store.credencial_correo() is None:
-            messagebox.showinfo(
+            # No hay credencial: ofrecer configurarla desde la UI (antes solo
+            # mandaba al usuario al comando CLI).
+            if messagebox.askyesno(
                 "Importar correo",
-                "No hay credencial de correo guardada. Guárdala con:\n\n"
-                "jobpulse-v15 credenciales set gmail --usuario <correo> "
-                "--password <app-password>\n\n"
-                "Luego vuelve a pulsar «Importar correo».",
-            )
+                "No hay credencial de correo guardada. ¿Configurarla ahora?",
+            ):
+                self.configurar_correo()
             return
         self._importando_correo = True
         self._widgets["importar_correo"].configure(state="disabled")

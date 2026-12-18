@@ -345,6 +345,23 @@ _EN: dict[str, str] = {
     "Descripción (texto crudo)": "Description (raw text)",
     # --- estados vacíos / comunes ---
     "Buscar…": "Search…",
+    # --- configurar acceso al correo (dialogs.py / tabs/postulaciones.py) ---
+    "Configurar acceso al correo": "Configure email access",
+    "Acceso al correo (IMAP)": "Email access (IMAP)",
+    ("Lee las notificaciones de postulación de tu buzón. La app-password se "
+     "guarda en el Administrador de Credenciales de Windows y el cuerpo del "
+     "correo nunca se almacena."):
+        ("Reads application notifications from your mailbox. The app-password "
+         "is stored in Windows Credential Manager and the email body is never "
+         "stored."),
+    "Correo:": "Email:",
+    "App-password:": "App-password:",
+    ("Gmail: cuenta → Seguridad → Verificación en 2 pasos → «App passwords». "
+     "Genera una y pégala aquí (no es tu contraseña normal)."):
+        ("Gmail: account → Security → 2-Step Verification → “App passwords”. "
+         "Generate one and paste it here (not your normal password)."),
+    "Faltan el correo o la app-password.": "The email or the app-password is missing.",
+    "Configurar correo": "Configure email",
 }
 
 # Estado del idioma (una UI por proceso; lo fija `app.crear_app`).

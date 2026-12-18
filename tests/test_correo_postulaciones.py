@@ -26,6 +26,7 @@ from jobpulse_v15.postulaciones import (  # noqa: E402
     ESTADO_INTERVIEW,
     ESTADO_REJECTED,
     PORTAL_WORKDAY,
+    clasificar,
 )
 
 EML_APLICACION = """From: no-reply@myworkdayjobs.com
@@ -74,6 +75,29 @@ Content-Type: text/html; charset="utf-8"
 Apply</a></body></html>
 """
 
+# Correo real casi siempre es multipart/alternative (text/plain + text/html).
+# Los .eml de arriba son de una sola parte; este ejercita la rama multipart de
+# `_cuerpo_texto` (donde estaba el bug `part`/`parte`, 2026-12-17).
+EML_MULTIPART = """From: no-reply@myworkdayjobs.com
+To: persona@example.com
+Subject: Your application for Support Engineer has been received
+Date: Tue, 03 Nov 2026 10:15:00 -0600
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="FRONTERA"
+
+--FRONTERA
+Content-Type: text/plain; charset="utf-8"
+
+Thank you for applying to Example Corp.
+Apply here: https://example.wd1.myworkdayjobs.com/en-US/External/job/
+Costa-Rica/Support-Engineer_R38059
+--FRONTERA
+Content-Type: text/html; charset="utf-8"
+
+<html><body><p>Thank you for applying to Example Corp.</p></body></html>
+--FRONTERA--
+"""
+
 
 class _IMAPFalso:
     """Doble minimo de IMAP4_SSL (nunca red)."""
@@ -104,6 +128,21 @@ class _IMAPFalso:
     def logout(self):
         self.cerrado = True
         return ("BYE", [b""])
+
+
+class _IMAPXGMRawRoto(_IMAPFalso):
+    """X-GM-RAW lanza (como el Gmail real cuando la consulta lleva espacios);
+    el respaldo ``SINCE <fecha>`` si funciona. Reproduce el bug de 2026-12-17
+    (la consulta cruda se mandaba a SINCE y el servidor la rechazaba)."""
+
+    def search(self, charset, *criterios):
+        self.buscadas.append(criterios)
+        if criterios and criterios[0] == "X-GM-RAW":
+            raise RuntimeError(
+                "SEARCH command error: BAD [b'Could not parse command']"
+            )
+        numeros = " ".join(str(i) for i in range(1, len(self.mensajes) + 1))
+        return ("OK", [numeros.encode()])
 
 
 class TestConsulta(unittest.TestCase):
@@ -168,6 +207,15 @@ class TestMensajes(unittest.TestCase):
         # Lo que se conserva son derivados minimos.
         self.assertNotIn("careful consideration", senal.__dict__.values())
 
+    def test_multipart_no_revienta_y_clasifica(self):
+        # La rama multipart de `_cuerpo_texto` tenia un NameError (`part` en
+        # vez de `parte`); el correo real es multipart y reventaba al leerlo.
+        senal = mensaje_a_senal(EML_MULTIPART)
+
+        self.assertIsNotNone(senal)
+        self.assertEqual(senal.estado, ESTADO_APPLIED)
+        self.assertEqual(senal.source_job_id, "Support-Engineer_R38059")
+
 
 class TestRecoleccion(unittest.TestCase):
     def test_recolecta_las_senales_y_descarta_el_resto(self):
@@ -205,6 +253,173 @@ class TestRecoleccion(unittest.TestCase):
                 fabrica_imap=lambda host, puerto: imap,
             )
         self.assertTrue(imap.cerrado)
+
+    def test_xgmraw_se_manda_entre_comillas(self):
+        # Gmail rechaza X-GM-RAW sin comillas cuando la consulta lleva
+        # espacios (bug 2026-12-17): la consulta debe ir entrecomillada.
+        imap = _IMAPFalso([EML_APLICACION])
+
+        recolectar_senales(
+            usuario="persona@example.com",
+            password="app-password",
+            config=ConfigCorreo(usuario="persona@example.com"),
+            fabrica_imap=lambda host, puerto: imap,
+        )
+
+        xgmraw = [c for c in imap.buscadas if c and c[0] == "X-GM-RAW"]
+        self.assertTrue(xgmraw, "no se intento ninguna busqueda X-GM-RAW")
+        consulta = xgmraw[0][1]
+        self.assertTrue(consulta.startswith('"') and consulta.endswith('"'))
+        self.assertIn("newer_than:", consulta)
+        self.assertIn("from:(", consulta)
+
+    def test_xgmraw_roto_cae_al_respaldo_since(self):
+        # Si X-GM-RAW falla, el respaldo es un SINCE con FECHA (no la
+        # consulta cruda de Gmail, que el servidor rechaza).
+        imap = _IMAPXGMRawRoto([EML_APLICACION, EML_ENTREVISTA])
+
+        senales = recolectar_senales(
+            usuario="persona@example.com",
+            password="app-password",
+            config=ConfigCorreo(usuario="persona@example.com"),
+            fabrica_imap=lambda host, puerto: imap,
+        )
+
+        self.assertEqual(
+            [s.estado for s in senales], [ESTADO_APPLIED, ESTADO_INTERVIEW]
+        )
+        respaldos = [c for c in imap.buscadas if c and c[0] != "X-GM-RAW"]
+        self.assertTrue(respaldos, "no se uso ningun respaldo tras el fallo")
+        self.assertTrue(respaldos[0][0].startswith("SINCE"))
+
+
+class TestFiltroRuido(unittest.TestCase):
+    """El ruido de LinkedIn (boletines, conexiones, mensajes, alertas) NO es
+    una senal de postulacion, aunque traiga palabras clave. Medido 2026-12-17
+    en el buzon real: 30 de 33 senales eran ruido de remitentes de difusion."""
+
+    def test_boletin_linkedin_no_es_senal(self):
+        senal = clasificar(
+            "newsletters-noreply@linkedin.com",
+            "SPECTRAFORCE Workforce Digest: October 2026",
+            "This issue covers interview trends and the next steps for recruiters.",
+        )
+        self.assertIsNone(senal)
+
+    def test_solicitud_de_conexion_no_es_senal(self):
+        senal = clasificar(
+            "invitations@linkedin.com",
+            "I want to connect",
+            "You have a new connection request. Would you like to connect?",
+        )
+        self.assertIsNone(senal)
+
+    def test_mensaje_no_es_senal(self):
+        senal = clasificar(
+            "messaging-digest-noreply@linkedin.com",
+            "Nitin just messaged you",
+            "Nitin sent you a message on LinkedIn.",
+        )
+        self.assertIsNone(senal)
+
+    def test_open_to_work_no_es_senal(self):
+        senal = clasificar(
+            "messages-noreply@linkedin.com",
+            "Alvaro and Stephanie are open to work",
+            "Two people in your network are open to work.",
+        )
+        self.assertIsNone(senal)
+
+    def test_alerta_de_empleo_no_es_senal(self):
+        senal = clasificar(
+            "jobalerts-noreply@linkedin.com",
+            "HCLTech is hiring: Technical Recruiter",
+            "A new job matches your search criteria.",
+        )
+        self.assertIsNone(senal)
+
+    def test_frase_de_conexion_es_ruido_aunque_el_remitente_no_se_conozca(self):
+        # La capa de contenido atrapa el ruido aunque el remitente no este
+        # en la lista de difusion.
+        senal = clasificar(
+            "alguien@ejemplo.com",
+            "Quick question",
+            "I want to connect and also discuss an interview opportunity.",
+        )
+        self.assertIsNone(senal)
+
+    def test_postulacion_real_de_linkedin_si_es_senal(self):
+        # jobs-noreply@linkedin.com SI manda confirmaciones de postulacion.
+        senal = clasificar(
+            "jobs-noreply@linkedin.com",
+            "Your application to Feuji",
+            "Thank you for applying. We have received your application.",
+        )
+        self.assertIsNotNone(senal)
+        self.assertEqual(senal.estado, ESTADO_APPLIED)
+
+    def test_confirmacion_con_next_steps_es_applied_no_entrevista(self):
+        # «your application was sent ... next steps» no debe quedar como
+        # entrevista: "next steps" suelto es una senal debil (2026-12-17).
+        senal = clasificar(
+            "jobs-noreply@linkedin.com",
+            "Giovanni , your application was sent to Feuji",
+            "Your application was sent to Feuji. You will be notified about "
+            "next steps.",
+        )
+        self.assertIsNotNone(senal)
+        self.assertEqual(senal.estado, ESTADO_APPLIED)
+
+    def test_invitacion_real_a_entrevista_sigue_siendo_entrevista(self):
+        # La senal FUERTE de entrevista (schedule/interview) gana sobre
+        # applied: no se rompio la deteccion de entrevistas reales.
+        senal = clasificar(
+            "jobs-noreply@ejemplo.com",
+            "Interview invitation",
+            "We received your application and would like to schedule an "
+            "interview with the team.",
+        )
+        self.assertIsNotNone(senal)
+        self.assertEqual(senal.estado, ESTADO_INTERVIEW)
+
+    def test_inmail_de_reclutador_no_se_filtra(self):
+        # Un InMail interactivo (de una persona) no es difusion: se conserva.
+        senal = clasificar(
+            "inmail-hit-reply@linkedin.com",
+            "Amazon Job Opportunity",
+            "A recruiter wants to discuss a role with you. We will be in touch.",
+        )
+        self.assertIsNotNone(senal)
+
+
+class TestWorkdayMyworkdayCom(unittest.TestCase):
+    """Regresión 2026-12-17: la confirmación de postulación de Sysco venía de
+    ``sysco@myworkday.com`` —un dominio Distinto de workday.com /
+    myworkdayjobs.com (no es subdominio, así que el ``from:`` de Gmail no lo
+    catchaba)— con asunto «Online Application Completed»."""
+
+    def test_myworkday_com_es_dominio_portal(self):
+        from jobpulse_v15.postulaciones import DOMINIOS_PORTAL, portal_del_remitente
+
+        dominios = [dominio for dominio, _ in DOMINIOS_PORTAL]
+        self.assertIn("myworkday.com", dominios)
+        self.assertEqual(portal_del_remitente("sysco@myworkday.com"), PORTAL_WORKDAY)
+
+    def test_online_application_completed_es_applied(self):
+        senal = clasificar("sysco@myworkday.com", "Online Application Completed", "")
+
+        self.assertIsNotNone(senal)
+        self.assertEqual(senal.estado, ESTADO_APPLIED)
+        self.assertEqual(senal.portal, PORTAL_WORKDAY)
+
+    def test_la_consulta_incluye_myworkday_com(self):
+        from jobpulse_v15.correo_postulaciones import (
+            DOMINIOS_POR_DEFECTO,
+            consulta_gmail,
+        )
+
+        consulta = consulta_gmail(DOMINIOS_POR_DEFECTO, 90)
+        self.assertIn("myworkday.com", consulta)
 
 
 if __name__ == "__main__":
