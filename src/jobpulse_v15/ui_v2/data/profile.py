@@ -411,6 +411,65 @@ class ProfileStore:
         with self.repository.database.connection() as connection:
             return perfil_huecos.calcular_huecos(connection)
 
+    def auto_completar_desde_cv(
+        self,
+        ruta_cv: str | Path | None = None,
+        *,
+        directorio_cv: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """Auto-llena los huecos que el CV ya cubre, SIN preguntar por aviso.
+
+        El sistema resuelve solo: si hay un CV y menciona una competencia
+        que el corpus pide (evidencia literal), se registra. Si no la
+        menciona, el hueco es genuino y queda abierto (sin preguntar).
+
+        Args:
+            ruta_cv: CV a usar. Si se omite, lo auto-descubre en
+                ``data/usuario/cv/`` (el mas reciente).
+            directorio_cv: donde auto-descubrir. Por omision
+                ``data/usuario/cv``. Un directorio vacio = sin CV.
+
+        Returns:
+            Resumen: ``{"cv": ruta|None, "auto": n, "genuinos": n}``.
+            ``auto`` = huecos rellenados desde el CV; ``genuinos`` = los que
+            siguen abiertos (el CV no los cubre). Si no hay CV, ``cv`` es
+            ``None`` y no se auto-llena nada.
+        """
+        if ruta_cv is None:
+            ruta = candidate_profile.encontrar_cv(directorio_cv)
+        else:
+            ruta = Path(ruta_cv)
+        if ruta is None:
+            return {"cv": None, "auto": 0, "genuinos": len(self.huecos().faltan)}
+        try:
+            texto = candidate_profile.read_cv_text(ruta)
+        except ValueError:
+            # CV ilegible (PDF escaneo, codificación): no bloquea el flujo,
+            # cae al modo «preguntar» con todos los huecos.
+            return {"cv": str(ruta), "auto": 0,
+                    "genuinos": len(self.huecos().faltan)}
+        with self.repository.database.connection() as connection:
+            resueltos, _genuinos = perfil_huecos.huecos_resueltos_por_cv(
+                connection, texto
+            )
+        if not resueltos:
+            return {"cv": str(ruta), "auto": 0,
+                    "genuinos": len(self.huecos().faltan)}
+        facts = [
+            {
+                "category": r.hueco.categoria,
+                # `value_code` lleva el codigo canonico (regla de
+                # `extraccion_perfil.HechoPropuesto.como_fact`): asi el
+                # hecho queda VISIBLE para el motor del Paso 5.
+                "value_code": r.hueco.codigo,
+                "value_text": r.variante,
+            }
+            for r in resueltos
+        ]
+        self.save_many(facts)
+        return {"cv": str(ruta), "auto": len(resueltos),
+                "genuinos": len(self.huecos().faltan)}
+
     def reemplazar(
         self, facts: Sequence[Mapping[str, Any]] | None = None
     ) -> dict[str, int]:

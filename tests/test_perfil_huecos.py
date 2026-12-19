@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from jobpulse_v15 import areas as areas_mod
+from jobpulse_v15 import areas as areas_mod, candidate_profile
 from jobpulse_v15 import perfil_huecos
 from jobpulse_v15.db import Database
 from jobpulse_v15.repository import Repository
@@ -494,6 +494,216 @@ class TestStorePerfil(BasePerfilHuecos):
         self.store.reemplazar()
         self.assertEqual(self.store.importaciones(), [])
         self.assertIsNone(self.store.revertir_ultima())
+
+
+class TestEncontrarCV(unittest.TestCase):
+    """Auto-descubrimiento del CV del titular (sin preguntar)."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.dir_cv = Path(self.tmpdir.name) / "cv"
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def test_devuelve_none_si_no_hay_cv(self):
+        self.assertIsNone(candidate_profile.encontrar_cv(self.dir_cv))
+
+    def test_devuelve_none_si_no_existe_el_directorio(self):
+        self.assertIsNone(candidate_profile.encontrar_cv(Path(self.tmpdir.name) / "no-existe"))
+
+    def test_elige_el_mas_reciente(self):
+        self.dir_cv.mkdir(parents=True)
+        viejo = self.dir_cv / "cv_viejo.txt"
+        nuevo = self.dir_cv / "cv_nuevo.txt"
+        viejo.write_text("viejo", encoding="utf-8")
+        nuevo.write_text("nuevo", encoding="utf-8")
+        # Forzar mtimes: el nuevo debe ser el mas reciente.
+        import os
+        os.utime(viejo, (1_000_000_000, 1_000_000_000))
+        os.utime(nuevo, (2_000_000_000, 2_000_000_000))
+        self.assertEqual(candidate_profile.encontrar_cv(self.dir_cv), nuevo)
+
+    def test_ignora_archivos_no_cv(self):
+        self.dir_cv.mkdir(parents=True)
+        (self.dir_cv / "notas.md").write_text("md vale", encoding="utf-8")
+        (self.dir_cv / "imagen.png").write_bytes(b"png")
+        self.assertEqual(
+            candidate_profile.encontrar_cv(self.dir_cv),
+            self.dir_cv / "notas.md",
+        )
+
+
+class TestAutoCompletarDesdeCV(BasePerfilHuecos):
+    """El store auto-llena del CV lo que ya cubre: sin preguntar por aviso."""
+
+    def setUp(self):
+        super().setUp()
+        self.store = ProfileStore(self.repository)
+        self.tmpdir_cv = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmpdir_cv.cleanup()
+        super().tearDown()
+
+    def _cv(self, texto: str) -> str:
+        ruta = Path(self.tmpdir_cv.name) / "cv.txt"
+        ruta.write_text(texto, encoding="utf-8")
+        return str(ruta)
+
+    def test_sin_cv_no_auto_llena(self):
+        self._analizar([_requisito("skill", "python", level="required")])
+        # directorio_cv vacio = el sistema no encuentra CV = no auto-llena.
+        vacio = Path(self.tmpdir_cv.name) / "vacio"
+        vacio.mkdir()
+        resultado = self.store.auto_completar_desde_cv(directorio_cv=vacio)
+        self.assertIsNone(resultado["cv"])
+        self.assertEqual(resultado["auto"], 0)
+        self.assertIn("python", [h.codigo for h in self.store.huecos().faltan])
+
+    def test_cv_que_mentiona_la_skill_se_auto_llena(self):
+        self._analizar([_requisito("skill", "python", level="required")])
+        ruta = self._cv("Experiencia con Python en backend.")
+        resultado = self.store.auto_completar_desde_cv(ruta_cv=ruta)
+        self.assertEqual(resultado["auto"], 1)
+        self.assertEqual(resultado["genuinos"], 0)
+        # El hecho quedo guardado y VISIBLE (con codigo canonico).
+        hechos = self.store.load()
+        skills = [h for h in hechos if h.category == "skill"]
+        self.assertEqual(len(skills), 1)
+        self.assertEqual(skills[0].value_code, "python")
+
+    def test_cv_sin_la_skill_deja_el_hueco(self):
+        self._analizar([_requisito("skill", "python", level="required")])
+        ruta = self._cv("Soporte tecnico y atencion al cliente.")
+        resultado = self.store.auto_completar_desde_cv(ruta_cv=ruta)
+        self.assertEqual(resultado["auto"], 0)
+        self.assertEqual(resultado["genuinos"], 1)
+        self.assertIn("python", [h.codigo for h in self.store.huecos().faltan])
+
+    def test_cv_ilegible_no_bloquea(self):
+        """Un CV ilegible (valor invalido) cae al modo «preguntar»."""
+        self._analizar([_requisito("skill", "python", level="required")])
+        # read_cv_text lanza ValueError con una ruta inexistente.
+        resultado = self.store.auto_completar_desde_cv(
+            ruta_cv=str(Path(self.tmpdir_cv.name) / "no-existe.txt")
+        )
+        self.assertEqual(resultado["auto"], 0)
+        self.assertEqual(resultado["genuinos"], 1)
+
+    def test_no_pregunta_por_cada_aviso(self):
+        """Una sola pasada: separa resueltos de genuinos sin preguntar."""
+        self._analizar([
+            _requisito("skill", "python", level="required"),
+            _requisito("skill", "excel", level="required"),
+        ])
+        ruta = self._cv("Uso Python a diario.")  # NO menciona excel
+        resultado = self.store.auto_completar_desde_cv(ruta_cv=ruta)
+        self.assertEqual(resultado["auto"], 1)
+        self.assertEqual(resultado["genuinos"], 1)
+        codigos = [h.codigo for h in self.store.huecos().faltan]
+        self.assertEqual(codigos, ["excel"])
+
+
+class TestAutoResolverDesdeCV(BasePerfilHuecos):
+    """El sistema resuelve los huecos SOLO, del CV: no pregunta por aviso.
+
+    Regla: si el CV menciona la competencia (evidencia literal), se
+    auto-llena; si no la menciona, el hueco es genuino y queda abierto
+    (sin preguntar). Determinista, sin IA, solo lectura.
+    """
+
+    def _resuelve(self, cv_text: str):
+        with closing(sqlite3.connect(self.database.path)) as connection:
+            connection.row_factory = sqlite3.Row
+            return perfil_huecos.huecos_resueltos_por_cv(connection, cv_text)
+
+    def test_cv_con_la_skill_se_auto_llena(self):
+        self._analizar([_requisito("skill", "python", level="required")])
+        resueltos, genuinos = self._resuelve(
+            "Experiencia con Python y Excel en proyectos."
+        )
+        self.assertEqual(len(resueltos), 1)
+        self.assertEqual(resueltos[0].hueco.codigo, "python")
+        self.assertEqual(resueltos[0].variante, "python")
+        self.assertIn("Python", resueltos[0].evidencia)
+        self.assertEqual(genuinos, ())
+
+    def test_cv_sin_la_skill_deja_el_hueco_genuino(self):
+        self._analizar([_requisito("skill", "python", level="required")])
+        resueltos, genuinos = self._resuelve("Soporte tecnico y atencion al cliente.")
+        self.assertEqual(resueltos, ())
+        self.assertEqual(len(genuinos), 1)
+        self.assertEqual(genuinos[0].codigo, "python")
+
+    def test_no_pregunta_por_cada_hueco(self):
+        """Los huecos se separan en una sola pasada: sin preguntas."""
+        self._analizar([
+            _requisito("skill", "python", level="required"),
+            _requisito("skill", "excel", level="required"),
+        ])
+        # El CV tiene python pero NO excel: uno se resuelve, otro queda
+        # genuino. El sistema no pregunto por ninguno.
+        resueltos, genuinos = self._resuelve("Uso Python a diario.")
+        self.assertEqual([r.hueco.codigo for r in resueltos], ["python"])
+        self.assertEqual([g.codigo for g in genuinos], ["excel"])
+
+    def test_limites_de_palabra_evitan_falsos_positivos(self):
+        """'ocr' no debe casar dentro de 'microscope' ni 'score'."""
+        with closing(sqlite3.connect(self.database.path)) as connection:
+            connection.execute(
+                "INSERT OR IGNORE INTO concepto "
+                "(categoria, variante, codigo_canonico, origen) VALUES "
+                "('skill', 'ocr', 'ocr', 'cv')"
+            )
+            connection.commit()
+        self._analizar([_requisito("skill", "ocr", level="required")])
+        # 'microscope' y 'score' contienen la subcadena 'ocr' pero NO la
+        # palabra completa: el hueco sigue genuino.
+        resueltos, genuinos = self._resuelve(
+            "Trabajo con microscope y reviso score files."
+        )
+        self.assertEqual(resueltos, ())
+        self.assertEqual([g.codigo for g in genuinos], ["ocr"])
+        # Con la palabra completa (con limites) si se resuelve.
+        resueltos, genuinos = self._resuelve("Manejo OCR para escaneo de documentos.")
+        self.assertEqual(len(resueltos), 1)
+        self.assertEqual(resueltos[0].variante, "ocr")
+
+    def test_cv_vacio_deja_todo_genuino(self):
+        self._analizar([_requisito("skill", "python", level="required")])
+        resueltos, genuinos = self._resuelve("")
+        self.assertEqual(resueltos, ())
+        self.assertEqual(len(genuinos), 1)
+
+    def test_variantes_cortas_se_descartan(self):
+        """Una variante de 1-2 letras casaria con cualquier palabra."""
+        with closing(sqlite3.connect(self.database.path)) as connection:
+            connection.execute(
+                "INSERT OR IGNORE INTO concepto "
+                "(categoria, variante, codigo_canonico, origen) VALUES "
+                "('skill', 'go', 'go-lang', 'cv'),"
+                "('skill', 'golang', 'go-lang', 'cv')"
+            )
+            connection.commit()
+        self._analizar([_requisito("skill", "go-lang", level="required")])
+        # 'go' (2 letras) se descarta; 'golang' (6 letras) si busca.
+        resueltos, genuinos = self._resuelve("Experiencia con Golang en backend.")
+        self.assertEqual(len(resueltos), 1)
+        self.assertEqual(resueltos[0].variante, "golang")
+        # Sin 'golang' en el CV, el hueco queda genuino (no casa 'go'
+        # dentro de 'algo' u otra palabra).
+        resueltos, genuinos = self._resuelve("Trabajo en algo de soporte.")
+        self.assertEqual(resueltos, ())
+        self.assertEqual(len(genuinos), 1)
+
+    def test_solo_lectura(self):
+        """La funcion no escribe nada en la BD."""
+        self._analizar([_requisito("skill", "python", level="required")])
+        hechos_antes = len(self.repository.list_candidate_profile_facts())
+        self._resuelve("Python everywhere.")
+        hechos_despues = len(self.repository.list_candidate_profile_facts())
+        self.assertEqual(hechos_antes, hechos_despues)
 
 
 if __name__ == "__main__":

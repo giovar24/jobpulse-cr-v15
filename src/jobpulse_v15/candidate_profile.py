@@ -108,6 +108,37 @@ def read_cv_text(path: str | Path) -> str:
     return text
 
 
+#: Directorio donde la UI guarda los CVs del titular (fuera de git).
+DIRECTORIO_CV_USUARIO = Path("data/usuario/cv")
+
+
+def encontrar_cv(directorio: str | Path | None = None) -> Path | None:
+    """Encuentra el CV mas reciente del titular (auto-descubrimiento).
+
+    El sistema NO pregunta por cada aviso ni por cada hueco: si hay un CV
+    en ``data/usuario/cv/``, lo usa para resolver los huecos solo. Si no
+    hay ninguno, devuelve ``None`` (el flujo cae al modo «preguntar»).
+
+    Args:
+        directorio: donde buscar. Por omision ``data/usuario/cv``.
+
+    Returns:
+        La ruta del CV mas reciente, o ``None`` si no hay ninguno.
+    """
+    base = Path(directorio) if directorio is not None else DIRECTORIO_CV_USUARIO
+    try:
+        candidatos = [
+            p
+            for p in base.iterdir()
+            if p.is_file() and p.suffix.lower() in SUPPORTED_CV_SUFFIXES
+        ]
+    except OSError:
+        return None
+    if not candidatos:
+        return None
+    return max(candidatos, key=lambda p: p.stat().st_mtime)
+
+
 def extract_candidate_profile(
     path: str | Path, *, texto: str | None = None
 ) -> CandidateProfileImport:

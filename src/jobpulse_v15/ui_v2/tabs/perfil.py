@@ -565,13 +565,27 @@ class PerfilTab(BaseTab):
 
     # -- completar perfil (flujo guiado) --
     def completar_perfil(self) -> None:
-        """Muestra los huecos del corpus y guarda los que el usuario confirma.
+        """Auto-llena del CV lo que ya cubre y muestra lo que falta.
 
         El cálculo es **siempre** desde la BD (implementación única en
         ``jobpulse_v15.perfil_huecos``): lo ya registrado deja de aparecer,
         así que el flujo es «relleno una sola vez» y sirve para cualquier
         perfil cargado (nada está supuesto del titular).
+
+        **El sistema NO pregunta por aviso**: primero resuelve solo los
+        huecos que el CV ya cubre (evidencia literal en el texto) y luego
+        muestra solo los genuinos (los que el CV no menciona).
         """
+        # 1) Auto-resolucion desde el CV (sin preguntar).
+        auto = self.store.auto_completar_desde_cv()
+        if auto["auto"]:
+            messagebox.showinfo(
+                t("Completar perfil"),
+                t("El CV cubría {} competencia(s): se registraron solas."
+                  "\nArchivo: {}").format(auto["auto"], auto["cv"]),
+                parent=self._toplevel(),
+            )
+        # 2) Huecos restantes (los genuinos: el CV no los menciona).
         huecos = self.store.huecos()
         if huecos.vacios:
             messagebox.showinfo(

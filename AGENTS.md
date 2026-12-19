@@ -799,6 +799,17 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
   áreas + hechos sin código. Nada hardcodeado.
 - **Relleno una sola vez**: se recalcula en cada llamada → lo ya registrado
   deja de aparecer. Abrir el diálogo dos veces no pregunta lo mismo.
+- **Auto-resolver desde el CV (2026-12-19, NO revertir)**: el usuario **no
+  quiere preguntas por aviso** («es algo que se debería resolver con el
+  sistema»). `PerfilTab.completar_perfil()` llama **primero**
+  `ProfileStore.auto_completar_desde_cv()` →
+  `perfil_huecos.huecos_resueltos_por_cv(con, cv_text)` busca **toda la
+  variante** del código canónico en el CV con límites de palabra y devuelve la
+  **evidencia literal**; lo que el CV menciona se **auto-llena solo**, y el
+  diálogo muestra **solo los genuinos**. El CV se auto-descubre con
+  `candidate_profile.encontrar_cv()` (más reciente de `data/usuario/cv/`);
+  un CV ilegible **no bloquea**. **No** volver a un diálogo que pide los
+  datos uno por uno.
 - El perfil es **singleton**: cargar datos de otra persona = **reemplazar**
   (`Repository.clear_candidate_profile_facts()`; `ProfileStore.reemplazar()`).
 - Al guardar, `Repository.save_candidate_profile_facts` resuelve

@@ -3,7 +3,9 @@
 > Guía técnica de las fuentes: cómo funciona cada una, errores comunes con su
 > solución exacta y procedimientos de recuperación. Fusiona la antigua
 > `SITIOS_PROBLEMATICOS.md` y `SCRAPING_ESTADO.md`.
-> **Última medición real: 2026-12-14** (barrido del 2026-12-12: 129/129 sitios,
+> **Última medición real: 2026-12-19** (sonda de Workday: 2/9 en 200, y
+> barrido fallido → **la sonda solo prueba el listado; el listado da 200
+> cuando los detalles dan 429**. Barrido del 2026-12-12: 129/129 sitios,
 > 116 ok y 13 en error por Brave muerto + 429 de Workday; 89 avisos nuevos; los
 > 3 arreglos del 2026-12-14 están en §Rate limit de Workday). Si tocas un
 > scraper, actualiza aquí.
@@ -505,6 +507,18 @@ conocidos** (90 % del tráfico de detalles → el 429 por IP).
   (solo lectura; 1 petición de listado por sitio; `--todos` para todos los
   tableros, `--sitio <id>` para uno). **exit 0** = IP limpia → se puede
   barrer; **exit 2** = hay 429 → no reintentar hoy.
+  **La sonda NO garantiza que el barrido funcione (medido 2026-12-19, NO
+  revertir): la sonda solo prueba el LISTADO, y el LISTADO da 200 cuando los
+  DETALLES siguen en 429.** La sonda de hoy dio 2/9 sitios en 200 (accenture,
+  intel) → barré esos dos y **los dos fallaron**: `presupuesto de 429 agotado
+  (120s)`, `found=0, new=0` (corpus intacto). Es decir, el listado responde
+  200 y el detalle de cada aviso responde 429; el presupuesto se agota en la
+  1.ª o 2.ª espera y el sitio queda en `error`. **Regla: un 200 en la sonda
+  significa "no reintentar está mal", no "el barrido va a pasar".** Si la
+  sonda da parcial, se puede probar **UN** sitio (no el grupo entero) y, si
+  da `presupuesto agotado`, se para: no reintentar ese día (ver arriba).
+  El corpus **no** se daña con un barrido fallido (`found=0, new=0`), pero
+  **sí** gasta el presupuesto de la IP y añade una fila `error` a cada sitio.
 - **Nunca reintentar un sitio en error el mismo día.** Evidencia: el
   2026-12-15 hubo **6 corridas de un solo sitio en 11 minutos** (runs
   513–518), todas con `presupuesto de 429 agotado (120s)` → cada reintento

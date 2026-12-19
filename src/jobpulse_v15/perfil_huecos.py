@@ -18,6 +18,7 @@ Principios
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Mapping
@@ -454,3 +455,117 @@ def calcular_huecos(con: sqlite3.Connection) -> HuecosPerfil:
         avisos_evaluables=int(avisos_evaluables or 0),
         avisos_con_perfil=int(avisos_con_perfil or 0),
     )
+
+
+# ---------------------------------------------------------------------
+# Auto-resolucion desde el CV (el sistema NO pregunta por hueco)
+# ---------------------------------------------------------------------
+#: Contexto (caracteres) que se muestra alrededor de la evidencia en el CV.
+CONTEXTO_EVIDENCIA = 70
+
+#: Variante minima para buscar en el CV (evita falsos positivos de 1-2
+#: letras, p. ej. un codigo corto que casaria con cualquier palabra).
+LONGITUD_MINIMA_VARIANTE = 3
+
+
+@dataclass(frozen=True)
+class HuecoResuelto:
+    """Un hueco que el CV ya cubre (evidencia literal en el texto).
+
+    El sistema lo auto-llena SIN preguntar: si el CV menciona la
+    competencia, la tiene. La ``evidencia`` es el contexto alrededor de la
+    mención, para que la revision (si la hay) sea instantanea.
+    """
+
+    hueco: Hueco
+    #: La variante de la taxonomía encontrada en el CV.
+    variante: str
+    #: Contexto literal alrededor de la mención (para revisión).
+    evidencia: str
+
+
+def _variantes_del_codigo(con: sqlite3.Connection, codigo: str) -> tuple[str, ...]:
+    """Variantes legibles de un código canónico, de la más larga a la más corta.
+
+    Se buscan en el CV para saber si la persona realmente menciona esa
+    competencia. Las variantes muy cortas (< ``LONGITUD_MINIMA_VARIANTE``)
+    se descartan: casarian con cualquier palabra.
+    """
+    return tuple(
+        fila[0]
+        for fila in con.execute(
+            "SELECT DISTINCT variante FROM concepto "
+            "WHERE codigo_canonico = ? AND activa = 1 "
+            "ORDER BY LENGTH(variante) DESC, variante",
+            (codigo,),
+        )
+        if fila[0] and len(fila[0].strip()) >= LONGITUD_MINIMA_VARIANTE
+    )
+
+
+def _buscar_en_cv(
+    hueco: Hueco, cv_text: str, variantes: tuple[str, ...]
+) -> tuple[str | None, str]:
+    """Busca un hueco en el texto del CV.
+
+    Usa límites de palabra (``\\b``) para evitar falsos positivos: un
+    ``ocr`` no debe casar dentro de ``microscope``. Devuelve la variante
+    encontrada y su contexto, o ``(None, "")`` si el CV no lo menciona.
+    """
+    texto = cv_text or ""
+    if not texto.strip():
+        return None, ""
+    for variante in variantes:
+        # `re.escape` porque las variantes pueden traer caracteres
+        # regex (p. ej. "c++", "node.js").
+        patron = re.compile(rf"\b{re.escape(variante)}\b", re.IGNORECASE)
+        match = patron.search(texto)
+        if match:
+            inicio = max(0, match.start() - CONTEXTO_EVIDENCIA)
+            fin = min(len(texto), match.end() + CONTEXTO_EVIDENCIA)
+            evidencia = " ".join(texto[inicio:fin].split())
+            return variante, evidencia
+    return None, ""
+
+
+def huecos_resueltos_por_cv(
+    con: sqlite3.Connection, cv_text: str
+) -> tuple[tuple[HuecoResuelto, ...], tuple[Hueco, ...]]:
+    """Separa los huecos en los que el CV ya cubre y los genuinos.
+
+    **El sistema NO pregunta por cada hueco**: si el CV menciona la
+    competencia (evidencia literal con límites de palabra), se auto-llena.
+    Si no la menciona, el hueco es genuino y queda abierto (sin preguntar).
+
+    Es determinista y de solo lectura: no escribe nada en la BD. El caller
+    decide qué hacer con cada lista (guardar los resueltos, mostrar los
+    genuinos).
+
+    Args:
+        con: conexión a la BD (solo lectura).
+        cv_text: texto completo del CV, ya leído por el caller
+            (:func:`jobpulse_v15.candidate_profile.read_cv_text`).
+
+    Returns:
+        ``(resueltos, genuinos)``: los huecos que el CV cubre (con su
+        evidencia) y los que siguen abiertos.
+    """
+    huecos = calcular_huecos(con)
+    resueltos: list[HuecoResuelto] = []
+    genuinos: list[Hueco] = []
+    # Cache de variantes por codigo (varios huecos pueden compartir codigo
+    # en categorias distintas; en la practica es 1-2 llamadas por hueco).
+    cache: dict[str, tuple[str, ...]] = {}
+    for hueco in huecos.faltan:
+        variantes = cache.get(hueco.codigo)
+        if variantes is None:
+            variantes = _variantes_del_codigo(con, hueco.codigo)
+            cache[hueco.codigo] = variantes
+        variante, evidencia = _buscar_en_cv(hueco, cv_text, variantes)
+        if variante:
+            resueltos.append(
+                HuecoResuelto(hueco=hueco, variante=variante, evidencia=evidencia)
+            )
+        else:
+            genuinos.append(hueco)
+    return tuple(resueltos), tuple(genuinos)

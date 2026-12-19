@@ -158,11 +158,36 @@ registra, por categoría que el motor lee (`skill`, `language`, `education`,
 > filtro). Medido: perfil **87 facts** · skill **60** (0 sin código) ·
 > areas **2** · **242 huecos descartados** · `tools\perfil_preguntas.py` →
 > «El perfil ya cubre todo lo que el corpus pide» (exit 0).
+>
+> **Estado de implementación (2026-12-19)**: ✅ **auto-resolver desde el
+> CV**. El usuario pidió **no preguntar por aviso** («es algo que se debería
+> resolver con el sistema»), así que el flujo ahora **auto-llena primero** y
+> **solo pregunta por lo genuino**:
+> - `perfil_huecos.huecos_resueltos_por_cv(con, cv_text)` →
+>   `(resueltos, genuinos)` (solo lectura, determinista): para cada hueco
+>   busca **toda la variante** del código canónico en el CV con límites de
+>   palabra (`\b`) y devuelve la **evidencia literal** (70 chars de contexto).
+> - `candidate_profile.encontrar_cv(directorio)` → el CV más reciente de
+>   `data/usuario/cv/` (auto-descubrimiento; `None` si no hay).
+> - `ProfileStore.auto_completar_desde_cv(ruta_cv=None, *, directorio_cv=None)`
+>   → `{"cv", "auto", "genuinos"}`; guarda los resueltos con
+>   `value_code` = código canónico (visible para el motor del Paso 5) y un
+>   CV ilegible **no bloquea** el flujo.
+> - `PerfilTab.completar_perfil()` integra el auto-resolver y muestra **solo
+>   los genuinos**.
+>
+> **Medido con el CV real** (`Giovanni_Vargas_CV_Soporte_Tecnico_ES.txt`):
+> **0 resueltos / 6 genuinos** → el CV **no** menciona `devops`/`ocr`/
+> `mulesoft`/`docker`/`kubernetes`/`ci-cd`/`pipeline`. Los 6 huecos son
+> **genuinos** (no un fallo del extractor) y de ellos solo `devops` (intel) y
+> `ocr` (Maersk) caen en `informatica` (`mulesoft` está en `ingenieria` →
+> **vetado**). Tests: `tests/test_perfil_huecos.py` (**43**, con
+> `TestAutoResolverDesdeCV`, `TestEncontrarCV`, `TestAutoCompletarDesdeCV`).
 
 | # | Paso (flujo en la UI v2) | Cómo | Verificación |
 |---|---|---|---|
 | A0 | **Extraer de CV…**: la IA (o las reglas) leen el CV, propone cada competencia **con su código canónico** (vocabulario del corpus en el prompt), y el titular marca las que tiene | ✅ `PerfilTab.extraer_de_cv()` → `ProfileStore.extraer_perfil()` → `extraccion_perfil.extrae_perfil()` → `ExtraccionPerfilDialog` | `tests/test_extraccion_perfil.py` (27 tests, IA simulada) + `tests/test_ui_v2.py` (flujo completo) |
-| A1 | Pestaña **Perfil** → «Completar perfil…»: la UI lista, por categoría, lo que el corpus pide y el perfil no tiene (**ordenado por afinidad con el perfil**, no por volumen), el catálogo de áreas y los hechos sin `codigo_canonico` | ✅ `PerfilTab.completar_perfil()` → `ProfileStore.huecos()` → `CompletarPerfilDialog` | la lista sale de la BD; 0 datos hardcodeados (`tests/test_perfil_huecos.py`, 20 tests) |
+| A1 | Pestaña **Perfil** → «Completar perfil…»: **primero auto-llena desde el CV** lo que ya cubre (sin preguntar) y **luego** lista, por categoría, lo que el corpus pide y el perfil no tiene (**ordenado por afinidad con el perfil**, no por volumen), el catálogo de áreas y los hechos sin `codigo_canonico` | ✅ `PerfilTab.completar_perfil()` → `ProfileStore.auto_completar_desde_cv()` + `ProfileStore.huecos()` → `CompletarPerfilDialog` | la lista sale de la BD; 0 datos hardcodeados (`tests/test_perfil_huecos.py`, **43** tests) |
 | A2 | El titular confirma **en ese mismo flujo**: skills reales, idiomas + nivel CEFR, licencia + tipo, educación (regla O6.5), áreas | ✅ casillas en el diálogo + «Marcar visibles» / filtro por código | `tools\checkpoint_objetivos.py` → «en perfil» sube; `areas`/`licencias` > 0 |
 | A3 | Al guardar, el flujo resuelve `codigo_canonico` (misma implementación que `enrich profile-canonico`) | ✅ `Repository.save_candidate_profile_facts` → `conceptos.resolver` (con fallback: un `value_code` que **ya es** código canónico se resuelve a sí mismo) | 0 facts de categorías motor sin código |
 | A4 | **NO** ejecutar el Paso 5 aún: primero Fase B (si no, hay que repetir la corrida) | — | — |
