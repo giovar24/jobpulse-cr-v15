@@ -181,6 +181,7 @@ procesamiento es **IP limpia** (sonda de Workday; el 19-12 seguía castigada).
 | **De los 6 huecos de skill, solo 3 cuentan**: `devops` (intel) y `ocr` (Maersk) en `informatica`; `mulesoft` en `ingenieria` → **vetado**; `refrigeracion`/`capex`/`kyc` en áreas vetadas | Cerrarlos **no** movería nada si están fuera de área. |
 | **Verificado: el CV real NO menciona los 6 huecos** (0 hits en `devops`/`ocr`/`mulesoft`/`docker`/`kubernetes`/`ci-cd`/`pipeline`) → auto-resolver da **0 resueltos / 6 genuinos** | Los huecos son **genuinos**, no un fallo del extractor. El auto-resolver funciona y decide bien. |
 | **Sonda Workday 19-12: 2/9 en 200** (`accenture`, `intel`), 7 en 429 → exit 2. Barré los 2 y **ambos fallaron** (`presupuesto agotado`, `found=0, new=0`) | Lección nueva: **la sonda solo prueba el LISTADO; el listado da 200 cuando los DETALLES dan 429**. Un 200 en la sonda ≠ barrido viable. Documentado en `SCRAPING.md`. |
+| **Suite completa en verde** (**1603 passed + 2740 subtests**, 985,90 s) y **push a GitHub** (`1e1101d`, con los 9 archivos del auto-resolver + docs; el usuario autorizó el push al cerrar) | La verificación del repo es la suite; el push deja el trabajo remoto sin pérdida. **+16 tests** sobre la base anterior (1587). |
 
 ## Sesión anterior — qué se hizo y por qué (2026-12-17: lector de correo + UI + sonda Workday)
 
