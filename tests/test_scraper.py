@@ -479,6 +479,269 @@ class TestEjecutarBarrido(unittest.TestCase):
         self.assertEqual(scraper.PLATAFORMAS_NAVEGADOR, reales)
 
 
+class TestRotacionWorkday(unittest.TestCase):
+    """Rotacion de Workday (2026-12-20): ventana de repeticion + tope.
+
+    El 429 de Workday castiga la IP: un barrido que encadena todos los
+    tenants la bloquea durante dias (medido: 176 detalles el 2026-12-12 ->
+    castigada el 14, 15 y 19). La rotacion reparte los tenants en varias
+    sesiones en vez de golpear la IP de una.
+    """
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.ruta_db = Path(self.temp_dir.name) / "rotacion.db"
+        self.database = Database(self.ruta_db)
+        self.database.initialize()
+        self.repository = Repository(self.database)
+        self.repository.register_platform("workday", "Workday", "api")
+        self.repository.register_platform("greenhouse", "Greenhouse", "api")
+        for n in range(1, 6):
+            self.repository.register_site(
+                f"wd-{n}", "workday", f"Tenant {n}",
+                f"https://wd{n}.example.test", company_name=f"Co{n}",
+                country="CR",
+            )
+        self.repository.register_site(
+            "gh-1", "greenhouse", "Acme GH",
+            "https://gh.example.test", company_name="Acme", country="CR",
+        )
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _corrio_hace(self, site_id: str, dias: float, status: str = "ok"):
+        """Registra una corrida TERMINADA hace `dias` dias (timestamps UTC)."""
+        from datetime import datetime, timedelta, timezone
+
+        cuando = (
+            datetime.now(timezone.utc) - timedelta(days=dias)
+        ).strftime("%Y-%m-%d %H:%M:%S")
+        with self.database.connection() as connection:
+            run_id = connection.execute(
+                "INSERT INTO source_runs (status, run_kind, started_at) "
+                "VALUES (?, 'workday', ?)",
+                (status, cuando),
+            ).lastrowid
+            connection.execute(
+                """
+                INSERT INTO source_run_sites
+                    (run_id, site_id, status, started_at, finished_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (run_id, site_id, status, cuando, cuando),
+            )
+        return run_id
+
+    def _barrer(self, ids, fetcher=None, **kwargs):
+        fetcher = fetcher or FetcherFalso([_oferta("REQ-1")])
+        kwargs.setdefault("pausa_entre_sitios", 0)
+        with unittest.mock.patch.object(
+            scraper, "instanciar_fetcher", return_value=fetcher
+        ):
+            return scraper.ejecutar_barrido(
+                ids, database_path=self.ruta_db, **kwargs
+            ), fetcher
+
+    def _estados(self, resumen):
+        return {r.site_id: r.estado for r in resumen.resultados}
+
+    # -- ventana ---------------------------------------------------------
+    def test_un_sitio_que_corrio_reciente_se_apaza(self):
+        self._corrio_hace("wd-1", dias=1)
+        resumen, fetcher = self._barrer(["wd-1"], rotacion=True)
+        self.assertEqual(
+            self._estados(resumen)["wd-1"], scraper.ESTADO_APLAZADO_VENTANA)
+        self.assertEqual(fetcher.llamadas, [])
+        # Un aplazado NO es un error ni cuenta como sitio ejecutado.
+        self.assertEqual(resumen.errores, 0)
+        self.assertEqual(resumen.sitios_ok, 0)
+        self.assertEqual(resumen.aplazados, 1)
+
+    def test_un_sitio_fuera_de_la_ventana_si_se_ejecuta(self):
+        self._corrio_hace("wd-1", dias=10)
+        resumen, _ = self._barrer(["wd-1"], rotacion=True)
+        self.assertEqual(self._estados(resumen)["wd-1"], scraper.ESTADO_OK)
+
+    def test_sin_rotacion_se_respeta_la_seleccion(self):
+        """Por defecto (seleccion explicita de la UI) no se apaza nada."""
+        self._corrio_hace("wd-1", dias=0)
+        resumen, _ = self._barrer(["wd-1"])
+        self.assertEqual(self._estados(resumen)["wd-1"], scraper.ESTADO_OK)
+
+    def test_ventana_cero_desactiva_la_ventana(self):
+        self._corrio_hace("wd-1", dias=0)
+        resumen, _ = self._barrer(["wd-1"], rotacion=True, ventana_rotacion=0)
+        self.assertEqual(self._estados(resumen)["wd-1"], scraper.ESTADO_OK)
+
+    # -- tope ------------------------------------------------------------
+    def test_el_tope_reparte_el_barrido_en_varias_sesiones(self):
+        resumen, fetcher = self._barrer(
+            ["wd-1", "wd-2", "wd-3", "wd-4", "wd-5"],
+            rotacion=True,
+            max_sitios_workday=2,
+        )
+        estados = self._estados(resumen)
+        ejecutados = [s for s, e in estados.items()
+                      if e == scraper.ESTADO_OK]
+        aplazados = [s for s, e in estados.items()
+                     if e == scraper.ESTADO_APLAZADO_TOPE]
+        self.assertEqual(len(ejecutados), 2)
+        self.assertEqual(len(aplazados), 3)
+        self.assertEqual(len(fetcher.llamadas), 2)
+        self.assertEqual(resumen.errores, 0)
+
+    def test_el_tope_elige_los_que_mas_tiempo_llevan_sin_correr(self):
+        self._corrio_hace("wd-1", dias=1)    # dentro de la ventana -> salta
+        self._corrio_hace("wd-2", dias=10)   # el mas viejo -> pasa
+        self._corrio_hace("wd-3", dias=5)    # se queda fuera por el tope
+        resumen, _ = self._barrer(
+            ["wd-1", "wd-2", "wd-3"],
+            rotacion=True,
+            ventana_rotacion=3,
+            max_sitios_workday=1,
+        )
+        estados = self._estados(resumen)
+        self.assertEqual(estados["wd-1"], scraper.ESTADO_APLAZADO_VENTANA)
+        self.assertEqual(estados["wd-2"], scraper.ESTADO_OK)
+        self.assertEqual(estados["wd-3"], scraper.ESTADO_APLAZADO_TOPE)
+
+    def test_que_no_los_deje_para_siempre(self):
+        """Un sitio corrido hoy se salta manana, y vuelve al vencer la ventana."""
+        resumen, _ = self._barrer(["wd-1"], rotacion=True)
+        self.assertEqual(self._estados(resumen)["wd-1"], scraper.ESTADO_OK)
+
+        # Segunda corrida seguida: ya corrio, entra en la ventana.
+        resumen, _ = self._barrer(["wd-1"], rotacion=True)
+        self.assertEqual(
+            self._estados(resumen)["wd-1"], scraper.ESTADO_APLAZADO_VENTANA)
+
+        # Pasada la ventana vuelve a entrar (no se pierde, se reparte).
+        with self.database.connection() as connection:
+            connection.execute(
+                "UPDATE source_run_sites SET finished_at = "
+                "datetime(finished_at, '-4 days') WHERE site_id = 'wd-1'"
+            )
+        resumen, _ = self._barrer(["wd-1"], rotacion=True)
+        self.assertEqual(self._estados(resumen)["wd-1"], scraper.ESTADO_OK)
+
+    # -- alcance ---------------------------------------------------------
+    def test_las_demas_plataformas_no_se_rota(self):
+        self._corrio_hace("gh-1", dias=0)
+        resumen, _ = self._barrer(["gh-1"], rotacion=True,
+                                  max_sitios_workday=1)
+        self.assertEqual(self._estados(resumen)["gh-1"], scraper.ESTADO_OK)
+
+    def test_los_aplazados_quedan_en_el_resumen(self):
+        """Auditoria: pipeline_etapa debe ver quien NO corrio y por que."""
+        self._corrio_hace("wd-1", dias=1)
+        resumen, _ = self._barrer(["wd-1", "wd-2"], rotacion=True,
+                                  max_sitios_workday=0)
+        mensajes = {r.site_id: r.mensaje for r in resumen.resultados}
+        self.assertIn("ventana", mensajes["wd-1"])
+
+    # -- medicion --------------------------------------------------------
+    def test_detallas_pedidos_cuenta_los_que_se_bajaron_de_verdad(self):
+        class Ofertas(list):
+            def __init__(self, ofertas, *, jobs_skipped=0,
+                         detalles_omitidos=0):
+                super().__init__(ofertas)
+                self.jobs_skipped = jobs_skipped
+                self.detalles_omitidos = detalles_omitidos
+
+        class Fetcher(list):
+            def fetch(self, site, **_kwargs):
+                return self
+
+        ofertas = Fetcher([_oferta("REQ-1"), _oferta("REQ-2")])
+        ofertas.jobs_skipped = 0
+        ofertas.detalles_omitidos = 1
+        resumen, _ = self._barrer(["wd-1"], fetcher=ofertas)
+        # jobs_found = 2 ofertas + 0 descartadas = 2; 1 era oferta minima.
+        self.assertEqual(resumen.resultados[0].jobs_found, 2)
+        self.assertEqual(resumen.resultados[0].detalles_pedidos, 1)
+        self.assertEqual(resumen.detalles_pedidos, 1)
+
+    def test_detallas_pedidos_no_cuenta_los_descartados_a_mano(self):
+        class Fetcher(list):
+            def fetch(self, site, **_kwargs):
+                return self
+
+        ofertas = Fetcher([_oferta("REQ-1")])
+        ofertas.jobs_skipped = 1
+        ofertas.detalles_omitidos = 0
+        resumen, _ = self._barrer(["wd-1"], fetcher=ofertas)
+        # jobs_found = 1 oferta + 1 descartada = 2; solo 1 detalle real.
+        self.assertEqual(resumen.resultados[0].jobs_found, 2)
+        self.assertEqual(resumen.resultados[0].detalles_pedidos, 1)
+
+    def test_detallas_pedidos_es_cero_en_las_demas_plataformas(self):
+        class Fetcher(list):
+            def fetch(self, site, **_kwargs):
+                return self
+
+        ofertas = Fetcher([_oferta("REQ-1")])
+        ofertas.jobs_skipped = 0
+        ofertas.detalles_omitidos = 0
+        resumen, _ = self._barrer(["gh-1"], fetcher=ofertas, rotacion=True)
+        self.assertEqual(resumen.resultados[0].detalles_pedidos, 0)
+
+    # -- fuente de la rotacion ------------------------------------------
+    def test_ultima_ejecucion_sitio_devuelve_none_si_nunca_corrio(self):
+        self.assertIsNone(self.repository.ultima_ejecucion_sitio("wd-1"))
+
+    def test_ultima_ejecucion_sitio_ignora_las_colgadas_en_running(self):
+        with self.database.connection() as connection:
+            run_id = connection.execute(
+                "INSERT INTO source_runs (status) VALUES ('running')"
+            ).lastrowid
+            connection.execute(
+                "INSERT INTO source_run_sites (run_id, site_id, status) "
+                "VALUES (?, 'wd-1', 'running')",
+                (run_id,),
+            )
+        self.assertIsNone(self.repository.ultima_ejecucion_sitio("wd-1"))
+
+    def test_ultima_ejecucion_sitio_trae_la_mas_reciente(self):
+        vieja = self._corrio_hace("wd-1", dias=9)
+        nueva = self._corrio_hace("wd-1", dias=1)
+        del vieja, nueva
+        ultima = self.repository.ultima_ejecucion_sitio("wd-1")
+        self.assertIsNotNone(ultima)
+        self.assertEqual(ultima["status"], "ok")
+
+    def test_el_tope_y_la_ventana_se_configuran_por_entorno(self):
+        import os
+
+        with unittest.mock.patch.dict(
+            os.environ,
+            {"JOBPULSE_VENTANA_WORKDAY": "5",
+             "JOBPULSE_MAX_SITIOS_WORKDAY": "9"},
+        ):
+            self.assertEqual(scraper.ventana_rotacion_configurada(), 5)
+            self.assertEqual(scraper.max_sitios_workday_configurado(), 9)
+        with unittest.mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("JOBPULSE_VENTANA_WORKDAY", None)
+            os.environ.pop("JOBPULSE_MAX_SITIOS_WORKDAY", None)
+            self.assertEqual(
+                scraper.ventana_rotacion_configurada(),
+                scraper.VENTANA_REPETICION_WORKDAY)
+            self.assertEqual(
+                scraper.max_sitios_workday_configurado(),
+                scraper.MAX_SITIOS_WORKDAY_POR_BARRIDO)
+
+    def test_valores_absurdos_del_entorno_se_acotan(self):
+        import os
+
+        with unittest.mock.patch.dict(
+            os.environ,
+            {"JOBPULSE_VENTANA_WORKDAY": "9999",
+             "JOBPULSE_MAX_SITIOS_WORKDAY": "-3"},
+        ):
+            self.assertEqual(scraper.ventana_rotacion_configurada(), 90)
+            self.assertEqual(scraper.max_sitios_workday_configurado(), 0)
+
+
 class TestHelpers(unittest.TestCase):
     """Ayudantes puros del módulo de barrido."""
 

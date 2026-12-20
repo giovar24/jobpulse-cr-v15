@@ -293,7 +293,8 @@ class ScrapingTab(BaseTab):
         if not ids:
             self._estado("Selecciona al menos un sitio en la tabla.")
             return
-        self._ejecutar(ids)
+        # Seleccion explicita: se respeta tal cual (sin rotacion de Workday).
+        self._ejecutar(ids, rotacion=False)
 
     def ejecutar_grupo(self) -> None:
         grupo = self._grupo_elegido()
@@ -301,7 +302,10 @@ class ScrapingTab(BaseTab):
         if not ids:
             self._estado("No hay sitios activos en ese grupo.")
             return
-        self._ejecutar(ids)
+        # Barrido de grupo: aplica la rotacion de Workday (2026-12-20): los
+        # que ya corrieron en la ventana quedan aplazados para la siguiente
+        # sesion y no se pasa del tope de sitios por barrido.
+        self._ejecutar(ids, rotacion=True)
 
     def _puerto(self) -> int:
         """Puerto CDP de la casilla; si no es válido, el configurado."""
@@ -320,7 +324,7 @@ class ScrapingTab(BaseTab):
         except (TypeError, ValueError):
             return 2
 
-    def _ejecutar(self, site_ids: list[str]) -> None:
+    def _ejecutar(self, site_ids: list[str], *, rotacion: bool = False) -> None:
         if self._corriendo:
             self._estado("Ya hay un barrido en marcha.")
             return
@@ -350,6 +354,8 @@ class ScrapingTab(BaseTab):
                 # 2026-12-14: tras los errores el barrido espera y reintenta
                 # una vez (JOBPULSE_RECUPERACION_ESPERA; 0 lo desactiva).
                 espera_recuperacion=scraper.espera_recuperacion_configurada(),
+                # 2026-12-20: rotacion de Workday solo en el barrido de grupo.
+                rotacion=rotacion,
             )
             self._programar(lambda: self._final(resumen))
 

@@ -67,6 +67,11 @@ ESTADO_REQUIERE_LOGIN = "requiere_login"
 # tanto) y, si al retomarlo sigue castigado, se OMITE sin golpearlo mas.
 ESTADO_APLAZADO_429 = "aplazado_429"
 ESTADO_OMITIDO_429 = "omitido_429"
+# 2026-12-20: rotacion de Workday. NO son errores: el sitio no se ejecuto en
+# esta barrido y queda para la siguiente (ventana de repeticion o tope por
+# barrido). No suman a `ResumenBarrido.errores`.
+ESTADO_APLAZADO_VENTANA = "aplazado_ventana"
+ESTADO_APLAZADO_TOPE = "aplazado_tope"
 
 # Numero de errores 429 SEGUIDOS de una plataforma que dispara el
 # cortacircuitos. Medido 2026-12-11: sin el, un barrido de Workday se paso ~50
@@ -102,6 +107,28 @@ DIAS_DETALLE_CONOCIDO = 7
 # en `source_job_memory`), asi que la captura de puestos nuevos no se recorta.
 # Ajuste por sitio: `site_config["max_detalles_por_barrido"]` (0 = sin tope).
 MAX_DETALLES_POR_BARRIDO = 5
+
+# ROTACION DE SITIOS WORKDAY (2026-12-20). El 429 de Workday castiga la IP y
+# un barrido que encadena todos los tenants la bloquea durante DIAS: medido,
+# el barrido del 2026-12-12 pidio 176 detalles en un dia y la IP siguio
+# castigada el 14, el 15 y el 19 (los mismos 8-9 sitios cayeron siempre; el
+# 2026-12-20 `workday-intel` volvio a pasar solo, o sea que no estaban rotos).
+# Por eso un sitio que YA corrio no vuelve a correr en la ventana, y por sitio
+# de Workday no se ejecuta mas de un tope por barrido: el resto queda APLAZADO
+# y corre en la SESION SIGUIENTE (no se pierde, se reparte).
+#   - `VENTANA_REPETICION_WORKDAY`: dias durante los que un sitio Workday que
+#     ya corrio se salta. Es la cadencia ya documentada (cada 2-3 dias).
+#   - `MAX_SITIOS_WORKDAY_POR_BARRIDO`: tope de sitios Workday por barrido.
+#     0 = sin tope. Los elegidos son los que MENOS tiempo llevan sin correr.
+#     ATENCION: 17 es un valor INICIAL conservador, NO un limite medido (aun
+#     no hay ni un barrido completo limpio desde que existen los topes de
+#     detalles). `ResultadoSitio.detalles_pedidos` existe justamente para
+#     medirlo y ajustarlo con evidencia.
+# Ajuste: `JOBPULSE_VENTANA_WORKDAY` y `JOBPULSE_MAX_SITIOS_WORKDAY`.
+VENTANA_REPETICION_WORKDAY = 3
+MAX_SITIOS_WORKDAY_POR_BARRIDO = 17
+#: Plataforma unica a la que aplica la rotacion (unico 429 por IP medido).
+PLATAFORMA_ROTACION = "workday"
 
 # Señales (en minusculas) de que el error del fetcher fue la MUERTE del
 # navegador, no un fallo del sitio. Solo entonces se reabre y se reintenta:
@@ -142,6 +169,10 @@ class ResultadoSitio:
     jobs_skipped: int = 0
     # Avisos conocidos cuyo DETALLE no se volvio a pedir (Workday, 2026-12-14).
     detalles_omitidos: int = 0
+    # Detalles que SISE pidieron (ofertas cuyo detalle se bajo). Solo se
+    # rellena en Workday: es la magnitud que quema la IP y con la que se
+    # mide el tope de la rotacion (2026-12-20).
+    detalles_pedidos: int = 0
     mensaje: str = ""
 
 
@@ -174,6 +205,19 @@ class ResumenBarrido:
     def detalles_omitidos(self) -> int:
         """Avisos conocidos que se refrescaron sin volver a bajar el detalle."""
         return sum(r.detalles_omitidos for r in self.resultados)
+
+    @property
+    def detalles_pedidos(self) -> int:
+        """Detalles bajados de verdad (Workday): lo que consume el 429."""
+        return sum(r.detalles_pedidos for r in self.resultados)
+
+    @property
+    def aplazados(self) -> int:
+        """Sitios que NO se ejecutaron en esta barrido (rotacion de Workday)."""
+        return sum(
+            1 for r in self.resultados
+            if r.estado in (ESTADO_APLAZADO_VENTANA, ESTADO_APLAZADO_TOPE)
+        )
 
     @property
     def errores(self) -> int:
@@ -224,6 +268,9 @@ def ejecutar_barrido(
     cortacircuitos_429: int = CORTACIRCUITOS_429,
     espera_recuperacion: float = ESPERA_RECUPERACION,
     dias_detalle_conocido: int = DIAS_DETALLE_CONOCIDO,
+    rotacion: bool = False,
+    ventana_rotacion: int | None = None,
+    max_sitios_workday: int | None = None,
 ) -> ResumenBarrido:
     """Barre los sitios indicados y devuelve el resumen de la corrida.
 
@@ -256,6 +303,15 @@ def ejecutar_barrido(
       ``last_seen_at``: no se pide el detalle y el 429 por IP no se dispara.
       Cada sitio puede sobreescribirlo con
       ``site_config["dias_detalle_conocido"]`` (0 = pedir el detalle siempre).
+    - ``rotacion``: aplica la **rotacion de Workday** (2026-12-20). Un sitio
+      Workday que ya corrio dentro de ``ventana_rotacion`` dias se marca
+      ``aplazado_ventana`` y, de los que quedan, solo pasan los primeros
+      ``max_sitios_workday`` (los que MENOS tiempo llevan sin correr); el
+      resto queda ``aplazado_tope``. **No son errores**: se ejecutan en la
+      sesion siguiente y no se pierden. False (por defecto) respeta la
+      seleccion tal cual (la UI «Ejecutar seleccionados» y los tests).
+      ``ventana_rotacion``/``max_sitios_workday`` por defecto salen de
+      ``JOBPULSE_VENTANA_WORKDAY`` y ``JOBPULSE_MAX_SITIOS_WORKDAY``.
     """
     from jobpulse_v15.db import Database
     from jobpulse_v15.ingestion import IngestionService
@@ -279,6 +335,26 @@ def ejecutar_barrido(
             planes.append((site_id, plataforma, ESTADO_PAUSADO))
             continue
         planes.append((site_id, plataforma, ""))
+
+    if rotacion:
+        # Rotacion de Workday (2026-12-20): marca como APLAZADO lo que ya
+        # corrio en la ventana y lo que excede el tope por barrido. Se hace
+        # ANTES de resolver el navegador: si no queda ningun sitio que
+        # ejecutar, no se abre Brave para nada.
+        planes = _aplicar_rotacion(
+            repo,
+            planes,
+            ventana_dias=(
+                ventana_rotacion
+                if ventana_rotacion is not None
+                else ventana_rotacion_configurada()
+            ),
+            max_sitios=(
+                max_sitios_workday
+                if max_sitios_workday is not None
+                else max_sitios_workday_configurado()
+            ),
+        )
 
     resumen = ResumenBarrido()
     total = len(planes)
@@ -508,6 +584,126 @@ def espera_recuperacion_configurada() -> float:
     return min(espera, 7200.0)
 
 
+def _entero_env(
+    nombre: str, por_defecto: int, *, minimo: int, maximo: int
+) -> int:
+    """Entero de entorno con default si esta vacio o no parsea."""
+    valor = os.getenv(nombre)
+    if valor is None or not valor.strip():
+        return por_defecto
+    try:
+        numero = int(valor)
+    except ValueError:
+        return por_defecto
+    return max(minimo, min(numero, maximo))
+
+
+def ventana_rotacion_configurada() -> int:
+    """Dias durante los que un sitio Workday ya corrido se salta (0 = off).
+
+    ``JOBPULSE_VENTANA_WORKDAY`` la configura. Es la cadencia ya documentada
+    en ``docs/SCRAPING.md`` (Workday cada 2-3 dias, nunca semanal): un sitio
+    que corrio hoy no vuelve a correr manana.
+    """
+    return _entero_env(
+        "JOBPULSE_VENTANA_WORKDAY", VENTANA_REPETICION_WORKDAY,
+        minimo=0, maximo=90,
+    )
+
+
+def max_sitios_workday_configurado() -> int:
+    """Tope de sitios Workday por barrido (0 = sin tope).
+
+    ``JOBPULSE_MAX_SITIOS_WORKDAY`` lo configura. El default **17 es
+    inicial y conservador**, no un limite medido: sirve para partir los 51
+    tenants en ~3 sesiones sin quemar la IP mientras se mide de verdad con
+    ``ResultadoSitio.detalles_pedidos``.
+    """
+    return _entero_env(
+        "JOBPULSE_MAX_SITIOS_WORKDAY", MAX_SITIOS_WORKDAY_POR_BARRIDO,
+        minimo=0, maximo=1000,
+    )
+
+
+def _fecha_ultima_ejecucion(repo: Any, site_id: str) -> Any:
+    """Ultima corrida del sitio como ``datetime`` naive en **UTC** (o None)."""
+    from datetime import datetime
+
+    try:
+        ultima = repo.ultima_ejecucion_sitio(site_id)
+    except Exception:  # noqa: BLE001 - una fuente rota no tumba la rotacion
+        return None
+    if not ultima:
+        return None
+    crudo = str(ultima.get("cuando") or "").strip()
+    if not crudo:
+        return None
+    for formato in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M:%S.%f"):
+        try:
+            return datetime.strptime(crudo, formato)
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(crudo)
+    except ValueError:
+        return None
+
+
+def _aplicar_rotacion(
+    repo: Any,
+    planes: list[tuple[str, str, str]],
+    *,
+    ventana_dias: int,
+    max_sitios: int,
+) -> list[tuple[str, str, str]]:
+    """Marca como APLAZADO lo que no debe correr en ESTE barrido (Workday).
+
+    - **Ventana**: un sitio que ya corrio hace menos de ``ventana_dias`` dias
+      se marca ``ESTADO_APLAZADO_VENTANA``.
+    - **Tope**: de los que quedan, pasan solo ``max_sitios`` ordenados por lo
+      mas antiguo sin correr (sin corrida = lo primero); el resto queda
+      ``ESTADO_APLAZADO_TOPE``.
+
+    Los aplazados conservan sitio y plataforma y solo cambian el ESTADO: el
+    bucle del barrido ya sabe reportar cualquier estado no vacio, asi que no
+    se pierden, no suman error y quedan auditables en ``pipeline_etapa``.
+    Solo toca ``PLATAFORMA_ROTACION``: es la unica plataforma con 429 por IP
+    medido. Las demas se devuelven tal cual y en su orden original.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    if ventana_dias <= 0 and max_sitios <= 0:
+        return planes
+
+    # SQLite usa CURRENT_TIMESTAMP (UTC); comparar en UTC para no mezclar
+    # husos (en CR la diferencia son 6 h de desfase en la ventana).
+    ahora = datetime.now(timezone.utc).replace(tzinfo=None)
+    limite = ahora - timedelta(days=max(ventana_dias, 0))
+    salida = list(planes)
+    candidatos: list[tuple[int, Any]] = []
+
+    for indice, (site_id, plataforma, estado) in enumerate(salida):
+        if estado or plataforma != PLATAFORMA_ROTACION:
+            continue
+        ultima = _fecha_ultima_ejecucion(repo, site_id)
+        if ventana_dias > 0 and ultima is not None and ultima >= limite:
+            salida[indice] = (site_id, plataforma, ESTADO_APLAZADO_VENTANA)
+            continue
+        candidatos.append((indice, ultima))
+
+    if max_sitios > 0 and len(candidatos) > max_sitios:
+        orden = sorted(
+            candidatos,
+            key=lambda par: (par[1] is not None, par[1] or ahora),
+        )
+        fuera = {indice for indice, _ in orden[max_sitios:]}
+        for indice, _ in candidatos:
+            if indice in fuera:
+                site_id, plataforma, _ = salida[indice]
+                salida[indice] = (site_id, plataforma, ESTADO_APLAZADO_TOPE)
+    return salida
+
+
 def detalles_conocidos_workday(
     repo: Any,
     site_id: str,
@@ -558,6 +754,27 @@ def detalles_conocidos_workday(
     # Los `tope_sitio` vencidos más viejos se refrescan (no entran en el set);
     # el resto se emite mínimo y seguirá vencido hasta el próximo barrido.
     return frescos | set(vencidos[tope_sitio:])
+
+
+def _detalles_pedidos(plataforma: str, crudo: Any) -> int:
+    """Ofertas cuyo DETALLE se bajo de verdad en este sitio (solo Workday).
+
+    Es la magnitud que quema la IP de Workday (2026-12-20). La ingesta
+    devuelve ``jobs_found = len(ofertas) + jobs_skipped`` (los descartados a
+    mano cuentan como encontrados) y ``detalles_omitidos`` son las ofertas
+    emitidas en modo minimo por la ventana/tope, asi que las peticiones
+    reales son la resta de los tres. En las demas plataformas no aplica y
+    queda 0 (no hay una ventana de detalle equivalente que medir).
+    """
+    if plataforma != PLATAFORMA_ROTACION:
+        return 0
+    try:
+        encontradas = int(crudo.get("jobs_found", 0) or 0)
+        descartadas = int(crudo.get("jobs_skipped", 0) or 0)
+        omitidas = int(crudo.get("detalles_omitidos", 0) or 0)
+    except (TypeError, ValueError, AttributeError):
+        return 0
+    return max(encontradas - descartadas - omitidas, 0)
 
 
 def _ejecutar_sitio(
@@ -651,6 +868,7 @@ def _ejecutar_sitio(
         jobs_duplicate=int(crudo.get("jobs_duplicate", 0) or 0),
         jobs_skipped=int(crudo.get("jobs_skipped", 0) or 0),
         detalles_omitidos=int(crudo.get("detalles_omitidos", 0) or 0),
+        detalles_pedidos=_detalles_pedidos(plataforma, crudo),
     )
     if crudo.get("requires_login"):
         # El sitio pide sesion: no es un error ni un sitio roto.
@@ -762,6 +980,8 @@ def _mensaje_resultado(resultado: ResultadoSitio) -> str:
                f"{resultado.jobs_new} nuevas")
     if resultado.detalles_omitidos:
         mensaje += f" · {resultado.detalles_omitidos} detalles omitidos"
+    if resultado.detalles_pedidos:
+        mensaje += f" · {resultado.detalles_pedidos} detalles pedidos"
     return mensaje
 
 
@@ -784,4 +1004,10 @@ def _mensaje_estado(estado: str) -> str:
         ESTADO_CANCELADO: "Cancelado.",
         ESTADO_REQUIERE_LOGIN: "El sitio exige iniciar sesion.",
         ESTADO_OMITIDO_429: "No se ejecuto: la IP sigue castigada con 429.",
+        ESTADO_APLAZADO_VENTANA: (
+            "Ya corrio dentro de la ventana de repeticion: entra en la "
+            "siguiente sesion."),
+        ESTADO_APLAZADO_TOPE: (
+            "Supera el tope de sitios Workday por barrido: queda para la "
+            "siguiente sesion."),
     }.get(estado, estado)

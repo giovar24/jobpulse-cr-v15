@@ -269,6 +269,10 @@ def _etapa_scrape(
         on_progress=_evento,
         should_stop=should_stop,
         espera_recuperacion=scraper.espera_recuperacion_configurada(),
+        # 2026-12-20: la rotacion de Workday corre en el barrido del pipeline
+        # (es el camino "todos los sitios"); la seleccion explicita de la UI
+        # ("Ejecutar seleccionados") no la usa.
+        rotacion=True,
     )
     return {
         "ok": (
@@ -286,6 +290,8 @@ def _etapa_scrape(
         "jobs_duplicate": resumen.jobs_duplicate,
         "jobs_skipped": resumen.jobs_skipped,
         "detalles_omitidos": resumen.detalles_omitidos,
+        "detalles_pedidos": resumen.detalles_pedidos,
+        "aplazados": resumen.aplazados,
         "errores": resumen.errores,
         "por_sitio": [
             {
@@ -295,6 +301,7 @@ def _etapa_scrape(
                 "jobs_found": r.jobs_found,
                 "jobs_new": r.jobs_new,
                 "detalles_omitidos": r.detalles_omitidos,
+                "detalles_pedidos": r.detalles_pedidos,
                 "mensaje": r.mensaje,
             }
             for r in resumen.resultados

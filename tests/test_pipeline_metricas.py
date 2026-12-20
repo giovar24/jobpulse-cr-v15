@@ -107,6 +107,32 @@ class TestContadores(Base):
             contadores, {"avisos": 30, "requisitos": 0, "errores": 1}
         )
 
+    def test_el_detalle_del_scrape_guarda_la_rotacion_de_workday(self):
+        """2026-12-20: `detalles_pedidos` y aplazados quedan auditables."""
+        detalle = pipeline_metricas.detalle_etapa(
+            "scrape",
+            {
+                "sitios": 5,
+                "detalles_pedidos": 42,
+                "detalles_omitidos": 30,
+                "aplazados": 34,
+                "por_sitio": [
+                    {"site_id": "wd-1", "estado": "ok",
+                     "jobs_found": 6, "jobs_new": 3,
+                     "detalles_omitidos": 4, "detalles_pedidos": 2},
+                    {"site_id": "wd-2", "estado": "aplazado_tope",
+                     "jobs_found": 0, "jobs_new": 0,
+                     "detalles_omitidos": 0, "detalles_pedidos": 0},
+                ],
+            },
+        )
+        self.assertEqual(detalle["detalles_pedidos"], 42)
+        self.assertEqual(detalle["aplazados"], 34)
+        self.assertEqual(detalle["detalles_omitidos"], 30)
+        self.assertEqual(
+            [s["detalles_pedidos"] for s in detalle["por_sitio"]], [2, 0]
+        )
+
     def test_ia_suma_los_ciclos_y_el_pase_completo(self):
         contadores = pipeline_metricas.contadores_etapa(
             "ia",

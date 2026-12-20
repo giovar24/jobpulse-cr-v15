@@ -39,6 +39,13 @@ $py = ".\.venv\Scripts\python.exe"
 #    exit 0 = limpia (barrer) · exit 2 = 429 → NO reintentar ese día.
 #    Cadencia Workday: cada 2-3 días, NUNCA semanal (ver docs/SCRAPING.md,
 #    sección «Rate limit de Workday»).
+#    ROTACIÓN de Workday (2026-12-20): la etapa `scrape` pasa
+#    rotacion=True → un sitio que ya corrió en los últimos 3 días queda
+#    `aplazado_ventana` y, de los que quedan, solo pasan 17 por barrido
+#    (`aplazado_tope`), los que más tiempo llevan sin correr. Los aplazados
+#    NO son errores: corren en la sesión siguiente. Ajuste:
+#    JOBPULSE_VENTANA_WORKDAY / JOBPULSE_MAX_SITIOS_WORKDAY (0 = off/tope).
+#    Ver docs/SCRAPING.md («Rotación de sitios Workday»).
 
 # 2. ANÁLISIS por reglas (idempotente: solo lo que falta)
 & $py -X utf8 -m jobpulse_v15 analysis extract-pending --limit 500

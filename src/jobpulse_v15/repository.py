@@ -700,6 +700,29 @@ class Repository:
             ).fetchall()
         return [dict(row) for row in runs]
 
+    def ultima_ejecucion_sitio(self, site_id: str) -> dict[str, Any] | None:
+        """Ultima corrida TERMINADA de un sitio (fuente de la rotacion).
+
+        Devuelve ``{"cuando", "status", "jobs_new"}`` o ``None`` si nunca
+        corrio. Las corridas colgadas en ``running`` no cuentan: no hay
+        ejecucion que recordar. Los timestamps de SQLite son **UTC**
+        (``CURRENT_TIMESTAMP``), igual que quien los consulta aqui.
+        """
+        self._required_text(site_id, "site_id")
+        with self.database.connection() as connection:
+            row = connection.execute(
+                """
+                SELECT COALESCE(finished_at, started_at) AS cuando,
+                       status, jobs_new
+                FROM source_run_sites
+                WHERE site_id = ? AND status <> 'running'
+                ORDER BY run_id DESC
+                LIMIT 1
+                """,
+                (site_id.strip(),),
+            ).fetchone()
+        return dict(row) if row else None
+
     def save_job(
         self,
         job: Mapping[str, Any],

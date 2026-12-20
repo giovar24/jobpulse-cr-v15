@@ -545,6 +545,47 @@ conocidos** (90 % del tráfico de detalles → el 429 por IP).
   `repository.list_source_job_ids_vencidos` (ordenado del más viejo al más
   nuevo). Aplica al barrido (`pipeline`/UI) **y** al CLI `scrape workday`.
 
+**Rotación de sitios Workday (2026-12-20 — NO revertir):** hasta aquí cada
+barrido encadenaba **los mismos 51 tenants**, y cuando la IP estaba castigada
+los mismos 8-9 caían siempre (accenture, astrazeneca, fourseasons, gsknch, ing,
+roche, safeguardglobal, unisys). Medido el 2026-12-20: **no estaban rotos** —
+`workday-intel` (que venía en `error` desde el 12-15) pasó **solo** con 3 avisos
+nuevos una vez enfriada la IP. El problema era golpear siempre el mismo conjunto.
+Ahora un sitio **ya ejecutado no vuelve a correr en la ventana** y, de los que
+quedan, pasan solo los primeros `MAX_SITIOS_WORKDAY_POR_BARRIDO` (los que **menos
+tiempo llevan sin correr**): el resto queda **aplasado para la sesión siguiente**
+(no se pierde, se reparte).
+
+| Pieza | Valor | Qué hace |
+|---|---|---|
+| `scraper.VENTANA_REPETICION_WORKDAY` | **3** | Días durante los que un sitio Workday que ya corrió se salta (`JOBPULSE_VENTANA_WORKDAY`, `0` = off). Es la cadencia ya documentada: cada 2-3 días. |
+| `scraper.MAX_SITIOS_WORKDAY_POR_BARRIDO` | **17** | Tope de sitios Workday por barrido (`JOBPULSE_MAX_SITIOS_WORKDAY`, `0` = sin tope). 51 tenants → ~3 sesiones. |
+| Estados nuevos | `aplazado_ventana`, `aplazado_tope` | **No son errores**: no suman en `ResumenBarrido.errores`, sí en `resumen.aplazados` y en `pipeline_etapa.detalle_json.por_sitio`. |
+| Fuente de la fecha | `repository.ultima_ejecucion_sitio` | Última corrida **terminada** de `source_run_sites` (`COALESCE(finished_at, started_at)`, en **UTC**, como `CURRENT_TIMESTAMP`). Las colgadas en `running` no cuentan. |
+
+- **Alcance**: solo `platform_id = "workday"` (única con 429 por IP medido);
+  el resto de plataformas pasa tal cual y en su orden original.
+- **Quién la activa**: `ejecutar_barrido(rotacion=True)` → la etapa `scrape`
+  del pipeline (`run_full_flow.py`, «Procesar») y el barrido de **grupo** de la
+  UI v2 (`ejecutar_grupo`). La **selección explícita** de la UI («Ejecutar
+  seleccionados») y los tests la tienen **apagada por defecto**: elegir a mano
+  un sitio respeta la elección.
+- **El tope elige por antigüedad**: sin corrida = primero, después el que más
+  tiempo lleva sin correr. Así cada tenant se refresca a ritmo parejo en vez de
+  que siempre pasen los mismos.
+- **`ResultadoSitio.detalles_pedidos` (medición)**: detalles **bajados de
+  verdad** = `jobs_found − jobs_skipped − detalles_omitidos` (solo Workday; en
+  el resto queda 0). Es la magnitud que quema la IP y con la que hay que
+  **ajustar el 17**: el valor es **inicial y conservador, no un límite medido**
+  (aún no hay ni un barrido completo limpio desde que existen los topes de
+  detalles). Sale en `pipeline_etapa.detalle_json` (`detalles_pedidos` global y
+  por sitio) → `jobpulse-v15 pipeline etapas --json`.
+- **Medida previa (por qué 17 y no otro número)**: 12-12 = **176 detalles** en
+  un barrido → castigo de 6+ días (falló el 14, 15 y 19); 12-14 = 30 detalles
+  (ventana de 7 días) pero sobre la IP todavía castigada. **No hay un umbral
+  limpio en la BD**: por eso se instrumenta `detalles_pedidos` y se ajusta con
+  evidencia, no con suposición.
+
 **Recruitee:** falla a ratos con `SSL: CERTIFICATE_VERIFY_FAILED` (cadena
 incompleta del balanceador); al reintentar responde 200. Tiene reintentos
 (3 intentos, retroceso 3·2^n) y 429 honra `Retry-After`. **No marcar el sitio

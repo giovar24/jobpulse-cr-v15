@@ -317,6 +317,21 @@ queda `codigo_canonico = NULL` **a propósito** en la cola
   en error el mismo día** (el 12-15: 6 corridas en 11 min, todas «presupuesto
   agotado» → alargaron el castigo). Sonda de IP:
   `.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py` (**exit 0** = limpia).
+- **Rotación de sitios Workday (2026-12-20, NO revertir)**: un barrido ya **no
+  encadena siempre los mismos 51 tenants**. `scraper.ejecutar_barrido(rotacion=True)`
+  (lo pasan la etapa `scrape` del pipeline y el barrido de **grupo** de la UI v2)
+  marca `aplazado_ventana` a un sitio que corrió en los últimos
+  `VENTANA_REPETICION_WORKDAY = 3` días y, de los que quedan, deja pasar solo
+  `MAX_SITIOS_WORKDAY_POR_BARRIDO = 17` —los que **menos tiempo llevan sin
+  correr**—; el resto queda `aplazado_tope` **para la sesión siguiente** (no se
+  pierde, se reparte). **No son errores**: no cuentan en `ResumenBarrido.errores`.
+  Env: `JOBPULSE_VENTANA_WORKDAY` / `JOBPULSE_MAX_SITIOS_WORKDAY` (0 = off/tope).
+  Solo aplica a `workday`; la **selección explícita** de la UI («Ejecutar
+  seleccionados») la tiene apagada, porque elegir a mano se respeta. El 17 es un
+  valor **inicial conservador, NO medido**: se ajusta con
+  `ResultadoSitio.detalles_pedidos` (bajados de verdad = `jobs_found −
+  jobs_skipped − detalles_omitidos`), que sale en `pipeline_etapa`.
+  Detalle y evidencia: `docs/SCRAPING.md` («Rotación de sitios Workday»).
 - **Salud de sitios**: 3 corridas seguidas con 0 avisos → `review_required=1`
   (NO se desactiva solo). `site list --needs-review` y
   `site mark-reviewed --id <id>` (reinicia el racho). `clean_run.py` también
