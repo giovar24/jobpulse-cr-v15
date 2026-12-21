@@ -425,8 +425,10 @@ anteriores `valida=0`); nunca `UPDATE` in-place.
     `text_hash` del aviso (si el texto cambia, deja de aplicar). La IA
     **nunca descarta** una vacante y la **firma de la 2ª persona manda** sobre
     ella. Clasificar: la etapa **`via` de `pipeline.ejecutar`** (o el script
-    `run_via_alternativa.py`; usar **Gemini 2.5 Flash**: 18/18 medidos, el E2B
-    local 12/18 no alcanza) → después **corrida nueva** del Paso 5 (la etapa
+    `run_via_alternativa.py`; **externo obligatorio**: el E2B local 12/18 no
+    alcanza — usar **NVIDIA nemotron** (`--proveedor nvidia`) o **Gemini 2.5
+    Flash** (18/18 ambos; Gemini sin cuota desde 2026-12-21)) → después
+    **corrida nueva** del Paso 5 (la etapa
     `via` la hace sola si encontró alguna vía). Ver
     `docs/REGLAS_NEGOCIO_EDUCACION.md` §R6.1.0.
 - **Regla de negocio del nivel educativo** (decidida y firmada 2026-11-08;

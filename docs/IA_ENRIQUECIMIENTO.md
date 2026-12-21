@@ -25,6 +25,45 @@ BD jobs ──> ia_enrichment.run_ia_enrichment ──> IAClient (OpenAI-compat)
   (solo idiomas que la taxonomía reconoce, con clave canónica: se descartan
   `Python`, `HTML`, `Grecia`…).
 
+### Asignación de tareas: local por defecto, externa si el razonamiento lo pide (decidido 2026-12-21)
+
+Regla de decisión del usuario: **la IA local (Gemma 4 E2B QAT) es la
+predeterminada para la mayor parte del enriquecimiento** — pase completo de
+campos, dominios, y en general todo lo que el E2B resuelve bien (medido:
+**26/28** enriquecimiento, **4/4** dominios en el benchmark 2026-12-15).
+
+**La IA externa (con API key propia) es para lo que necesita un razonamiento
+más avanzado de lo que el modelo local da.** No es un reparto rígido por
+tarea: **el mismo problema puede ser evaluado por uno u otro** — se empieza
+por el local y, si el local no resuelve (o la medición muestra que se queda
+corto), se escala al externo. Ejemplo real: el local no resuelve bien los
+casos **«or equivalent»** (vía alternativa), que exigen distinguir si la
+frase abre una vía por experiencia o pide OTRO título.
+
+| Tarea | Local E2B | Externo medido | Hoy se usa |
+|---|---|---|---|
+| Enriquecimiento (skills/idiomas/campos) | 26/28 | — | **local** |
+| Dominios (capa 2) | 4/4 | — | **local** |
+| Vía alternativa (R6, «or equivalent») | **12/18** | NVIDIA/Gemini **18/18** | **externo** (razonamiento avanzado) |
+
+- Criterio de escalamiento: **una medición** que muestre que el local se
+  queda corto en esa tarea (no la preferencia ni la comodidad). Si el local
+  resuelve, queda local.
+- La vía alternativa se corre a mano con override de proveedor:
+  `run_via_alternativa.py --proveedor nvidia --modelo
+  nvidia/nemotron-3.5-super-vl-120b-a12b --confirmar-externo` (Gemini
+  quedó sin cuota el 2026-12-21; el E2B no alcanza para esta tarea).
+- La key del externo vive en **`NVIDIA_API_KEY`** (o la del proveedor que
+  toque), **NO** en `IA_API_KEY`: esa es la genérica y aquí vale `local`
+  para el endpoint local.
+- **Por qué no «usar el externo para todo»**: el externo cobra por token y
+  el texto de los avisos sale de la máquina (aviso + confirmación
+  obligatoria); el local es gratis, privado y ya está medido para el pase
+  masivo. **Por qué no «usar el local para todo»**: en vía alternativa
+  falla 6 de 18 casos (razonamiento insuficiente para la cita literal).
+- Si una tarea nueva empatada o superada por un externo, esta tabla se
+  amplía **con la medición** que lo justifique, no por preferencia.
+
 ### Dos puertas que miran el DATO, no el campo (corregido el 2026-12-10)
 
 Ambas reglas viven en el código como **fuente única**, y las usan el

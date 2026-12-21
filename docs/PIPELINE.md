@@ -67,11 +67,13 @@ $py = ".\.venv\Scripts\python.exe"
 # 6-bis. VÍA ALTERNATIVA (la etapa `via` del orquestador la corre sola)
 #   La IA clasifica si el aviso abre una vía NO universitaria ("or equivalent
 #   experience") o si el "equivalente" es OTRO TÍTULO (sigue exigiendo título).
-#   Usa Gemini 2.5 Flash (18/18 medidos); el E2B local (12/18) no alcanza.
+#   Externo OBLIGATORIO: el E2B local se queda en 12/18 (no alcanza). Medido
+#   18/18: Gemini 2.5 Flash (sin cuota desde 2026-12-21) y NVIDIA
+#   nemotron-3.5-super-vl-120b → usar NVIDIA con override:
 #   En el orquestador va DESPUÉS del paso 6 y, si encuentra alguna vía, corre
 #   otra corrida nueva del Paso 5. Manual (equivalente):
 & $py -X utf8 -m jobpulse_v15 via list        # ver los casos abiertos
-& $py -X utf8 run_via_alternativa.py --proveedor google --modelo gemini-2.5-flash --confirmar-externo
+& $py -X utf8 run_via_alternativa.py --proveedor nvidia --modelo nvidia/nemotron-3.5-super-vl-120b-a12b --confirmar-externo
 & $py -X utf8 run_paso5.py                    # corrida nueva para aplicarla
 #   La etapa `via` con proveedor EXTERNO exige confirmar_externo (la UI lo
 #   pregunta; `run_full_flow.py --confirmar-externo`). Sin confirmación se
