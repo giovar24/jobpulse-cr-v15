@@ -119,12 +119,16 @@ externa es por override) · **IP de Workday castigada** (sonda 21-12: 4/8 en
   pasada de recuperación, omisión de detalle conocido) **implementados,
   con tests; no revertir**.
 
-## IA: configuración vigente (2026-12-21)
+## IA: configuración vigente (2026-12-22)
 
 - **Local reinstalada y operativa**: modelo QAT (3,44 GiB) en
   `D:\Models\gemma-4-E2B-it-qat-UD-Q4_K_XL` y `llama-server.exe` en
-  **`D:\llama-server.exe`** (el zip extrajo en la raíz de `D:\`; el `.env`
-  lo fija con `IA_LLAMA_SERVER`). `instalar_modelo_ia.py --check` → **exit 0**.
+  **`D:\llama-b11662-bin-win-vulkan-x64\llama-server.exe`** (ruta canónica
+  del instalador). El 2026-12-22 se **reubicó** el build que había quedado
+  suelto en la raíz de `D:\` (52 archivos movidos a esa carpeta) y el `.env`
+  vuelve a fijar la ruta canónica con `IA_LLAMA_SERVER`. Verificación:
+  `instalar_modelo_ia.py --check` → **exit 0** + prueba de humo (arranque,
+  `/health`, respuesta y apagado) OK.
 - **`.env`**: `IA_PROVEEDOR=custom` · `IA_BASE_URL=http://127.0.0.1:8081/v1`
   · `IA_MODEL=gemma4-e2b-qat` · `IA_API_KEY=local` · `NVIDIA_API_KEY=…`
   **separada** (no pisa la local) · bloque NVIDIA `IA_*` comentado.
@@ -167,7 +171,7 @@ externa es por override) · **IP de Workday castigada** (sonda 21-12: 4/8 en
 | Se hizo | Por qué |
 |---|---|
 | **Procesados los 3 avisos Intel de punta a punta** (punto 1 del ESTADO anterior): `analisis` 3/3 → `ia` → re-análisis (6 avisos) → `requirements-source` (1.971 reqs) → backfill (4 sin código, conocido) → dominios (31 guardados) → **Paso 5 corrida `20261221_121149`** → `via` (0 casos) → evidencia **exit 0** | Era el pendiente caliente. Estados: `JR0290000` y `JR0289754` → `revisar_a_mano/educacion_no_cumple` (hueco, no bloqueo); `JR0289558` → `fuera_de_area`. |
-| **Reinstalada la IA local** con el instalador idempotente (modelo 3,44 GiB + llama.cpp Vulkan) | La máquina ya NO la tenía (`D:\Models` no existía; el `.env` apuntaba a NVIDIA). Trampa: el zip extrajo `llama-server.exe` en `D:\` raíz → `IA_LLAMA_SERVER=D:\llama-server.exe`. |
+| **Reinstalada la IA local** con el instalador idempotente (modelo 3,44 GiB + llama.cpp Vulkan) | La máquina ya NO la tenía (`D:\Models` no existía; el `.env` apuntaba a NVIDIA). Trampa: el zip extrajo `llama-server.exe` en `D:\` raíz → `IA_LLAMA_SERVER=D:\llama-server.exe` (**corregido el 2026-12-22**: build reubicado en `D:\llama-b11662-bin-win-vulkan-x64\`, ver §IA vigente). |
 | **`.env` cambiado a IA local** (`custom`/`8081`/`gemma4-e2b-qat`; bloque NVIDIA comentado; **`NVIDIA_API_KEY` separada** de `IA_API_KEY`) | Pedido del usuario. La key de NVIDIA en `IA_API_KEY` habría pisado la config local (la resolución es `env específico > IA_API_KEY`). |
 | **Pase completo local del corpus** (47 min): 64 enriquecidos, **713 estancados**, skills 1.151/1.152 | El cambio de modelo/base URL invalida la **huella de reglas** → todo se reintenta (documentado). Los 3 Intel quedaron perfectos (San José, hybrid, skills, idioma con nivel). |
 | **Regla de asignación IA documentada** en `IA_ENRIQUECIMIENTO.md` + `PIPELINE.md` + `AGENTS.md` | Decisión del usuario: **local por defecto; externa para razonamiento más avanzado; el mismo problema puede ir por una u otra** (escalar solo con medición). Ejemplo: «or equivalent» → externo. |
@@ -192,9 +196,11 @@ externa es por override) · **IP de Workday castigada** (sonda 21-12: 4/8 en
   implementados con tests y documentados. **No revertir**. **No subir el 17
   para «acabar más rápido»** (eso vuelve a disparar el 429): ajustarlo solo
   con `detalles_pedidos` medido en `pipeline_etapa`.
-- **La IA local reinstalada (2026-12-21)**: modelo QAT en `D:\Models\…` y
-  `llama-server.exe` en `D:\llama-server.exe` (vía `IA_LLAMA_SERVER`).
-  **No volver a descargar**; `--check` da exit 0.
+- **La IA local reinstalada (2026-12-21; ruta corregida 2026-12-22)**:
+  modelo QAT en `D:\Models\…` y `llama-server.exe` en
+  `D:\llama-b11662-bin-win-vulkan-x64\llama-server.exe` (vía
+  `IA_LLAMA_SERVER` en `.env`). **No volver a descargar** ni extraer en la
+  raíz de `D:\`; `--check` da exit 0.
 - **El `.env` queda en IA LOCAL (2026-12-21)**: `custom`/`8081`/`gemma4-e2b-qat`.
   **No revertir a NVIDIA para el enriquecimiento**: la externa entra **por
   override** (`--proveedor`) y solo para tareas donde el local se queda
