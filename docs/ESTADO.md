@@ -3,9 +3,10 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-21 (los 3 avisos Intel procesados de punta a punta con IA local
-> reinstalada; corrida vigente `20261221_121149`; .env en IA local; subobjetivo
-> Workday: fórmula anti-castigo; IP Workday castigada HOY: NO barrer)**.
+> **2026-12-23 (prueba corta E4B: solo mejora la vía, 2× más lento → no
+> cambia el modelo; suite 1621+2740 tras el cambio de motor)**. Antes
+> 2026-12-22: benchmark de motores → **b13605** es el motor por defecto
+> (~2,7× más rápido que b11662 con calidad equivalente).
 
 ## Cómo retomar (próxima sesión)
 
@@ -13,7 +14,8 @@
    `.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py`
    - **exit 0** = IP limpia → se puede barrer (con rotación: 17 tenants).
    - **exit 2** = hay 429 → **NO** reintentar ese día; re-sondar al día
-     siguiente. **El 21-12 dio exit 2 (4/8 en 429)** → esperar.
+     siguiente. **El 21-12 dio exit 2 (4/8 en 429)** → esperar / re-sondar
+     el 22-12 o después.
    - La sonda solo prueba el **LISTADO** (listado 200 ≠ detalle 200): si hay
      que probar, probar **UN** sitio y parar ante `presupuesto agotado`.
    - **Nunca reintentar un sitio el mismo día que dio 429**. Cadencia:
@@ -33,30 +35,31 @@
    3. **Gate de barrido**: aplicarla en el código para que **solo se barra
       cuando la fórmula diga que sí** (y si no, se aplazue solo, sin gastar
       una petición en averiguarlo).
-   Hipótesis a discriminar (no asumir):
-   - **Conteo de peticiones**: ¿el umbral es por cantidad de requests en
-     ventana de tiempo? (172 detalles el 12-12, tope 5 desde el 16).
-   - **Dos capas** (medido 2026-12-16: global por IP + umbral por tenant):
-     confirmar cuál manda — mismo tenant desde 2 IPs / un solo tenant en
-     ráfaga / varios en paralelo.
-   - **Cabeceras del 429** (`Retry-After`, `X-RateLimit-*`): suelen declarar
-     ventana y límite.
-   - **Conteo vs. bytes**: ¿pesa el número de peticiones o el tamaño
-     transferido (listado chico vs. detalle de 4-5k chars)?
-   - Dato ya medido (21-12): **mix parcial 4 con 200 y 4 con 429 en la misma
-     IP y al mismo tiempo** → el umbral por tenant es al menos parte de la
-     causa.
-   - Regla de seguridad: una hipótesis a la vez, un sitio, y parar ante
-     `presupuesto agotado`. Resultado esperado: documentado en
-     `docs/SCRAPING.md`.
+    Hipótesis a discriminar (no asumir):
+    - **Conteo de peticiones**: ¿el umbral es por cantidad de requests en
+      ventana de tiempo? (172 detalles el 12-12, tope 5 desde el 16).
+    - **Dos capas** (medido 2026-12-16: global por IP + umbral por tenant):
+      confirmar cuál manda — mismo tenant desde 2 IPs / un solo tenant en
+      ráfaga / varios en paralelo.
+    - **Cabeceras del 429** (`Retry-After`, `X-RateLimit-*`): suelen declarar
+      ventana y límite.
+    - **Conteo vs. bytes**: ¿pesa el número de peticiones o el tamaño
+      transferido (listado chico vs. detalle de 4-5k chars)?
+    - Dato ya medido (21-12): **mix parcial 4 con 200 y 4 con 429 en la misma
+      IP y al mismo tiempo** → el umbral por tenant es al menos parte de la
+      causa.
+    - Regla de seguridad: una hipótesis a la vez, un sitio, y parar ante
+      `presupuesto agotado`. Resultado esperado: documentado en
+      `docs/SCRAPING.md`.
 3. **Primer barrido con rotación (cuando la IP deje de estar castigada)**:
    correr la etapa `scrape` («Procesar» o `run_full_flow.py`). Con la
    rotación solo toca **17** tenants por sesión — mirar `detalles_pedidos`
    en `pipeline etapas --json` para **ajustar el 17 con evidencia** (hoy es
    un valor inicial conservador).
-4. **Suite**: **no corrió el 21-12 porque NO se tocó código** (solo docs,
-   `.env` y corridas de datos). Base verificada **1620 passed + 2740
-   subtests** (2026-12-20). Correrla solo si se toca código.
+4. **Suite**: **corrida el 2026-12-22** tras tocar `instalacion_ia.py`
+   (2 constantes de string: release y ruta por defecto → b13605):
+   **1621 passed + 2740 subtests** en 1478 s (base anterior 1620+2740,
+   2026-12-20). Correrla solo si se toca código.
 5. **Taxonomía**: curada el 2026-12-19 (cola quedó 2.145; hoy **2.191** por
    los requisitos nuevos del 21-12 — higiene, no mueve el Paso 5). Si se
    cura de nuevo: re-analizar con `enrich requirements-source --apply`
@@ -77,13 +80,13 @@
 
 **Corpus 1.152 avisos, TODO procesado (0 sin procesar)** por la corrida
 vigente **`20261221_121149`** · **0 casos `educacion_no_confirmada`** ·
-**IA local reinstalada y operativa** (el `.env` quedó apuntando al E2B; la
-externa es por override) · **IP de Workday castigada** (sonda 21-12: 4/8 en
-429) → re-sondar antes de barrer.
+**IA local operativa con el motor b13605** (2,7× más rápido que el anterior;
+`.env` + instalador actualizados) · **IP de Workday castigada** (sonda 21-12:
+4/8 en 429) → re-sondar antes de barrer.
 
 ## Estado del corpus y del pipeline
 
-| Pieza | Estado (2026-12-21) |
+| Pieza | Estado (2026-12-21/22) |
 |---|---|
 | Avisos | **1.152** · barrido 2026-12-20 (`workday-intel`): 6 encontrados, 3 nuevos · **0 sin procesar** |
 | Análisis | **1.152 evaluados** · **3.892 requisitos** · **4 sin `codigo_canonico`** (3 `matlab` + 1 licencia B, en cola) |
@@ -99,6 +102,7 @@ externa es por override) · **IP de Workday castigada** (sonda 21-12: 4/8 en
 | Cola taxonomía | **2.191** variantes sin concepto (NO es bug) |
 | Nota de huecos críticos (035) | Tabla `job_nota_huecos` **0 filas** (bajo demanda) |
 | Evidencia | `docs/PASO5_EVIDENCIA_2026-12-21.md` · `verificar_evidencia.py` **exit 0 (98 verificaciones)** · revisión: 0 casos |
+| **Motor de inferencia** | **b13605** (nuevo por defecto 2026-12-22) · benchmark completo en `docs/IA_ENRIQUECIMIENTO.md` §Benchmark de motores |
 
 ## Scraping: estado (2026-12-21)
 
@@ -121,17 +125,27 @@ externa es por override) · **IP de Workday castigada** (sonda 21-12: 4/8 en
 
 ## IA: configuración vigente (2026-12-22)
 
-- **Local reinstalada y operativa**: modelo QAT (3,44 GiB) en
-  `D:\Models\gemma-4-E2B-it-qat-UD-Q4_K_XL` y `llama-server.exe` en
-  **`D:\llama-b11662-bin-win-vulkan-x64\llama-server.exe`** (ruta canónica
-  del instalador). El 2026-12-22 se **reubicó** el build que había quedado
-  suelto en la raíz de `D:\` (52 archivos movidos a esa carpeta) y el `.env`
-  vuelve a fijar la ruta canónica con `IA_LLAMA_SERVER`. Verificación:
-  `instalar_modelo_ia.py --check` → **exit 0** + prueba de humo (arranque,
-  `/health`, respuesta y apagado) OK.
+- **Motor por defecto = llama.cpp b13605** (decidido el 2026-12-22 tras el
+  benchmark de motores): `D:\llama-b13605-bin-win-vulkan-x64\llama-server.exe`
+  fijado en **`.env` (`IA_LLAMA_SERVER`)** y en
+  **`instalacion_ia.LLAMA_RELEASE_DEFECTO` / `LLAMA_SERVER_DEFECTO`** (el
+  instalador ahora baja `llama-b13605-bin-win-vulkan-x64.zip`, URL verificada
+  HTTP 200). **b11662 queda instalado** en
+  `D:\llama-b11662-bin-win-vulkan-x64\` por si hay que volver. Verificación:
+  tests del instalador **7 passed** + suite completa (ver §Cómo retomar 4).
+- **Modelo canónico sin cambios**: QAT (3,44 GiB) en
+  `D:\Models\gemma-4-E2B-it-qat-UD-Q4_K_XL` (mismo GGUF en todos los
+  benchmarks). El 2026-12-22 se reubicó además el build que había quedado
+  suelto en la raíz de `D:\` (52 archivos).
+- **E4B disponible para uso puntual** (bajado el 2026-12-23):
+  `D:\Models\gemma-4-E4B-it-qat-UD-Q4_K_XL\` (4,02 GB + mmproj + MTP Q4_0).
+  **No es el modelo por defecto**: medido sobre b13605, solo mejora la vía
+  (6,5/8 vs 4/8) pero va 2× más lento y peor en enr/dom → ver
+  `docs/IA_ENRIQUECIMIENTO.md` §Benchmark de motores → «Prueba corta E4B».
 - **`.env`**: `IA_PROVEEDOR=custom` · `IA_BASE_URL=http://127.0.0.1:8081/v1`
-  · `IA_MODEL=gemma4-e2b-qat` · `IA_API_KEY=local` · `NVIDIA_API_KEY=…`
-  **separada** (no pisa la local) · bloque NVIDIA `IA_*` comentado.
+  · `IA_MODEL=gemma4-e2b-qat` · `IA_API_KEY=local` · `IA_LLAMA_SERVER=` b13605
+  · `NVIDIA_API_KEY=…` **separada** (no pisa la local) · bloque NVIDIA `IA_*`
+  comentado.
 - **Regla de asignación (decidida 2026-12-21, ver
   `docs/IA_ENRIQUECIMIENTO.md` §«Asignación de tareas»)**: **local por
   defecto** (enriquecimiento masivo, dominios); **externa con API key solo
@@ -149,20 +163,38 @@ externa es por override) · **IP de Workday castigada** (sonda 21-12: 4/8 en
 1. **Workday · re-sondar y barrer con rotación** (§Cómo retomar 1 y 3).
 2. **Subobjetivo · fórmula anti-castigo** (§Cómo retomar 2): causa →
    presupuesto → gate de barrido, documentado en `docs/SCRAPING.md`.
-3. **Suite completa** solo si se toca código (base **1620 + 2740**,
-   2026-12-20).
-4. **Perfil · cerrar los 6 huecos genuinos con dato real** (sin preguntar
+3. **Perfil · cerrar los 6 huecos genuinos con dato real** (sin preguntar
    caso por caso).
-5. **P9 · punto ciego de `avisos_con_campos_sin_integrar`** (latente, 0
+4. **P9 · punto ciego de `avisos_con_campos_sin_integrar`** (latente, 0
    activos): robustez, no corrección.
-6. **El truncado de 2000 chars es sistémico**: skills y los demás campos sin
+5. **El truncado de 2000 chars es sistémico**: skills y los demás campos sin
    su `contexto_*` (salario e idioma ya lo tienen).
-7. **Dominios · 9 avisos sin dominio** (refinamiento opcional).
-8. **Postulaciones · señales huérfanas + clasificación en español**.
-9. **Regla C · matching holístico** (pendiente de implementar,
+6. **Dominios · 9 avisos sin dominio** (refinamiento opcional).
+7. **Postulaciones · señales huérfanas + clasificación en español**.
+8. **Regla C · matching holístico** (pendiente de implementar,
    `docs/PLAN_MEJORAS.md` §6.4).
 
-## Última sesión — qué se hizo y por qué (2026-12-21: Intel de punta a punta + IA local reinstalada + regla de asignación IA)
+## Última sesión — qué se hizo y por qué (2026-12-22/23: benchmark de motores → b13605 por defecto + prueba E4B)
+
+> Objetivo del usuario: comparar motores de inferencia locales contra la línea
+> base llama.cpp b11662 en el hardware real (Ryzen 3 PRO 4350G + iGPU Radeon
+> Vulkan, 16 GB, sin NVIDIA) y, con pruebas exhaustivas, quedarse con los
+> mejores. Cierre: commit **sin push**.
+
+| Se hizo | Por qué |
+|---|---|
+| **Benchmark de 8 candidatos** (1 corrida c/u, mismo GGUF canónico, mismos flags de `ia_servidor.comando_llama()`, harness `bench_motores.py` con `JOBPULSE_IA_CACHE` aislado) | Medir en el hardware real, no en papers. Solo **b13605** y el **master `e251ff1`** sobrevivieron al tamiz. |
+| **Descartados con causa medida**: KoboldCpp 1.127 (muestreo desalineado: el cliente solo manda `temperature=0.1`; dom 1/4) · Lemonade 2026.51.5 (envoltorio de b12973 sin draft MTP: 4× más lento, 0/4 dom) · Ocak 0.15.0 (falta `blk.15.attn_k_norm.weight`; detección de VRAM falla) · Imperial 0.1.0 (compilado en Vulkan sin admin, ve la iGPU, pero rechaza `gemma4`) · Magnitude (livelock Windows+Vulkan) | Ninguno externo supera a llama.cpp; cada descarte tiene su evidencia reproducible (tabla en `IA_ENRIQUECIMIENTO.md` §Benchmark de motores). |
+| **Exhaustiva: 3 corridas × 2 mejores motores** (un servidor a la vez, puertos 8083/8084, caché aislada por corrida) | Evitar el ruido de la corrida 1 (frío) y de variación entre builds. Resultado: **b13605 = 4,00/8 vía · 22,67/28 enr · 3,00/4 dom**; master empatado. Ambos **~2,7× más rápidos** que b11662 (9,6 vs 25,8 s/aviso vía; 9,3 vs 28,0 s/job enr; 7,6 vs 16,2 s/aviso dom) con calidad equivalente. |
+| **Build nativo del master (`GGML_NATIVE=ON`+LTO) → empatado con los oficiales** | El cálculo va a la iGPU y los oficiales ya eligen AVX2 al arrancar (`GGML_CPU_ALL_VARIANTS=ON`): compilar a mano no aporta. **No repetir.** |
+| **Motor por defecto cambiado a b13605** (`.env` + `instalacion_ia.py`; URL del zip verificada 200) | Decisión del usuario con la evidencia de la exhaustiva: misma calidad, 2,7× velocidad. b11662 queda en `D:\` como rollback. |
+| **Infra de builds sin Vulkan SDK ni admin** (documentada): `glslc` compilado desde shaderc + import-lib `vulkan-1.lib` generado de `System32\vulkan-1.dll` | Permite compilar llama.cpp/Imperial en esta máquina sin privilegios. Trampa: CMake espera `Vulkan_GLSLC_EXECUTABLE`. |
+| **Prueba corta del E4B** (2 corridas sobre b13605, mismos flags/harness; GGUF re-descargado a `D:\Models\gemma-4-E4B-…`) | Pedido del usuario: ¿más coherencia/exactitud con el modelo más grande y cuánto cuesta? Resultado: **vía 6,5/8 vs 4/8 (SÍ gana)**, pero **enr 17 vs 22,67** y **dom 1 vs 3**, y **2× más lento** → **no cambia el modelo por defecto** (la vía es externa obligatoria). Artefacto medido: `languages` falla igual en E2B y E4B (ref con acento vs código sin acento) → no cuenta. |
+| **Docs**: nueva sección §Benchmark de motores en `IA_ENRIQUECIMIENTO.md` (tablas + trampas de arranque + prueba E4B) y reescritura de este ESTADO | Los porqués medidos viven en el doc de IA; este archivo queda como estado vivo. |
+| **Suite completa corrida** (se tocó `instalacion_ia.py`): **1621 passed + 2740 subtests** en 1478 s (+ `test_instalacion_ia.py` 7 passed) | Regla: suite solo al tocar código; acá se tocaron 2 constantes de string. |
+| **Commit SIN push** | Regla del proyecto: no pushear sin confirmación del usuario. |
+
+## Sesión anterior — qué se hizo y por qué (2026-12-21: Intel de punta a punta + IA local reinstalada + regla de asignación IA)
 
 > Objetivo del usuario: avanzar **sin barrido completo** (la IP de Workday
 > estaba castigada) y cambiar el enriquecimiento a la **IA local**. Cierre:
@@ -171,7 +203,7 @@ externa es por override) · **IP de Workday castigada** (sonda 21-12: 4/8 en
 | Se hizo | Por qué |
 |---|---|
 | **Procesados los 3 avisos Intel de punta a punta** (punto 1 del ESTADO anterior): `analisis` 3/3 → `ia` → re-análisis (6 avisos) → `requirements-source` (1.971 reqs) → backfill (4 sin código, conocido) → dominios (31 guardados) → **Paso 5 corrida `20261221_121149`** → `via` (0 casos) → evidencia **exit 0** | Era el pendiente caliente. Estados: `JR0290000` y `JR0289754` → `revisar_a_mano/educacion_no_cumple` (hueco, no bloqueo); `JR0289558` → `fuera_de_area`. |
-| **Reinstalada la IA local** con el instalador idempotente (modelo 3,44 GiB + llama.cpp Vulkan) | La máquina ya NO la tenía (`D:\Models` no existía; el `.env` apuntaba a NVIDIA). Trampa: el zip extrajo `llama-server.exe` en `D:\` raíz → `IA_LLAMA_SERVER=D:\llama-server.exe` (**corregido el 2026-12-22**: build reubicado en `D:\llama-b11662-bin-win-vulkan-x64\`, ver §IA vigente). |
+| **Reinstalada la IA local** con el instalador idempotente (modelo 3,44 GiB + llama.cpp Vulkan) | La máquina ya NO la tenía (`D:\Models` no existía; el `.env` apuntaba a NVIDIA). Trampa: el zip extrajo `llama-server.exe` en `D:\` raíz → corregido el 2026-12-22 (build reubicado). |
 | **`.env` cambiado a IA local** (`custom`/`8081`/`gemma4-e2b-qat`; bloque NVIDIA comentado; **`NVIDIA_API_KEY` separada** de `IA_API_KEY`) | Pedido del usuario. La key de NVIDIA en `IA_API_KEY` habría pisado la config local (la resolución es `env específico > IA_API_KEY`). |
 | **Pase completo local del corpus** (47 min): 64 enriquecidos, **713 estancados**, skills 1.151/1.152 | El cambio de modelo/base URL invalida la **huella de reglas** → todo se reintenta (documentado). Los 3 Intel quedaron perfectos (San José, hybrid, skills, idioma con nivel). |
 | **Regla de asignación IA documentada** en `IA_ENRIQUECIMIENTO.md` + `PIPELINE.md` + `AGENTS.md` | Decisión del usuario: **local por defecto; externa para razonamiento más avanzado; el mismo problema puede ir por una u otra** (escalar solo con medición). Ejemplo: «or equivalent» → externo. |
@@ -181,26 +213,35 @@ externa es por override) · **IP de Workday castigada** (sonda 21-12: 4/8 en
 | **Suite NO corrida** (no se tocó código) | La verificación del repo es la suite, pero solo aplica a cambios de código. |
 | **Commit + push** | Cierre de sesión pedido por el usuario. |
 
-## Sesión anterior — qué se hizo y por qué (2026-12-20: rotación de Workday + 3 avisos Intel sin procesar)
-
-| Se hizo | Por qué |
-|---|---|
-| **Rotación de Workday** (ventana 3 días + tope 17/barrido + estados `aplazado_*` + env) — con 17 tests | El barrido del 12-12 golpeó la IP con 176 detalles → castigo de 6+ días. Con rotación, 51 tenants se reparten en ~3 sesiones. |
-| **`ultima_ejecucion_sitio` + `ResultadoSitio.detalles_pedidos` + `resumen.aplazados`** | La medición que falta para ajustar el 17 con evidencia. |
-| **Sonda 9/9 en 200 + barrido `workday-intel`** (6 encontrados, 3 nuevos = los Intel) | IP enfriada tras 6 días; confirmó que los tenants «en error» no están rotos: era la IP. |
-
 ## Qué NO rehacer (ya está completo)
 
+- **El benchmark de motores (2026-12-22)**: **b13605 es el motor por defecto**
+  (`.env` + `instalacion_ia`); la exhaustiva (3 corridas × 2 motores) cerró la
+  pregunta. **No re-descargar ni re-medir** los motores candidatos, **no
+  re-compilar el master** (empata: el cálculo va a la iGPU) y **no re-abrir
+  Magnitude/Ocak/Imperial/Lemonade/KoboldCpp** (cada uno descartado con causa
+  medida). Tablas y trampas: `docs/IA_ENRIQUECIMIENTO.md` §Benchmark de
+  motores. b11662 queda en `D:\` solo como rollback.
+- **La prueba corta del E4B (2026-12-23)**: **no cambiar el modelo por
+  defecto** — el E4B solo mejora la vía (6,5/8 vs 4/8) y esa tarea es
+  **externa obligatoria**; va 2× más lento y peor en enr/dom. **No re-medir
+  ni re-descargar** el E4B (ya está en `D:\Models\gemma-4-E4B-…`, para uso
+  puntual con el mismo `llama-server.exe`). El fallo de `languages` en el
+  harness es **artefacto de la ref** (afecta igual a E2B y E4B): no «arreglar»
+  el modelo por eso. Detalle: `IA_ENRIQUECIMIENTO.md` §«Prueba corta E4B».
+- **El benchmark de modelos locales (2026-12-15)**: **el E2B canónico sigue
+  ganando; no cambiar el modelo por defecto** ni re-descargar los GGUFs de
+  `D:\Models\bench_ia`.
 - **La rotación de Workday (2026-12-20)**: `_aplicar_rotacion`, ventana 3
   días, tope 17, `ultima_ejecucion_sitio` y `detalles_pedidos` están
   implementados con tests y documentados. **No revertir**. **No subir el 17
   para «acabar más rápido»** (eso vuelve a disparar el 429): ajustarlo solo
   con `detalles_pedidos` medido en `pipeline_etapa`.
-- **La IA local reinstalada (2026-12-21; ruta corregida 2026-12-22)**:
-  modelo QAT en `D:\Models\…` y `llama-server.exe` en
-  `D:\llama-b11662-bin-win-vulkan-x64\llama-server.exe` (vía
-  `IA_LLAMA_SERVER` en `.env`). **No volver a descargar** ni extraer en la
-  raíz de `D:\`; `--check` da exit 0.
+- **La IA local reinstalada (2026-12-21; rutas actualizadas 2026-12-22)**:
+  modelo QAT en `D:\Models\…` y `llama-server.exe` de **b13605** en
+  `D:\llama-b13605-bin-win-vulkan-x64\` (vía `IA_LLAMA_SERVER` en `.env`).
+  **No volver a descargar** ni extraer en la raíz de `D:\`; el instalador ya
+  apunta a b13605.
 - **El `.env` queda en IA LOCAL (2026-12-21)**: `custom`/`8081`/`gemma4-e2b-qat`.
   **No revertir a NVIDIA para el enriquecimiento**: la externa entra **por
   override** (`--proveedor`) y solo para tareas donde el local se queda
@@ -220,9 +261,6 @@ externa es por override) · **IP de Workday castigada** (sonda 21-12: 4/8 en
   **No reintentar Workday el mismo día** de un 429.
 - **El plan de mejores puestos (2026-12-16)**: restaurado. **No borrar**
   `docs/PLAN_MEJORES_PUESTOS.md`.
-- **El benchmark de modelos locales (2026-12-15)**: **el E2B canónico sigue
-  ganando; no cambiar el modelo por defecto** ni re-descargar los GGUFs de
-  `D:\Models\bench_ia`.
 - **Los 3 arreglos del barrido (2026-12-14)**: reapertura CDP + reintento
   único, pasada de recuperación, omisión del detalle de Workday. **No
   revertir** ni reintentar 429.
@@ -246,7 +284,7 @@ externa es por override) · **IP de Workday castigada** (sonda 21-12: 4/8 en
 - **La regla del salario de relleno (2026-12-10)**:
   `salario.es_salario_de_relleno`. **`$1` no es un dato.**
 - **La regla C, capas 1-3 (2026-12-08)**: implementadas y medidas. **La capa
-  holística sigue pendiente** (§Pendientes 9).
+  holística sigue pendiente** (§Pendientes 8).
 - **Los embeddings NO se reinstalan** (2026-12-06): mapa de dominios, no juez.
 - **Las firmas educativas** (24 en la BD; hoja canónica con 42): si un
   `clean_run.py SI` borra `job_match_decision`, restaurar con

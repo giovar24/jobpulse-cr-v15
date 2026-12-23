@@ -40,11 +40,11 @@ REPO_MODELO = "unsloth/gemma-4-E2B-it-qat-GGUF"  # Unsloth: fuente de confianza
 
 LLAMA_RELEASE_DEFECTO = (
     "https://github.com/ggml-org/llama.cpp/releases/download/"
-    "b11662/llama-b11662-bin-win-vulkan-x64.zip"
+    "b13605/llama-b13605-bin-win-vulkan-x64.zip"
 )
 
 MODELO_DIR_DEFECTO = r"D:\Models\gemma-4-E2B-it-qat-UD-Q4_K_XL"
-LLAMA_SERVER_DEFECTO = r"D:\llama-b11662-bin-win-vulkan-x64\llama-server.exe"
+LLAMA_SERVER_DEFECTO = r"D:\llama-b13605-bin-win-vulkan-x64\llama-server.exe"
 
 # Margen de disco extra sobre el peso de los archivos (zip temporal + extracto).
 MARGEN_DISCO_LLAMA = 2 * 1024**3  # 2 GB

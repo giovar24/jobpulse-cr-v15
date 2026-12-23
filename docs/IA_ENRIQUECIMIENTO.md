@@ -658,6 +658,109 @@ enriquecimiento y 4 de dominios.
   repo): LFM3-1.7B 1,10 GB · MiniCPM5-2B 1,56 GB · LFM2.5-2.6B 1,67 GB ·
   Nanbeige4.2-3B 2,57 GB · Nemotron-3-Nano-4B 2,84 GB · K2-Horizon 3,16 GB.
 
+## Benchmark de motores de inferencia (2026-12-22) — **b13605 gana en velocidad**
+
+Mismo método que el benchmark de modelos (BD solo lectura, `JOBPULSE_IA_CACHE`
+aislado antes de importar `ia_api`, 3 tareas, harness `bench_motores.py`), pero
+**mismo modelo canónico en todos los motores** (`gemma-4-E2B-it-qat-UD-Q4_K_XL`,
+mismos flags canónicos de `ia_servidor.comando_llama()`: MTP draft, flash-attn,
+KV q8_0, ctx 8192). La pregunta era si **otro motor** mejora rendimiento o
+calidad sobre la línea base **llama.cpp b11662**.
+
+### Tamiz (1 corrida por candidato)
+
+| Motor | vía | s/aviso | enr | s/job | dom | s/aviso | Veredicto |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **llama.cpp b13605** | **4/8** | 12,9 | 22/28 | 13,3 | 3/4 | 9,2 | **líder** |
+| llama.cpp master `e251ff1` (native+LTO) | 3/8 | 12,5 | 21/28 | 13,4 | 3/4 | 8,9 | empate con el líder |
+| llama.cpp b11662 (línea base) | 3/8 | 25,8 | 23/28 | 28,0 | 3/4 | 16,2 | referencia |
+| KoboldCpp 1.127 | 3/8 | 15,8 | 25/28 | 15,9 | 1/4 | 11,0 | descartado (muestreo desalineado + dom peor) |
+| Lemonade 2026.51.5 | 6/8 | 48,9 | 18/28 | 152,8 | 0/4 | 69,8 | descartado (lento; enr/dom peores) |
+| Ocak 0.15.0 | — | — | — | — | — | — | descartado (`gemma4` incompleto: falta `blk.15.attn_k_norm`) |
+| Imperial 0.1.0 | — | — | — | — | — | — | descartado (sin `gemma4`: solo llama/qwen/gemma2-3/phi3) |
+| Magnitude | — | — | — | — | — | — | descartado (livelock Windows+Vulkan) |
+
+### Exhaustiva (3 corridas por motor, los 2 mejores)
+
+| Motor | vía (rango) | s/aviso | enr (rango) | s/job | dom | s/aviso |
+|---|---:|---:|---:|---:|---:|---:|
+| llama.cpp b13605 | **4,00/8** (4-4-4) | 9,6 ±1,0 | **22,67/28** (22-23) | 9,3 ±2,2 | 3,00/4 | 7,6 ±0,9 |
+| llama.cpp master `e251ff1` | 4,00/8 (3-5-4) | 9,7 ±1,0 | 22,00/28 (21-23) | 9,4 ±2,3 | 3,00/4 | 7,8 ±0,8 |
+| b11662 (base, del 15-12) | 3/8 | 25,8 | 23/28 | 28,0 | 3/4 | 16,2 |
+
+### Conclusiones (medidas)
+
+1. **El ganador es la velocidad, no la calidad**: b13605 y el master van
+   **~2,7× más rápido** que b11662 en las tres tareas (9,6 vs 25,8 · 9,3 vs
+   28,0 · 7,6 vs 16,2) con calidad equivalente (vía 4,00 vs 3; enr 22,7 vs 23;
+   dom 3 vs 3 — todas dentro del ruido).
+2. **b13605 y el master compilado empatan**: media idéntica en vía y dom y
+   rangos solapados en enr. El build propio con `GGML_NATIVE=ON`+LTO **no
+   aporta**: el cálculo va a la iGPU y los oficiales ya eligen AVX2 al arrancar
+   (`GGML_CPU_ALL_VARIANTS=ON`).
+3. **Ningún motor externo supera a llama.cpp**: KoboldCpp no expone
+   `top_p/top_k/min_p` por CLI (el cliente solo manda `temperature=0.1` →
+   corre con sus defaults) y peorea en dominios; Lemonade (envoltorio de
+   b12973) va 4× más lento y reserva `--model-draft` (sin MTP).
+4. **Cambio aplicado**: el motor por defecto pasó a **b13605**
+   (`instalacion_ia.LLAMA_RELEASE_DEFECTO`/`LLAMA_SERVER_DEFECTO` + `IA_LLAMA_SERVER`
+   en `.env`); b11662 queda instalado en `D:\` por si hay que volver.
+
+### Prueba corta: E4B sobre b13605 (2026-12-23) — **solo compra razonamiento**
+
+El usuario preguntó si el modelo más grande (E4B, 4,02 GB) da **más
+coherencia/exactitud y cuánto cuesta de tiempo**. Descargado de nuevo
+(`unsloth/gemma-4-E4B-it-qat-GGUF`: `UD-Q4_K_XL` + `mmproj-BF16` +
+`MTP/mtp-…-Q4_0`, en `D:\Models\gemma-4-E4B-it-qat-UD-Q4_K_XL\`) y medido
+con el **mismo motor b13605, mismos flags canónicos y mismo harness**
+(2 corridas; el E2B de referencia es la media de 3 de la exhaustiva):
+
+| Tarea | E2B (b13605) | E4B (b13605) | ¿Gana el E4B? |
+|---|---:|---:|---|
+| **Vía** (8 casos) | 4,00/8 · 9,6 s/aviso | **6,5/8** (7 y 6) · 20,5–24,5 s | **SÍ: +63 % aciertos** |
+| **Enriquecimiento** (28 campos) | **22,67/28** · 9,3 s/job | 17/28 · 21,5–34,1 s/job | No |
+| **Dominios** (4 avisos) | **3,00/4** · 7,6 s/aviso | 1/4 · 12,3–16,7 s/aviso | No (muestra chica) |
+
+- **El coste es ~2× el tiempo** en las tres tareas → el E4B en b13605 cuesta
+  **lo mismo que costaba el E2B en b11662** (20,5 vs 25,8 · 21,5 vs 28,0 ·
+  12,3 vs 16,2): el speedup del motor nuevo se lo come el modelo más grande.
+- **Desglose del enr (dos fallos son de la referencia, no del modelo)**:
+  `languages` da **0/4 para E2B y E4B por igual** (la ref guarda la clave
+  `inglés` **con acento** y el código devuelve `ingles`; y `español: nativo`
+  devuelve `None` en ambos) y `city` falla igual en los dos (`El Tejar` vs
+  `El Guarco`). **No cuentan**: la diferencia real del E4B es `skills`
+  **0/4 vs 3,3/4** (listas más verbosas que no casan con la ref) y `work_mode`
+  **2/4 vs 3,7/4** (a veces omite el campo).
+- **Vía**: coherente con lo histórico (15-12: E4B 6/8 vs E2B 3/8; 03-12:
+  E4B 16/18 vs E2B 12/18). Error estable del E4B: positivo falso en
+  `linkedin-4492766023`.
+- **Veredicto: NO cambiar el modelo por defecto.** El E4B solo mejora la
+  **vía**, que en este proyecto es **externo obligatorio** (NVIDIA 18/18);
+  enriquecimiento y dominios (el grueso del pase masivo) van **mejor y al
+  doble de velocidad** con el E2B. El E4B queda en `D:\Models` por si se
+  quiere usar puntualmente para razonamiento (arranca con el mismo
+  `llama-server.exe` cambiando `-m`/`--model-draft`/`--alias`).
+- Trampa medida al servirlo desde PowerShell: `Start-Process` (PS 5.1) se
+  come las comillas internas de `--chat-template-kwargs '{"enable_thinking":false}'`
+  → usar la env **`LLAMA_ARG_CHAT_TEMPLATE_KWARGS`** (la app no tiene este
+  problema: `comando_llama()` pasa la lista por Python).
+
+### Trampas del arranque de motores (medidas, no repetir)
+
+- **`glslc` sin Vulkan SDK ni admin**: se compila `shaderc` desde fuente
+  (target **`glslc_exe`**, no `glslc` que es la librería) y el import-lib de
+  Vulkan se genera con `dumpbin /exports` + `lib /def` (llama.cpp **sí**
+  linkea `vulkan-1.lib`; Imperial solo hace `find_package`).
+- **Imperial**: la CLI usa subcomandos (`imperial serve <model>`), no
+  `--serve`; y rechaza `gemma4` (confirmado en su web: solo llama, qwen2/3,
+  qwen2moe/3moe, olmoe, gemma2, gemma3, phi3).
+- **La corrida 1 de cada motor es más lenta** (shaders y página en frío):
+  comparar siempre corridas ≥2, o promediar 3.
+- **Un motor que responde distinto no es más lento "per se"**: los tokens de
+  salida cambian entre builds (en la primera medición del master la calidad
+  varió un 10 % sin cambio de velocidad) → por eso la exhaustiva son 3
+  corridas.
+
 ## Depuración (guía rápida)
 
 | Síntoma | Causa | Solución |
