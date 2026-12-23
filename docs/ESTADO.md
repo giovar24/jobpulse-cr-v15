@@ -3,11 +3,12 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-23 (prueba de 2 MoE pequeños: Ling-3.0-tiny y LFM2.5-8B-A1B →
-> ninguno compensa: más lentos que el E2B y peores en enr/dom; E2B sigue
-> siendo el modelo por defecto)**. Antes 2026-12-22/23: benchmark de motores
-> → **b13605** motor por defecto (~2,7× más rápido) + prueba E4B (solo mejora
-> la vía, 2× más lento → no cambia; integrado en el instalador).
+> **2026-12-23 (búsqueda de mejora sobre el E2B: 2 MoE pequeños + Qwen3.5-9B
+> + Gemma-4-12B → NINGUNO supera al E2B; el12B es inviable por VRAM; gran
+> limpieza: borrados motores/modelos que ya no se usan)**. Antes
+> 2026-12-22/23: benchmark de motores → **b13605** motor por defecto (~2,7×
+> más rápido) + prueba E4B (solo mejora la vía, 2× más lento → no cambia;
+> integrado en el instalador).
 
 ## Cómo retomar (próxima sesión)
 
@@ -59,8 +60,8 @@
    un valor inicial conservador).
 4. **Suite**: **base verificada 2026-12-23: 1625 passed + 2740 subtests**
    (794 s; se tocó `instalacion_ia.py` para b13605 + E4B). **No se corrió
-   hoy** (2026-12-23 tarde: solo docs y descarga de modelos, sin tocar
-   código). Correrla solo si se toca código.
+   en esta sesión** (solo docs + descargas, sin tocar código). Correrla solo
+   si se toca código.
 5. **Taxonomía**: curada el 2026-12-19 (cola quedó 2.145; hoy **2.191** por
    los requisitos nuevos del 21-12 — higiene, no mueve el Paso 5). Si se
    cura de nuevo: re-analizar con `enrich requirements-source --apply`
@@ -81,9 +82,9 @@
 
 **Corpus 1.152 avisos, TODO procesado (0 sin procesar)** por la corrida
 vigente **`20261221_121149`** · **0 casos `educacion_no_confirmada`** ·
-**IA local operativa con el motor b13605 y el modelo E2B canónico** (los dos
-MoE recientes probados hoy quedaron descartados con medida) · **IP de Workday
-castigada** (sonda 21-12: 4/8 en 429) → re-sondar antes de barrer.
+**IA local operativa con motor b13605 + modelo E2B canónico** (4 candidatos
+de mejora probados hoy: ninguno lo supera) · **IP de Workday castigada**
+(sonda 21-12: 4/8 en 429) → re-sondar antes de barrer.
 
 ## Estado del corpus y del pipeline
 
@@ -104,7 +105,7 @@ castigada** (sonda 21-12: 4/8 en 429) → re-sondar antes de barrer.
 | Nota de huecos críticos (035) | Tabla `job_nota_huecos` **0 filas** (bajo demanda) |
 | Evidencia | `docs/PASO5_EVIDENCIA_2026-12-21.md` · `verificar_evidencia.py` **exit 0 (98 verificaciones)** · revisión: 0 casos |
 | **Motor de inferencia** | **b13605** (por defecto desde 2026-12-22) · benchmark completo en `docs/IA_ENRIQUECIMIENTO.md` §Benchmark de motores |
-| **Modelos candidatos** | E2B canónico (por defecto) · E4B (`--modelo e4b`) · **Ling-3.0-tiny y LFM2.5-8B-A1B descartados hoy** (10,5 GB en `D:\Models`, ver §Qué NO rehacer) |
+| **Modelos en `D:\Models`** | **E2B canónico** (por defecto) · E4B (`--modelo e4b`) · **gemma-4-12B** (6,98 GB, **inviable aquí**: sin VRAM) · resto borrados hoy |
 
 ## Scraping: estado (2026-12-21)
 
@@ -130,22 +131,20 @@ castigada** (sonda 21-12: 4/8 en 429) → re-sondar antes de barrer.
 - **Motor por defecto = llama.cpp b13605** (decidido el 2026-12-22 tras el
   benchmark de motores): `D:\llama-b13605-bin-win-vulkan-x64\llama-server.exe`
   fijado en **`.env` (`IA_LLAMA_SERVER`)** y en
-  **`instalacion_ia.LLAMA_RELEASE_DEFECTO` / `LLAMA_SERVER_DEFECTO`** (el
-  instalador baja `llama-b13605-bin-win-vulkan-x64.zip`, URL verificada
-  HTTP 200). **b11662 queda instalado** en
-  `D:\llama-b11662-bin-win-vulkan-x64\` por si hay que volver.
-- **Modelo canónico sin cambios**: QAT (3,44 GiB) en
-  `D:\Models\gemma-4-E2B-it-qat-UD-Q4_K_XL` (mismo GGUF en todos los
-  benchmarks).
-- **E4B integrado en el instalador** (2026-12-23):
-  `python instalar_modelo_ia.py --modelo e4b [--check|--solo-modelo]` lo
-  descarga (4,02 GB + mmproj + MTP, SHA256 fijados) a
-  `D:\Models\gemma-4-E4B-it-qat-UD-Q4_K_XL\`. **No es el modelo por
-  defecto**: solo mejora la vía (6,5/8 vs 4/8) pero va 2× más lento y peor
-  en enr/dom → `docs/IA_ENRIQUECIMIENTO.md` §«Prueba corta E4B».
-- **Dos MoE pequeños descartados** (2026-12-23, ver §Qué NO rehacer):
-  Ling-3.0-tiny Q4_K_XL y LFM2.5-8B-A1B Q4_K_M quedaron en
-  `D:\Models\` (10,5 GB) — **no integrados en el instalador** (no superaron).
+  **`instalacion_ia.LLAMA_RELEASE_DEFECTO` / `LLAMA_SERVER_DEFECTO`**.
+  **b11662 YA NO EXISTE** (borrado en la limpieza del 23-12): el rollback
+  sería re-descargarlo desde GitHub releases.
+- **Modelo canónico = E2B QAT (3,44 GiB)** en
+  `D:\Models\gemma-4-E2B-it-qat-UD-Q4_K_XL` — **confirmado otra vez el
+  23-12: 4 candidatos de mejora lo superaron en 0 de 3 tareas**.
+- **E4B integrado en el instalador**: `instalar_modelo_ia.py --modelo e4b`
+  (SHA256 fijados) → `D:\Models\gemma-4-E4B-it-qat-UD-Q4_K_XL\`. Solo
+  mejora la vía (6,5/8 vs 4/8), 2× más lento → no es el por defecto.
+- **gemma-4-12B QAT q4_0 (6,98 GB)**: descargado como parámetro de
+  referencia, **INViable en esta máquina** (medido: `ErrorOutOfDeviceMemory`
+  con `--gpu-layers` 24/16/12/8; la iGPU de 7,7 GB no lo admite ni
+  parcialmente). Para usarlo haría falta otra GPU. Detalle:
+  `IA_ENRIQUECIMIENTO.md` §«Candidatos de calidad».
 - **`.env`**: `IA_PROVEEDOR=custom` · `IA_BASE_URL=http://127.0.0.1:8081/v1`
   · `IA_MODEL=gemma4-e2b-qat` · `IA_API_KEY=local` · `IA_LLAMA_SERVER=` b13605
   · `NVIDIA_API_KEY=…` **separada** (no pisa la local) · bloque NVIDIA `IA_*`
@@ -159,8 +158,7 @@ castigada** (sonda 21-12: 4/8 en 429) → re-sondar antes de barrer.
 - **Vía alternativa = externo obligatorio** (E2B 12/18 vs 18/18): hoy se usa
   **NVIDIA nemotron** (`run_via_alternativa.py --proveedor nvidia --modelo
   nvidia/nemotron-3.5-super-vl-120b-a12b --confirmar-externo`); **Gemini sin
-  cuota desde 2026-12-21**. En la corrida del 21-12 no hizo falta: **0 casos
-  abiertos**.
+  cuota desde 2026-12-21**.
 
 ## Pendientes en orden
 
@@ -178,24 +176,22 @@ castigada** (sonda 21-12: 4/8 en 429) → re-sondar antes de barrer.
 8. **Regla C · matching holístico** (pendiente de implementar,
    `docs/PLAN_MEJORAS.md` §6.4).
 
-## Última sesión — qué se hizo y por qué (2026-12-23: prueba de 2 MoE pequeños)
+## Última sesión — qué se hizo y por qué (2026-12-23: búsqueda de mejora sobre el E2B + gran limpieza)
 
-> Objetivo del usuario: probar **Ling 3 Tiny** (su versión más reciente) y
-> **LFM2.5 8B A1B** —dos modelos **MoE** (la hipótesis: activar ~1B de
-> parámetros por token debería hacerlos mucho más rápidos)— y revisar si hay
-> otros modelos pequeños/más recientes que valgan la pena. Cierre: commit +
-> push.
+> Objetivo del usuario: encontrar un modelo **igual o mejor que el E2B en
+> calidad** («los Gemma 4 son el parámetro»), primero con 2 MoE pequeños
+> (Ling-3.0-tiny, LFM2.5-8B-A1B) y luego con los candidatos densos más
+> capaces que caben (Qwen3.5-9B, Gemma-4-12B). Cierre: commit + push.
 
 | Se hizo | Por qué |
 |---|---|
-| **Investigación en Hugging Face** (API: `InclusionAI`/`LiquidAI`/`unsloth`, búsquedas por nombre) | Verificar **versiones reales**: en Ling **no hay tiny en 3.1/3.2** (solo flash/air de 124B) → `Ling-3.0-tiny` es la última pequeña; `LiquidAI/LFM2.5-8B-A1B-GGUF` es el oficial. Otros candidatos pequeños revisados **no caben** (Inkling-2-Mini 16,8 GB; flint-v1.1, Qwen3.8-Flash-Next, Muse-Glimmer-1.5-30B grandes). |
-| **Descargados 2 GGUF Q4** (`bloomer010/Ling-3.0-tiny-GGUF` Q4_K_XL **5,34 GB**; `LiquidAI/LFM2.5-8B-A1B-GGUF` Q4_K_M **5,16 GB**) a `D:\Models\` | Pedido del usuario («ambos en Q4»). Arquitectura del Ling `BailingMoeV3` → **soportada** por b13605 (verificada en el fuente). |
-| **Prueba con metodología 15-12**: motor b13605, flags canónicos, harness `bench_motores.py`, **2 corridas c/u** (puertos 8087/8088, caché aislada por corrida) | Medir en el mismo banco que E2B/E4B para poder comparar. |
-| **Resultado: Ling 4,5/8 vía · 16/28 enr · 0/4 dom a 33,9 s/aviso · 42,1 s/job** (vs E2B 4,0 · 22,67 · 3,0 a 9,6 s · 9,3 s) | Peor en enr/dom y **2,6-4,5× más lento** que el E2B: la velocidad MoE no aparece. Solo en vía queda apenas por encima (4,5 vs 4,0). |
-| **Resultado: LFM2.5-8B-A1B 2,5/8 vía · 5/28 enr · 0/4 dom con vacíos a 82,8 s/aviso · 178,2 s/job** (≈19× más lento que E2B) | Desastroso: emite **~25.400 tokens de salida** por corrida (vs ~1.800 del Ling) → verbosidad/bucle; los «8B con 1B activos» no se traducen en velocidad ni calidad. **Descartado.** |
-| **Veredicto: NO cambia el modelo por defecto** (sigue E2B; E4B como opción) | Ninguno de los dos compensa. Tabla completa en `docs/IA_ENRIQUECIMIENTO.md` §«Prueba corta: dos MoE pequeños». |
-| **Docs**: nueva sección en `IA_ENRIQUECIMIENTO.md` + reescritura de este ESTADO | Los porqués medidos viven en el doc de IA. |
-| **Suite NO corrida** (no se tocó código: solo docs + descarga de modelos) | La verificación del repo es la suite, pero solo aplica a cambios de código. |
+| **Investigación en HF** (API por autor/búsqueda; tamaños por HEAD) | Verificar versiones reales: Ling **no tiene tiny en 3.1/3.2** (solo 124B) → `3.0-tiny` es la última; el GGUF oficial del LFM2.5-8B-A1B existe; de los demás pequeños (Inkling-2-Mini 16,8 GB, flint, Qwen3.8-Flash, Muse-Glimmer) **ninguno cabía**. |
+| **Prueba de 2 MoE** (Q4, b13605, 2 corridas c/u, harness 15-12): **Ling 4,5/8 vía · 16/28 enr · 0/4 dom** (2,6-4,5× más lento que E2B) · **LFM2.5-8B-A1B 2,5/8 · 5/28 · 0/4 con vacíos** (~19× más lento, ~25.400 tokens de salida) | La hipótesis MoE (1B activos = rápido) **no se materializó** en este hardware. Ambos peores que E2B y más lentos → descartados. |
+| **Prueba de calidad**: **Qwen3.5-9B Q4** → **2/8 vía · 18/28 enr · 0/4 dom** (3,7-9× más lento) | Peor que E2B en las 3 tareas → **descartado y borrado** (regla: «igual o mejor → conservar»). |
+| **Gemma-4-12B QAT q4_0 (6,98 GB): INViable** — `ErrorOutOfDeviceMemory` con `--gpu-layers` 24/16/12/8 (incluso para un buffer de 178 KB) pese a 11,4 GB de RAM libres | El tope es de **VRAM**, no de RAM: la iGPU de 7,7 GB compartidos no admite el modelo ni parcialmente. Medido y **suspendido a pedido del usuario**. Trampa: el health check dio falso positivo y unas corridas corrieron contra un servidor muerto → su `0/28` es artefacto, no calidad. GGUF conservado (regla Gemma 4). |
+| **Gran limpieza (~13 GB)**: borrados Ling + LFM + Qwen3.5-9B · motores b11662, Ocak, KoboldCpp, **Lemonade (¡con proceso vivo!)**, Magnitude, fuente+build del master, shaderc, scripts/logs de Imperial | Pedido del usuario: «elimina los motores/modelos que no usaremos; conserva solo los Gemma 4». **Queda UN motor** (b13605) y **3 Gemma 4** (E2B · E4B · 12B). |
+| **Docs**: §Candidatos de calidad + §MoE en `IA_ENRIQUECIMIENTO.md` + reescritura de este ESTADO | Los porqués medidos viven en el doc de IA. |
+| **Suite NO corrida** (no se tocó código) | La verificación del repo es la suite, pero solo aplica a cambios de código. |
 
 ## Sesión anterior — qué se hizo y por qué (2026-12-22/23: benchmark de motores → b13605 + prueba E4B)
 
@@ -207,109 +203,77 @@ castigada** (sonda 21-12: 4/8 en 429) → re-sondar antes de barrer.
 | Se hizo | Por qué |
 |---|---|
 | **Benchmark de 8 candidatos** (1 corrida c/u, mismo GGUF canónico, mismos flags de `ia_servidor.comando_llama()`, harness `bench_motores.py` con `JOBPULSE_IA_CACHE` aislado) | Medir en el hardware real, no en papers. Solo **b13605** y el **master `e251ff1`** sobrevivieron al tamiz. |
-| **Descartados con causa medida**: KoboldCpp 1.127 (muestreo desalineado: el cliente solo manda `temperature=0.1`; dom 1/4) · Lemonade 2026.51.5 (envoltorio de b12973 sin draft MTP: 4× más lento, 0/4 dom) · Ocak 0.15.0 (falta `blk.15.attn_k_norm.weight`; detección de VRAM falla) · Imperial 0.1.0 (compilado en Vulkan sin admin, ve la iGPU, pero rechaza `gemma4`) · Magnitude (livelock Windows+Vulkan) | Ninguno externo supera a llama.cpp; cada descarte tiene su evidencia reproducible (tabla en `IA_ENRIQUECIMIENTO.md` §Benchmark de motores). |
-| **Exhaustiva: 3 corridas × 2 mejores motores** (un servidor a la vez, puertos 8083/8084, caché aislada por corrida) | Evitar el ruido de la corrida 1 (frío) y de variación entre builds. Resultado: **b13605 = 4,00/8 vía · 22,67/28 enr · 3,00/4 dom**; master empatado. Ambos **~2,7× más rápidos** que b11662 (9,6 vs 25,8 s/aviso vía; 9,3 vs 28,0 s/job enr; 7,6 vs 16,2 s/aviso dom) con calidad equivalente. |
-| **Build nativo del master (`GGML_NATIVE=ON`+LTO) → empatado con los oficiales** | El cálculo va a la iGPU y los oficiales ya eligen AVX2 al arrancar (`GGML_CPU_ALL_VARIANTS=ON`): compilar a mano no aporta. **No repetir.** |
-| **Motor por defecto cambiado a b13605** (`.env` + `instalacion_ia.py`; URL del zip verificada 200) | Decisión del usuario con la evidencia de la exhaustiva: misma calidad, 2,7× velocidad. b11662 queda en `D:\` como rollback. |
-| **Infra de builds sin Vulkan SDK ni admin** (documentada): `glslc` compilado desde shaderc + import-lib `vulkan-1.lib` generado de `System32\vulkan-1.dll` | Permite compilar llama.cpp/Imperial en esta máquina sin privilegios. Trampa: CMake espera `Vulkan_GLSLC_EXECUTABLE`. |
-| **Prueba corta del E4B** (2 corridas sobre b13605, mismos flags/harness; GGUF a `D:\Models\gemma-4-E4B-…`) | Pedido del usuario: ¿más coherencia/exactitud con el modelo más grande y cuánto cuesta? Resultado: **vía 6,5/8 vs 4/8 (SÍ gana)**, pero **enr 17 vs 22,67** y **dom 1 vs 3**, y **2× más lento** → **no cambia el modelo por defecto** (la vía es externa obligatoria). Artefacto medido: `languages` falla igual en E2B y E4B (ref con acento vs código sin acento) → no cuenta. |
-| **E4B integrado en el instalador** (`--modelo e4b` + `--check`, SHA256 fijados, env `IA_MODEL_DIR_E4B`, 4 tests nuevos) + **links de fuentes** (Unsloth y llama.cpp) | Pedido del usuario: que sirva para instalar modelos cuando haga falta. Verificado: `--check --modelo e4b` → exit 0 con integridad SHA256 completa. |
-| **Suite completa corrida** (se tocó `instalacion_ia.py`): **1625 passed + 2740 subtests** en 794 s | Regla: suite solo al tocar código. |
+| **Descartados con causa medida**: KoboldCpp 1.127 (muestreo desalineado: el cliente solo manda `temperature=0.1`; dom 1/4) · Lemonade 2026.51.5 (envoltorio de b12973 sin draft MTP: 4× más lento, 0/4 dom) · Ocak 0.15.0 (falta `blk.15.attn_k_norm.weight`) · Imperial 0.1.0 (sin `gemma4`) · Magnitude (livelock Windows+Vulkan) | Ninguno externo supera a llama.cpp; cada descarte tiene su evidencia reproducible (tabla en `IA_ENRIQUECIMIENTO.md` §Benchmark de motores). |
+| **Exhaustiva: 3 corridas × 2 mejores motores** | **b13605 = 4,00/8 vía · 22,67/28 enr · 3,00/4 dom**; master empatado. Ambos **~2,7× más rápidos** que b11662 con calidad equivalente. |
+| **Build nativo del master (`GGML_NATIVE=ON`+LTO) → empatado** | El cálculo va a la iGPU y los oficiales ya eligen AVX2: compilar a mano no aporta. **No repetir.** |
+| **Motor por defecto cambiado a b13605** (`.env` + `instalacion_ia.py`) | Misma calidad, 2,7× velocidad. (b11662 quedó como rollback hasta la limpieza del 23-12.) |
+| **Prueba corta del E4B** (2 corridas sobre b13605) | **vía 6,5/8 vs 4/8 (SÍ gana)**, pero **enr 17 vs 22,67**, **dom 1 vs 3** y **2× más lento** → no cambia el modelo por defecto (la vía es externa obligatoria). Artefacto: `languages` falla igual en E2B y E4B (ref con acento vs código sin acento). |
+| **E4B integrado en el instalador** (`--modelo e4b` + `--check`, SHA256, 4 tests) + links de fuentes | Pedido del usuario. Verificado: exit 0 con integridad SHA256 completa. |
+| **Suite completa**: **1625 passed + 2740 subtests** en 794 s | Regla: suite solo al tocar código. |
 
 ## Qué NO rehacer (ya está completo)
 
-- **La prueba de los 2 MoE (2026-12-23)**: **Ling-3.0-tiny** y
-  **LFM2.5-8B-A1B** quedaron **descartados con medida** (más lentos que el
-  E2B —2,6-4,5× y ~19×— y peores en enr/dom; el LFM además con respuestas
-  vacías). **No re-descargar ni re-medir**; los GGUF (10,5 GB) siguen en
-  `D:\Models\Ling-3.0-tiny-Q4_K_XL\` y `D:\Models\LFM2.5-8B-A1B-Q4_K_M\`
-  por si acaso, y **NO** se integraron en el instalador. **No buscar más
-  MoE pequeños** sin una hipótesis nueva (ya se revisó lo que había: los
-  demás no caben en 16 GB). Detalle: `IA_ENRIQUECIMIENTO.md` §«Prueba
-  corta: dos MoE pequeños».
-- **El benchmark de motores (2026-12-22)**: **b13605 es el motor por defecto**
-  (`.env` + `instalacion_ia`); la exhaustiva (3 corridas × 2 motores) cerró la
-  pregunta. **No re-descargar ni re-medir** los motores candidatos, **no
-  re-compilar el master** (empata: el cálculo va a la iGPU) y **no re-abrir
-  Magnitude/Ocak/Imperial/Lemonade/KoboldCpp** (cada uno descartado con causa
-  medida). Tablas y trampas: `docs/IA_ENRIQUECIMIENTO.md` §Benchmark de
-  motores. b11662 queda en `D:\` solo como rollback. **No perseguir
-  releases nuevos de llama.cpp** (cada día sale uno; b13605 ya es el
-  medido y ganador).
+- **La búsqueda de mejora sobre el E2B (2026-12-23)**: **4 candidatos
+  probados, ninguno supera al E2B** — Ling-3.0-tiny (16/28, 0/4),
+  LFM2.5-8B-A1B (5/28, 0/4, ~19× más lento), Qwen3.5-9B (18/28, 0/4) y
+  Gemma-4-12B (**inviable por VRAM**, medido). **No re-descargar ni re-medir
+  ninguno**. Los GGUF de Ling/LFM/Qwen ya se **borraron**; el del 12B
+  (6,98 GB) queda en `D:\Models\gemma-4-12B-it-qat-q4_0\` por la regla de
+  conservar los Gemma 4 (si se quisiera liberar espacio, es borrarlo). Tablas:
+  `IA_ENRIQUECIMIENTO.md` §«Prueba corta: dos MoE pequeños» y §«Candidatos
+  de calidad». **No buscar más candidatos sin una hipótesis nueva**.
+- **La limpieza del 2026-12-23**: ya **NO existen** b11662 (rollback),
+  Ocak, KoboldCpp, Lemonade, Magnitude, la fuente+build del master ni
+  shaderc. **No re-descargarlos** salvo que se necesiten explícitamente
+  (b11662 se re-descargaría de GitHub releases; el build del master ya se
+  probó que no aporta).
+- **El benchmark de motores (2026-12-22)**: **b13605 es el motor por
+  defecto**; la exhaustiva cerró la pregunta. **No re-compilar el master**
+  ni re-abrir los motores descartados. **No perseguir releases nuevos de
+  llama.cpp** (cada día sale uno; b13605 ya es el medido y ganador).
 - **La prueba corta del E4B (2026-12-23)**: **no cambiar el modelo por
-  defecto** — el E4B solo mejora la vía (6,5/8 vs 4/8) y esa tarea es
-  **externa obligatoria**; va 2× más lento y peor en enr/dom. **No re-medir
-  ni re-descargar** el E4B (está en `D:\Models\gemma-4-E4B-…`, para uso
-  puntual con el mismo `llama-server.exe`). El fallo de `languages` en el
-  harness es **artefacto de la ref** (afecta igual a E2B y E4B): no «arreglar»
-  el modelo por eso. Detalle: `IA_ENRIQUECIMIENTO.md` §«Prueba corta E4B».
+  defecto**. El fallo de `languages` en el harness es **artefacto de la ref**
+  (afecta igual a E2B y E4B): no «arreglar» el modelo por eso.
 - **El benchmark de modelos locales (2026-12-15)**: **el E2B canónico sigue
-  ganando; no cambiar el modelo por defecto** ni re-descargar los GGUFs de
-  `D:\Models\bench_ia`.
-- **La rotación de Workday (2026-12-20)**: `_aplicar_rotacion`, ventana 3
-  días, tope 17, `ultima_ejecucion_sitio` y `detalles_pedidos` están
-  implementados con tests y documentados. **No revertir**. **No subir el 17
-  para «acabar más rápido»** (eso vuelve a disparar el 429): ajustarlo solo
-  con `detalles_pedidos` medido en `pipeline_etapa`.
-- **La IA local reinstalada (2026-12-21; rutas actualizadas 2026-12-22)**:
-  modelo QAT en `D:\Models\…` y `llama-server.exe` de **b13605** en
-  `D:\llama-b13605-bin-win-vulkan-x64\` (vía `IA_LLAMA_SERVER` en `.env`).
-  **No volver a descargar** ni extraer en la raíz de `D:\`; el instalador ya
-  apunta a b13605.
+  ganando**; no re-descargar los GGUFs de `D:\Models\bench_ia`.
+- **La rotación de Workday (2026-12-20)**: ventana 3 días, tope 17.
+  **No revertir** ni subir el 17 sin `detalles_pedidos` medido.
+- **La IA local reinstalada (2026-12-21)**: modelo QAT en `D:\Models\…` y
+  `llama-server.exe` de **b13605** en `D:\llama-b13605-bin-win-vulkan-x64\`.
 - **El `.env` queda en IA LOCAL (2026-12-21)**: `custom`/`8081`/`gemma4-e2b-qat`.
   **No revertir a NVIDIA para el enriquecimiento**: la externa entra **por
-  override** (`--proveedor`) y solo para tareas donde el local se queda
-  corto (medición, no preferencia). Regla completa:
-  `docs/IA_ENRIQUECIMIENTO.md` §«Asignación de tareas».
+  override** (`--proveedor`) y solo donde el local se queda corto.
 - **El auto-resolver del CV (2026-12-19)**: implementado con tests.
-  **No preguntar caso por caso** por los huecos del perfil. **No revertir**.
-- **La curación de taxonomía (2026-12-19)**: si se cura de nuevo, re-analizar
-  con `enrich requirements-source --apply` **antes** del backfill y del
-  Paso 5. Nunca insertar conceptos por SQL.
-- **La lección de la sonda (2026-12-19)**: **la sonda NO garantiza el
-  barrido** (listado 200 ≠ detalle 200).
-- **El lector de postulaciones por correo + su UI de configuración
-  (2026-12-17)**: filtro de ruido, `X-GM-RAW`, keyring. **No revertir**.
+  **No preguntar caso por caso** por los huecos del perfil.
+- **La curación de taxonomía (2026-12-19)**: si se cura de nuevo,
+  re-analizar con `enrich requirements-source --apply` antes del backfill.
+- **La lección de la sonda (2026-12-19)**: la sonda NO garantiza el barrido.
+- **El lector de postulaciones por correo (2026-12-17)**: no revertir.
 - **El tope de refresco, la sonda y la cadencia (2026-12-16)**:
-  `MAX_DETALLES_POR_BARRIDO = 5`. **No revertir** ni subir el tope.
-  **No reintentar Workday el mismo día** de un 429.
-- **El plan de mejores puestos (2026-12-16)**: restaurado. **No borrar**
-  `docs/PLAN_MEJORES_PUESTOS.md`.
-- **Los 3 arreglos del barrido (2026-12-14)**: reapertura CDP + reintento
-  único, pasada de recuperación, omisión del detalle de Workday. **No
-  revertir** ni reintentar 429.
-- **La decisión de no migrar**: arreglos apoyados en tablas existentes. No
-  reabrir tablas/columnas nuevas sin un caso medido.
-- **La etapa `via` (2026-12-13)**: implementada con tests. **Externo
-  obligatorio** (E2B 12/18): hoy **NVIDIA** (`NVIDIA_API_KEY`); Gemini 18/18
-  pero **sin cuota desde 2026-12-21**.
+  `MAX_DETALLES_POR_BARRIDO = 5`. No reintentar Workday el mismo día.
+- **El plan de mejores puestos (2026-12-16)**: no borrar.
+- **Los 3 arreglos del barrido (2026-12-14)**: no revertir.
+- **La decisión de no migrar**: esquema 35 sin cambios; no abrir tablas
+  nuevas sin un caso medido.
+- **La etapa `via` (2026-12-13)**: **externo obligatorio** — hoy NVIDIA
+  (`NVIDIA_API_KEY`); Gemini sin cuota desde 2026-12-21.
 - **El pase re-enriqueció todo el corpus (2026-12-21)**: la huella de
-  estancados se invalida al cambiar modelo/base URL — comportamiento
-  documentado, NO un bug. La corrida siguiente vuelve a ser incremental
-  (huella ya re-escrita: **713 estancados** anclados al texto).
-- **El barrido del 2026-12-12**: presupuesto de 429 y cortacircuitos
-  validados. **No revertir** el reintento por URL, el ritmo de 8 s, la
-  pausa de 15 s ni el presupuesto de 120 s.
-- **No paralelizar Workday ni buscar una «petición única»**: el 429 es por
-  IP y cada tenant es un host distinto. Ya está medido.
-- **El compendio de conocimientos por título (2026-12-11)**: **NO se
-  implementa**. Reabrirlo solo con un disparador medido.
+  estancados se invalida al cambiar modelo/base URL — NO es un bug.
+- **El barrido del 2026-12-12**: presupuesto de 429 validado; no revertir.
+- **No paralelizar Workday**: el 429 es por IP. Ya está medido.
+- **El compendio de conocimientos por título (2026-12-11)**: NO se implementa.
 - **P8 · el idioma (2026-12-10)**: cerrado de punta a punta.
-- **La regla del salario de relleno (2026-12-10)**:
-  `salario.es_salario_de_relleno`. **`$1` no es un dato.**
-- **La regla C, capas 1-3 (2026-12-08)**: implementadas y medidas. **La capa
-  holística sigue pendiente** (§Pendientes 8).
+- **La regla del salario de relleno (2026-12-10)**: `$1` no es un dato.
+- **La regla C, capas 1-3 (2026-12-08)**: implementadas y medidas.
 - **Los embeddings NO se reinstalan** (2026-12-06): mapa de dominios, no juez.
-- **Las firmas educativas** (24 en la BD; hoja canónica con 42): si un
-  `clean_run.py SI` borra `job_match_decision`, restaurar con
-  `decision sign --file docs/PASO5_FIRMA_EDUCACION.json`.
+- **Las firmas educativas** (24 en la BD; hoja canónica con 42): restaurar
+  con `decision sign --file docs/PASO5_FIRMA_EDUCACION.json` si un
+  `clean_run.py SI` las borra.
 - **La firma de Amazon (2026-12-06)**: `no_bloqueo` — caso de calibración.
-- **ANE**: sesión guardada en `data/usuario/sesiones/ane.json`; si caduca,
+- **ANE**: sesión en `data/usuario/sesiones/ane.json`; si caduca,
   `login_ane.py --mantener-abierto` y barrer de inmediato.
-- **La investigación de Ollama Cloud**: el bloqueo es de **créditos** (402).
-  No volver a probar variantes.
-- **El apagado remoto de la UI v2** (`ui_apagado.py` + `ui status`/`ui stop`):
-  la seña en archivo es la única vía ordenada en Windows.
+- **Ollama Cloud**: bloqueo de créditos (402). No volver a probar variantes.
+- **El apagado remoto de la UI v2**: la seña en archivo es la única vía.
 - **La limpieza de caché IA**: implementación única `caches.limpiar_ia`.
 - **Las etiquetas «Elegible por equivalencia» / «No cumple título» /
   «Verificar con reclutador»** (descartadas 2026-12-04): no reabrir.

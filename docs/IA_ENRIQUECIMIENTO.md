@@ -797,9 +797,45 @@ exhaustiva):
   "8B-A1B" es el único de su familia que cabe. Los demás candidatos
   pequeños revisados (Inkling-2-Mini 16,8 GB, flint-v1.1, Qwen3.8-Flash-Next,
   Muse-Glimmer-1.5-30B) **no caben en 16 GB**.
-- Los GGUF quedaron en `D:\Models\Ling-3.0-tiny-Q4_K_XL\` y
-  `D:\Models\LFM2.5-8B-A1B-Q4_K_M\` (10,5 GB) por si se quieren re-medir;
-  **no integrados en el instalador** (no superaron).
+- **Limpieza posterior (2026-12-23, pedido del usuario)**: sus GGUF se
+  **borraron** (10,5 GB liberados); también se eliminaron el resto de
+  motores/modelos que ya no se usan — b11662 (rollback), Ocak, KoboldCpp,
+  Lemonade (proceso vivo incluido), Magnitude, la fuente+build del master y
+  shaderc. **Queda un solo motor** (`D:\llama-b13605-…`) y, como modelos,
+  **solo los Gemma 4** (E2B · E4B · 12B) más los candidatos que superen al
+  E2B en medición.
+
+### Candidatos de calidad: Qwen3.5-9B y Gemma-4-12B (2026-12-23) — **ninguno supera al E2B**
+
+Tras el resultado de los MoE, el usuario pidió buscar **calidad superior**
+(no velocidad) dentro de lo que quepa en 16 GB. Revisados los candidatos
+recientes (Qwen3.5, Nemotron-3.5-Decision-8B, Granite-4.2-8b, MiniCPM5-15B),
+se descargaron y midieron los dos más capaces con la metodología 15-12
+(mismo motor b13605, mismos flags, harness, 2 corridas):
+
+| Tarea | E2B (parámetro) | Qwen3.5-9B Q4 (5,68 GB) | Gemma-4-12B QAT (6,98 GB) |
+|---|---:|---:|---:|
+| Vía (8 casos) | 4,00/8 · 9,6 s | 2/8 (3 sin veredicto) · 41,7–53,2 s | **no corrió** |
+| Enriquecimiento (28) | 22,67/28 · 9,3 s/job | 18/28 · 34,6–83,4 s/job | **no corrió** |
+| Dominios (4) | 3,00/4 · 7,6 s | 0/4 (2 vacíos) · 22,5–29,9 s | **no corrió** |
+
+- **Qwen3.5-9B: descartado y borrado** — peor que el E2B en las tres
+  tareas (18/28 vs 22,67 en enr; 0/4 vs 3 en dom; 2/8 vs 4 en vía, con 3
+  «sin veredicto») y 3,7–9× más lento. No cumple «igual o mejor → conservar».
+- **Gemma-4-12B QAT q4_0: INViable en este hardware (medido y suspendido)**.
+  Con `--gpu-layers` 24/16/12/8 el servidor falla al cargar con
+  **`vk::Device::allocateMemory: ErrorOutOfDeviceMemory`** (incluso para un
+  buffer de 178 KB): la iGPU Radeon de 7,7 GB compartidos no admite el modelo
+  ni parcialmente, pese a tener RAM libre (11,4 GB medida) — el tope es de la
+  memoria de vídeo, no de la RAM. **Ojo con el falso positivo**: en el primer
+  intento el script dio `/health OK` y las corridas corrieron contra un
+  servidor muerto → `0/28` es **artefacto de red, NO calidad del modelo**.
+  El GGUF (6,98 GB) queda en `D:\Models\gemma-4-12B-it-qat-q4_0\` por la
+  regla de conservar los Gemma 4; para usarlo haría falta otra máquina con
+  más VRAM.
+- **Conclusión: el E2B canónico sigue siendo el modelo por defecto** — ni
+  los MoE pequeños, ni los densos de 9B, ni el 12B lo superan (este último
+  por hardware).
 
 ### Trampas del arranque de motores (medidas, no repetir)
 
