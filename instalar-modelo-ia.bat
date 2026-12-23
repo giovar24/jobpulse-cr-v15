@@ -5,8 +5,11 @@ REM Delega en instalar_modelo_ia.py:
 REM   1) huggingface_hub (pip si falta)
 REM   2) Modelo Gemma 4 E2B QAT desde Unsloth (Hugging Face)
 REM   3) llama.cpp build Vulkan (si llama-server.exe no existe)
-REM Uso: instalar-modelo-ia.bat           (instala lo que falte)
-REM      instalar-modelo-ia.bat --check   (solo verifica)
+REM Uso: instalar-modelo-ia.bat             (instala lo que falte)
+REM      instalar-modelo-ia.bat --check     (solo verifica)
+REM      instalar-modelo-ia.bat --modelo e4b [--solo-modelo]  (E4B alternativo)
+REM Fuentes de modelos: https://huggingface.co/unsloth
+REM Motor llama.cpp   : https://github.com/ggml-org/llama.cpp
 REM ============================================================
 cd /d "%~dp0"
 

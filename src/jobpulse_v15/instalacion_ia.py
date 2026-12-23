@@ -15,8 +15,23 @@ Orden de instalacion (cada paso verifica antes de actuar):
   4) Hardware/SO      — Windows x64, GPU con Vulkan >= 4 GB VRAM libres (o CPU,
                         mucho mas lento), ~5 GB de disco libres.
 
+Modelo alternativo (mismo instalador, sin tocar el por defecto):
+  5) --modelo e4b   gemma-4-E4B-it-qat-UD-Q4_K_XL (4.02 GB) para tareas de
+                    razonamiento; ver IA_ENRIQUECIMIENTO.md §Prueba corta E4B.
+
+Fuentes para instalar modelos o builds (si hace falta otro):
+  Modelos GGUF (Unsloth en Hugging Face):
+      https://huggingface.co/unsloth
+      https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF   (por defecto)
+      https://huggingface.co/unsloth/gemma-4-E4B-it-qat-GGUF   (alternativo)
+      Guia Gemma 4 (llama.cpp): https://unsloth.ai/docs/models/gemma-4
+  Motor llama.cpp (builds oficiales Vulkan/Windows):
+      https://github.com/ggml-org/llama.cpp
+      https://github.com/ggml-org/llama.cpp/releases
+
 Rutas configurables en .env (fuente unica, compartidas con start_ia_server.py):
-  IA_MODEL_DIR      carpeta destino del modelo
+  IA_MODEL_DIR      carpeta destino del modelo (E2B)
+  IA_MODEL_DIR_E4B  carpeta destino del modelo E4B (opcional)
   IA_LLAMA_SERVER   ruta completa de llama-server.exe
   IA_LLAMA_RELEASE  URL del zip del release de llama.cpp (opcional)
 """
@@ -46,6 +61,11 @@ LLAMA_RELEASE_DEFECTO = (
 MODELO_DIR_DEFECTO = r"D:\Models\gemma-4-E2B-it-qat-UD-Q4_K_XL"
 LLAMA_SERVER_DEFECTO = r"D:\llama-b13605-bin-win-vulkan-x64\llama-server.exe"
 
+# Modelo alternativo: Gemma 4 E4B QAT (razonamiento; ver docs/IA_ENRIQUECIMIENTO.md
+# §Prueba corta E4B). Mismo motor y misma carpeta de arranque; solo cambia el GGUF.
+REPO_MODELO_E4B = "unsloth/gemma-4-E4B-it-qat-GGUF"
+MODELO_DIR_E4B_DEFECTO = r"D:\Models\gemma-4-E4B-it-qat-UD-Q4_K_XL"
+
 # Margen de disco extra sobre el peso de los archivos (zip temporal + extracto).
 MARGEN_DISCO_LLAMA = 2 * 1024**3  # 2 GB
 MARGEN_DISCO_MODELO = 512 * 1024**2  # 512 MB
@@ -54,6 +74,11 @@ MARGEN_DISCO_MODELO = 512 * 1024**2  # 512 MB
 def modelo_dir() -> Path:
     """Carpeta destino del modelo (env IA_MODEL_DIR o defecto)."""
     return Path(os.getenv("IA_MODEL_DIR") or MODELO_DIR_DEFECTO)
+
+
+def modelo_dir_e4b() -> Path:
+    """Carpeta destino del modelo E4B (env IA_MODEL_DIR_E4B o defecto)."""
+    return Path(os.getenv("IA_MODEL_DIR_E4B") or MODELO_DIR_E4B_DEFECTO)
 
 
 def ruta_llama_server() -> Path:
@@ -99,6 +124,30 @@ ARCHIVOS_MODELO: tuple[ArchivoModelo, ...] = (
 )
 
 BYTES_TOTALES_MODELO = sum(a.bytes_esperados for a in ARCHIVOS_MODELO)
+
+# Archivos del E4B (SHA256 calculados sobre la descarga real 2026-12-23).
+ARCHIVOS_MODELO_E4B: tuple[ArchivoModelo, ...] = (
+    ArchivoModelo(
+        "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+        "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+        4_215_695_776,
+        "df0fd4ee07072c607c29a0a1cb4f98918426cca12f45a2776bdd6ee6d09a4de3",
+    ),
+    ArchivoModelo(
+        "mmproj-BF16.gguf",
+        "mmproj-BF16.gguf",
+        991_552_320,
+        "7c9bafa27f82d658eda805c1d82ef62bb0368e1ff75f64f77de58ad318beaaf9",
+    ),
+    ArchivoModelo(
+        "MTP/mtp-gemma-4-E4B-it-Q4_0.gguf",
+        "mtp-gemma-4-E4B-it-Q4_0.gguf",
+        59_678_016,
+        "423074e537504b4f9ec5eafed5c639fac82c96631626efccacdd3c4039b20605",
+    ),
+)
+
+BYTES_TOTALES_MODELO_E4B = sum(a.bytes_esperados for a in ARCHIVOS_MODELO_E4B)
 
 
 def peso_legible(n: int | float) -> str:
@@ -184,8 +233,19 @@ def verificar_integridad(
     return problemas
 
 
-def descargar_modelo(directorio: Path | None = None, log=print) -> None:
-    """Descarga desde el repo de Unsloth lo que falte (con reanudacion)."""
+def descargar_modelo(
+    directorio: Path | None = None,
+    log=print,
+    *,
+    repo: str = REPO_MODELO,
+    archivos: tuple[ArchivoModelo, ...] = ARCHIVOS_MODELO,
+) -> None:
+    """Descarga desde el repo de Unsloth lo que falte (con reanudacion).
+
+    Por defecto, el E2B canónico. Para el E4B alternativo:
+    ``descargar_modelo(repo=REPO_MODELO_E4B, archivos=ARCHIVOS_MODELO_E4B)``
+    (el CLI lo expone como ``--modelo e4b``).
+    """
     directorio = directorio or modelo_dir()
     try:
         from huggingface_hub import hf_hub_download
@@ -195,17 +255,17 @@ def descargar_modelo(directorio: Path | None = None, log=print) -> None:
             "pip install huggingface_hub"
         ) from exc
 
-    presentes, faltantes = estado_modelo(directorio)
+    presentes, faltantes = estado_modelo(directorio, archivos)
     for archivo in presentes:
         log(f"[modelo] OK {archivo.nombre_local} ({peso_legible(archivo.bytes_esperados)})")
     if not faltantes:
-        log(f"[modelo] Completo: {len(presentes)}/{len(ARCHIVOS_MODELO)} archivos.")
+        log(f"[modelo] Completo: {len(presentes)}/{len(archivos)} archivos.")
         return
 
     peso_falta = sum(a.bytes_esperados for a in faltantes)
     log(
         f"[modelo] Faltan {len(faltantes)} archivo(s) "
-        f"({peso_legible(peso_falta)}) desde {REPO_MODELO}"
+        f"({peso_legible(peso_falta)}) desde {repo}"
     )
     if not _hay_espacio(directorio, peso_falta + MARGEN_DISCO_MODELO):
         raise RuntimeError(
@@ -218,7 +278,7 @@ def descargar_modelo(directorio: Path | None = None, log=print) -> None:
         log(f"[modelo] Descargando {archivo.ruta_repo} ...")
         descargado = Path(
             hf_hub_download(
-                repo_id=REPO_MODELO,
+                repo_id=repo,
                 filename=archivo.ruta_repo,
                 local_dir=directorio,
             )
@@ -331,25 +391,34 @@ def instalar_llamacpp(ruta_server: Path | None = None, log=print) -> Path:
 # ─── Diagnóstico global ──────────────────────────────────────────────────────
 
 
-def diagnostico(log=print) -> list[str]:
-    """Lista los problemas pendientes de la instalacion IA (vacios = listo)."""
+def diagnostico(
+    log=print,
+    *,
+    directorio: Path | None = None,
+    archivos: tuple[ArchivoModelo, ...] = ARCHIVOS_MODELO,
+) -> list[str]:
+    """Lista los problemas pendientes de la instalacion IA (vacios = listo).
+
+    Por defecto verifica el E2B canónico; para el E4B alternativo pásale
+    ``directorio=modelo_dir_e4b(), archivos=ARCHIVOS_MODELO_E4B``.
+    """
     problemas: list[str] = []
-    directorio = modelo_dir()
+    directorio = directorio or modelo_dir()
     ruta_server = ruta_llama_server()
 
     if not deps_ia_ok():
         problemas.append("huggingface_hub no instalado (paso 1).")
 
-    presentes, faltantes = estado_modelo(directorio)
+    presentes, faltantes = estado_modelo(directorio, archivos)
     for archivo in faltantes:
         problemas.append(
             f"Falta {archivo.nombre_local} en {directorio} "
             f"({peso_legible(archivo.bytes_esperados)})"
         )
     if faltantes:
-        log(f"[modelo] {len(presentes)}/{len(ARCHIVOS_MODELO)} archivos presentes.")
+        log(f"[modelo] {len(presentes)}/{len(archivos)} archivos presentes.")
     else:
-        problemas.extend(verificar_integridad(directorio, log=log))
+        problemas.extend(verificar_integridad(directorio, archivos, log=log))
 
     if not estado_llama(ruta_server):
         problemas.append(f"Falta llama-server.exe en {ruta_server} (paso 3).")

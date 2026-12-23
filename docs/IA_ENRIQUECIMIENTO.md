@@ -481,10 +481,12 @@ Un solo comando instala y verifica todo. Es idempotente: re-ejecutarlo
 reanuda descargas donde quedaron.
 
 ```powershell
-instalar-modelo-ia.bat                 # instala lo que falte
+instalar-modelo-ia.bat                 # instala lo que falte (E2B canónico)
 instalar-modelo-ia.bat --check         # solo verifica (modelo + llama-server)
 python instalar_modelo_ia.py --solo-modelo   # solo los 3 GGUF
 python instalar_modelo_ia.py --solo-llama    # solo llama.cpp
+python instalar_modelo_ia.py --modelo e4b --solo-modelo   # E4B alternativo
+python instalar_modelo_ia.py --check --modelo e4b         # verifica el E4B
 ```
 
 Qué instala, en orden:
@@ -493,12 +495,26 @@ Qué instala, en orden:
 |---|---|---|
 | 1 | `huggingface_hub` (descarga con reanudación) | pip (`pip install -e .[ia]` lo declara) |
 | 2 | Modelo **Gemma 4 E2B QAT**: main (2.62 GB) + mmproj BF16 (987 MB) + MTP draft Q4_0 (59 MB) | **Unsloth** `unsloth/gemma-4-E2B-it-qat-GGUF` (hashes SHA256 fijados en `src/jobpulse_v15/instalacion_ia.py` y verificados con `--check`) |
+| 2b | (opcional) Modelo **Gemma 4 E4B QAT** con `--modelo e4b`: main (4.02 GB) + mmproj (992 MB) + MTP Q4_0 (60 MB) | **Unsloth** `unsloth/gemma-4-E4B-it-qat-GGUF` (mismo mecanismo; ver §Prueba corta E4B) |
 | 3 | `llama-server.exe` build Vulkan (solo si no existe) | release de `ggml-org/llama.cpp` |
 
+**Fuentes para instalar otros modelos o builds** (si algún día hace falta
+cambiar de modelo o de motor):
+
+- Modelos GGUF (Unsloth en Hugging Face): <https://huggingface.co/unsloth>
+  — p. ej. `gemma-4-E2B-it-qat-GGUF` y `gemma-4-E4B-it-qat-GGUF`; guía de
+  Gemma 4 con llama.cpp: <https://unsloth.ai/docs/models/gemma-4>
+- Motor llama.cpp (builds oficiales, Vulkan/Windows):
+  <https://github.com/ggml-org/llama.cpp> — releases:
+  <https://github.com/ggml-org/llama.cpp/releases>
+- Para añadir un modelo nuevo al instalador: agregar sus archivos + SHA256 en
+  `src/jobpulse_v15/instalacion_ia.py` (`ARCHIVOS_MODELO`) y apuntar el repo.
+
 Requisitos mínimos para correr: Windows x64, GPU con Vulkan y **≥ 4 GB de
-VRAM libres** (o CPU: corre, mucho más lento), **~5 GB de disco** y
-Python 3.11+ con `pip install -e .[ia]`. Tras instalar, arrancar con
-`ia-server.bat` (verifica, carga el modelo y espera health en el 8081).
+VRAM libres** (o CPU: corre, mucho más lento), **~5 GB de disco** (E2B) o
+**~6 GB** (E4B) y Python 3.11+ con `pip install -e .[ia]`. Tras instalar,
+arrancar con `ia-server.bat` (verifica, carga el modelo y espera health en el
+8081).
 
 ## Extraccion de perfil desde CV (capa IA, O6.2)
 
@@ -737,9 +753,10 @@ con el **mismo motor b13605, mismos flags canónicos y mismo harness**
 - **Veredicto: NO cambiar el modelo por defecto.** El E4B solo mejora la
   **vía**, que en este proyecto es **externo obligatorio** (NVIDIA 18/18);
   enriquecimiento y dominios (el grueso del pase masivo) van **mejor y al
-  doble de velocidad** con el E2B. El E4B queda en `D:\Models` por si se
-  quiere usar puntualmente para razonamiento (arranca con el mismo
-  `llama-server.exe` cambiando `-m`/`--model-draft`/`--alias`).
+  doble de velocidad** con el E2B. El E4B quedó **integrado en el instalador**
+  (2026-12-23): `instalar_modelo_ia.py --modelo e4b [--check|--solo-modelo]`
+  lo descarga con SHA256 verificados a `D:\Models\gemma-4-E4B-…`; arranca con
+  el mismo `llama-server.exe` cambiando `-m`/`--model-draft`/`--alias`.
 - Trampa medida al servirlo desde PowerShell: `Start-Process` (PS 5.1) se
   come las comillas internas de `--chat-template-kwargs '{"enable_thinking":false}'`
   → usar la env **`LLAMA_ARG_CHAT_TEMPLATE_KWARGS`** (la app no tiene este

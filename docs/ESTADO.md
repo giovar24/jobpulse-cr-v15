@@ -4,7 +4,8 @@
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
 > **2026-12-23 (prueba corta E4B: solo mejora la vía, 2× más lento → no
-> cambia el modelo; suite 1621+2740 tras el cambio de motor)**. Antes
+> cambia el modelo; E4B integrado en el instalador con `--modelo e4b` + links
+> de fuentes; suite 1625+2740)**. Antes
 > 2026-12-22: benchmark de motores → **b13605** es el motor por defecto
 > (~2,7× más rápido que b11662 con calidad equivalente).
 
@@ -56,10 +57,10 @@
    rotación solo toca **17** tenants por sesión — mirar `detalles_pedidos`
    en `pipeline etapas --json` para **ajustar el 17 con evidencia** (hoy es
    un valor inicial conservador).
-4. **Suite**: **corrida el 2026-12-22** tras tocar `instalacion_ia.py`
-   (2 constantes de string: release y ruta por defecto → b13605):
-   **1621 passed + 2740 subtests** en 1478 s (base anterior 1620+2740,
-   2026-12-20). Correrla solo si se toca código.
+4. **Suite**: **corrida dos veces el 2026-12-22/23** (se tocó
+   `instalacion_ia.py`: constants → b13605, luego integración del E4B):
+   resultado final **1625 passed + 2740 subtests** en 794 s (base anterior
+   1620+2740, 2026-12-20). Correrla solo si se toca código.
 5. **Taxonomía**: curada el 2026-12-19 (cola quedó 2.145; hoy **2.191** por
    los requisitos nuevos del 21-12 — higiene, no mueve el Paso 5). Si se
    cura de nuevo: re-analizar con `enrich requirements-source --apply`
@@ -137,11 +138,14 @@ vigente **`20261221_121149`** · **0 casos `educacion_no_confirmada`** ·
   `D:\Models\gemma-4-E2B-it-qat-UD-Q4_K_XL` (mismo GGUF en todos los
   benchmarks). El 2026-12-22 se reubicó además el build que había quedado
   suelto en la raíz de `D:\` (52 archivos).
-- **E4B disponible para uso puntual** (bajado el 2026-12-23):
-  `D:\Models\gemma-4-E4B-it-qat-UD-Q4_K_XL\` (4,02 GB + mmproj + MTP Q4_0).
-  **No es el modelo por defecto**: medido sobre b13605, solo mejora la vía
-  (6,5/8 vs 4/8) pero va 2× más lento y peor en enr/dom → ver
-  `docs/IA_ENRIQUECIMIENTO.md` §Benchmark de motores → «Prueba corta E4B».
+- **E4B integrado en el instalador** (2026-12-23):
+  `python instalar_modelo_ia.py --modelo e4b [--check|--solo-modelo]` lo
+  descarga (4,02 GB + mmproj + MTP, SHA256 fijados) a
+  `D:\Models\gemma-4-E4B-it-qat-UD-Q4_K_XL\`. **No es el modelo por
+  defecto**: medido sobre b13605, solo mejora la vía (6,5/8 vs 4/8) pero va
+  2× más lento y peor en enr/dom → ver `docs/IA_ENRIQUECIMIENTO.md`
+  §Benchmark de motores → «Prueba corta E4B». Fuentes de modelos/motor
+  (Unsloth + llama.cpp) documentadas en el instalador y en ese doc.
 - **`.env`**: `IA_PROVEEDOR=custom` · `IA_BASE_URL=http://127.0.0.1:8081/v1`
   · `IA_MODEL=gemma4-e2b-qat` · `IA_API_KEY=local` · `IA_LLAMA_SERVER=` b13605
   · `NVIDIA_API_KEY=…` **separada** (no pisa la local) · bloque NVIDIA `IA_*`
@@ -190,8 +194,9 @@ vigente **`20261221_121149`** · **0 casos `educacion_no_confirmada`** ·
 | **Motor por defecto cambiado a b13605** (`.env` + `instalacion_ia.py`; URL del zip verificada 200) | Decisión del usuario con la evidencia de la exhaustiva: misma calidad, 2,7× velocidad. b11662 queda en `D:\` como rollback. |
 | **Infra de builds sin Vulkan SDK ni admin** (documentada): `glslc` compilado desde shaderc + import-lib `vulkan-1.lib` generado de `System32\vulkan-1.dll` | Permite compilar llama.cpp/Imperial en esta máquina sin privilegios. Trampa: CMake espera `Vulkan_GLSLC_EXECUTABLE`. |
 | **Prueba corta del E4B** (2 corridas sobre b13605, mismos flags/harness; GGUF re-descargado a `D:\Models\gemma-4-E4B-…`) | Pedido del usuario: ¿más coherencia/exactitud con el modelo más grande y cuánto cuesta? Resultado: **vía 6,5/8 vs 4/8 (SÍ gana)**, pero **enr 17 vs 22,67** y **dom 1 vs 3**, y **2× más lento** → **no cambia el modelo por defecto** (la vía es externa obligatoria). Artefacto medido: `languages` falla igual en E2B y E4B (ref con acento vs código sin acento) → no cuenta. |
+| **E4B integrado en el instalador** (`--modelo e4b` + `--check`, SHA256 fijados, env `IA_MODEL_DIR_E4B`, 4 tests nuevos) + **links de fuentes** (Unsloth y llama.cpp) en instalador y docs | Pedido del usuario: que sirva para instalar modelos cuando haga falta. Verificado: `--check --modelo e4b` → exit 0 con integridad SHA256 completa. |
 | **Docs**: nueva sección §Benchmark de motores en `IA_ENRIQUECIMIENTO.md` (tablas + trampas de arranque + prueba E4B) y reescritura de este ESTADO | Los porqués medidos viven en el doc de IA; este archivo queda como estado vivo. |
-| **Suite completa corrida** (se tocó `instalacion_ia.py`): **1621 passed + 2740 subtests** en 1478 s (+ `test_instalacion_ia.py` 7 passed) | Regla: suite solo al tocar código; acá se tocaron 2 constantes de string. |
+| **Suite completa corrida** (se tocó `instalacion_ia.py`): **1625 passed + 2740 subtests** en 794 s (2 corridas: 1621 tras el cambio a b13605, +4 tests del E4B) | Regla: suite solo al tocar código; acá se tocaron constantes y la integración del E4B. |
 | **Commit SIN push** | Regla del proyecto: no pushear sin confirmación del usuario. |
 
 ## Sesión anterior — qué se hizo y por qué (2026-12-21: Intel de punta a punta + IA local reinstalada + regla de asignación IA)
