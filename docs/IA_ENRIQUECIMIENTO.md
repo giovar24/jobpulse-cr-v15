@@ -762,6 +762,45 @@ con el **mismo motor b13605, mismos flags canónicos y mismo harness**
   → usar la env **`LLAMA_ARG_CHAT_TEMPLATE_KWARGS`** (la app no tiene este
   problema: `comando_llama()` pasa la lista por Python).
 
+### Prueba corta: dos MoE pequeños (2026-12-23) — **la velocidad MoE no compensa**
+
+El usuario pidió probar dos **MoE** recientes (la hipótesis: al activar ~1B de
+parámetros por token deberían ser mucho más rápidos que un denso del mismo
+tamaño). Medidos con el **mismo motor b13605, mismos flags canónicos y mismo
+harness** (2 corridas c/u; la referencia E2B es la media de 3 de la
+exhaustiva):
+
+| Modelo (Q4) | vía (8 casos) | s/aviso | enr (28 campos) | s/job | dom (4 avisos) | s/aviso |
+|---|---:|---:|---:|---:|---:|---:|
+| **Ling-3.0-tiny** Q4_K_XL · 5,34 GB | 4,5/8 (5 y 4) | 33,9 | 16/28 | 42,1 | **0/4** | 19,6 |
+| **LFM2.5-8B-A1B** Q4_K_M · 5,16 GB | 2,5/8 (3 y 2; 1 sin veredicto) | 82,8 | **5/28** | **178,2** | 0/4 (2-3 vacíos) | 101,6 |
+| E2B canónico (ref) | 4,00/8 | 9,6 | **22,67/28** | 9,3 | **3,00/4** | 7,6 |
+| E4B (ref) | **6,5/8** | ~22 | 17/28 | ~20-34 | 1/4 | ~14 |
+
+- **Ling-3.0-tiny** (repo `bloomer010/Ling-3.0-tiny-GGUF`; arquitectura
+  `BailingMoeV3` → soportada por b13605): en **vía** queda apenas por encima
+  del E2B (4,5 vs 4,0) pero en **enriquecimiento** y **dominios** queda muy
+  por debajo (16/28 y 0/4 vs 22,67/28 y 3/4), y va **2,6-4,5× más lento**
+  que el E2B en las tres tareas. **No compensa.**
+- **LFM2.5-8B-A1B** (`LiquidAI/LFM2.5-8B-A1B-GGUF`, oficial): desastroso en
+  todo — **5/28** en enr, **0/4** en dom con respuestas **vacías**, 2,5/8 en
+  vía, y **~19× más lento** que el E2B en enr (178 vs 9,3 s/job). Emite
+  **~25.400 tokens de salida** por corrida frente a ~1.800 del Ling (respuesta
+  verbosa/bucle): la promesa "8B con 1B activos" no se traduce en nada
+  medible aquí. **Descartado.**
+- **Conclusión: no cambiar el modelo por defecto.** En este hardware la
+  velocidad de un MoE **no** aparece (los expertos se benefician de tamaños
+  grandes con offload parcial; a 5 GB el cuello es el resto del pipeline). Se
+  mantienen E2B (por defecto) y E4B (opción `--modelo e4b`).
+- Fuentes consultadas (2026-12-23): en Ling **no hay tiny en 3.1/3.2** (solo
+  flash/air de 124B) → 3.0-tiny es la última pequeña; en LiquidAI el
+  "8B-A1B" es el único de su familia que cabe. Los demás candidatos
+  pequeños revisados (Inkling-2-Mini 16,8 GB, flint-v1.1, Qwen3.8-Flash-Next,
+  Muse-Glimmer-1.5-30B) **no caben en 16 GB**.
+- Los GGUF quedaron en `D:\Models\Ling-3.0-tiny-Q4_K_XL\` y
+  `D:\Models\LFM2.5-8B-A1B-Q4_K_M\` (10,5 GB) por si se quieren re-medir;
+  **no integrados en el instalador** (no superaron).
+
 ### Trampas del arranque de motores (medidas, no repetir)
 
 - **`glslc` sin Vulkan SDK ni admin**: se compila `shaderc` desde fuente
