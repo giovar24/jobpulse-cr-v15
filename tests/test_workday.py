@@ -335,10 +335,16 @@ class TestWorkdayFetcher(unittest.TestCase):
 
         Con 35 de 49 tenants en 429 el barrido perdia el multinacional. Ahora
         se espera (honrando `Retry-After`) y se reintenta con retroceso.
+        (Este caso es un 429 SIN challenge, es decir el camino de rate-limit;
+        el challenge se prueba en
+        `test_el_429_challenge_no_se_reintenta_y_falla_de_inmediato`.)
         """
         from urllib.error import HTTPError
 
         class _Respuesta:
+            status = 200
+            headers: dict = {}
+
             def __init__(self, cuerpo: bytes):
                 self._cuerpo = cuerpo
 
@@ -364,7 +370,8 @@ class TestWorkdayFetcher(unittest.TestCase):
             return _Respuesta(cuerpo)
 
         fetcher = WorkdayFetcher(request_delay=0)
-        with patch("jobpulse_v15.workday.urlopen", urlopen_falso), patch(
+        with patch("jobpulse_v15.workday.pedir_con_curl", return_value=None), \
+                patch("jobpulse_v15.workday.urlopen", urlopen_falso), patch(
             "jobpulse_v15.workday.time.sleep"
         ) as dormir:
             payload = fetcher._request_json(
@@ -384,7 +391,8 @@ class TestWorkdayFetcher(unittest.TestCase):
             )
 
         fetcher = WorkdayFetcher(request_delay=0, reintentos_429=2, espera_429=0.01)
-        with patch("jobpulse_v15.workday.urlopen", urlopen_falso), patch(
+        with patch("jobpulse_v15.workday.pedir_con_curl", return_value=None), \
+                patch("jobpulse_v15.workday.urlopen", urlopen_falso), patch(
             "jobpulse_v15.workday.time.sleep"
         ):
             with self.assertRaisesRegex(WorkdayFetchError, "429"):
@@ -407,7 +415,8 @@ class TestWorkdayFetcher(unittest.TestCase):
         fetcher = WorkdayFetcher(
             request_delay=0, reintentos_429=5, presupuesto_429=30.0
         )
-        with patch("jobpulse_v15.workday.urlopen", urlopen_falso), patch(
+        with patch("jobpulse_v15.workday.pedir_con_curl", return_value=None), \
+                patch("jobpulse_v15.workday.urlopen", urlopen_falso), patch(
             "jobpulse_v15.workday.time.sleep"
         ) as dormir:
             with self.assertRaisesRegex(WorkdayFetchError, "presupuesto de 429"):
@@ -430,7 +439,8 @@ class TestWorkdayFetcher(unittest.TestCase):
         fetcher = WorkdayFetcher(
             request_delay=0, reintentos_429=5, presupuesto_429=30.0
         )
-        with patch("jobpulse_v15.workday.urlopen", urlopen_falso), patch(
+        with patch("jobpulse_v15.workday.pedir_con_curl", return_value=None), \
+                patch("jobpulse_v15.workday.urlopen", urlopen_falso), patch(
             "jobpulse_v15.workday.time.sleep"
         ) as dormir:
             for _ in range(2):
@@ -444,6 +454,43 @@ class TestWorkdayFetcher(unittest.TestCase):
         for invalido in (-1, 3601):
             with self.assertRaisesRegex(ValueError, "presupuesto_429"):
                 WorkdayFetcher(presupuesto_429=invalido)
+
+    def test_el_429_challenge_no_se_reintenta_y_falla_de_inmediato(self):
+        """MEDIDO 2026-12-25 (docs/SCRAPING.md «Causa raíz»): el 429 con
+        `cf-mitigated: challenge` NO es rate-limit — es el WAF de Cloudflare
+        desafiando al fingerprint TLS/HTTP del cliente. Un challenge no se
+        pasa esperando (la decaida es de minutos, no 20-120 s) ni con el
+        mismo cliente: se falla YA sin gastar una sola espera, y el mensaje
+        contiene "429" para que el cortacircuitos de plataforma lo cuente.
+        """
+        cabeceras = {
+            "cf-mitigated": "challenge",
+            "content-type": "text/html; charset=UTF-8",
+            "server": "cloudflare",
+        }
+        with patch(
+            "jobpulse_v15.workday.pedir_con_curl",
+            return_value=(429, cabeceras, b"<!DOCTYPE html>"),
+        ), patch("jobpulse_v15.workday.time.sleep") as dormir:
+            with self.assertRaisesRegex(
+                WorkdayFetchError, "challenge.*NO rate-limit"
+            ):
+                self.fetcher._request_json(
+                    "https://intel.example/job/1", method="GET"
+                )
+        dormir.assert_not_called()
+
+    def test_con_curl_disponible_no_se_usa_urllib(self):
+        """El transporte por defecto es curl: urllib no debe ni mirarse."""
+        with patch(
+            "jobpulse_v15.workday.pedir_con_curl",
+            return_value=(200, {}, b'{"jobPostings": []}'),
+        ), patch("jobpulse_v15.workday.urlopen") as urlopen:
+            payload = self.fetcher._request_json(
+                "https://intel.example/job/1", method="GET"
+            )
+        self.assertEqual(payload, {"jobPostings": []})
+        urlopen.assert_not_called()
 
     def test_cli_fetch_is_explicit_and_persists_to_v15(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -755,6 +802,70 @@ class TestWorkdayFetcher(unittest.TestCase):
                 main()
             fetch.assert_not_called()
             self.assertEqual(repository.list_runs(), [])
+
+
+class TestTransporteCurl(unittest.TestCase):
+    """`pedir_con_curl`: el transporte que SI pasa el challenge (2026-12-25)."""
+
+    def test_sin_curl_instalado_devuelve_none(self):
+        with patch("jobpulse_v15.workday.shutil.which", return_value=None):
+            from jobpulse_v15.workday import pedir_con_curl
+
+            self.assertIsNone(pedir_con_curl("https://x.example/jobs"))
+
+    def test_parsea_status_cabeceras_y_cuerpo_de_la_salida_de_curl(self):
+        from types import SimpleNamespace
+
+        from jobpulse_v15.workday import pedir_con_curl
+
+        def run_falso(comando, **_kwargs):
+            ruta_cab = comando[comando.index("-D") + 1]
+            ruta_cuerpo = comando[comando.index("-o") + 1]
+            Path(ruta_cab).write_bytes(
+                b"HTTP/1.1 429 Too Many Requests\r\n"
+                b"content-type: text/html; charset=UTF-8\r\n"
+                b"cf-mitigated: challenge\r\n"
+                b"server: cloudflare\r\n\r\n"
+            )
+            Path(ruta_cuerpo).write_bytes(b"<!DOCTYPE html>")
+            return SimpleNamespace(returncode=0, stdout=b"429", stderr=b"")
+
+        with patch(
+            "jobpulse_v15.workday.shutil.which", return_value="curl"
+        ), patch(
+            "jobpulse_v15.workday.subprocess.run", side_effect=run_falso
+        ):
+            status, cabeceras, cuerpo = pedir_con_curl(
+                "https://x.example/jobs", payload={"appliedFacets": {}}
+            )
+        self.assertEqual(status, 429)
+        # Claves en minusculas (contrato de `es_challenge`/`_espera_429`).
+        self.assertEqual(cabeceras.get("cf-mitigated"), "challenge")
+        self.assertEqual(cuerpo, b"<!DOCTYPE html>")
+
+    def test_fallo_de_transporte_es_workday_fetch_error(self):
+        from types import SimpleNamespace
+
+        from jobpulse_v15.workday import pedir_con_curl
+
+        with patch(
+            "jobpulse_v15.workday.shutil.which", return_value="curl"
+        ), patch(
+            "jobpulse_v15.workday.subprocess.run",
+            return_value=SimpleNamespace(
+                returncode=6, stdout=b"000", stderr=b"Could not resolve host"
+            ),
+        ):
+            with self.assertRaisesRegex(WorkdayFetchError, "curl fallo"):
+                pedir_con_curl("https://x.example/jobs")
+
+    def test_es_challenge_solo_con_cf_mitigated_challenge(self):
+        from jobpulse_v15.workday import es_challenge
+
+        self.assertTrue(es_challenge({"cf-mitigated": " challenge "}))
+        self.assertFalse(es_challenge({"cf-mitigated": ""}))
+        self.assertFalse(es_challenge({}))
+        self.assertFalse(es_challenge({"content-type": "text/html"}))
 
 
 class TestNormalizeLocation(unittest.TestCase):

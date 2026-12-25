@@ -1,40 +1,55 @@
 """Sonda 429 de Workday: comprueba si la IP ya puede volver a barrer.
 
-Solo lectura: UNA peticion de listado (`POST /jobs`, limit=1) por sitio, con el
-mismo UA y endpoint que el fetcher real. No ingesta avisos ni escribe en la BD
-(abre la base en modo solo lectura, sin migraciones).
+Solo lectura: UNA peticion de listado (`POST /jobs`, limit=1) por sitio, con
+el MISMO transporte que el fetcher real (`workday.pedir_cxs`: curl por
+defecto, urllib solo si curl no esta instalado). No ingesta avisos ni escribe
+en la BD (abre la base en modo solo lectura, sin migraciones).
 
 Uso:
   python -X utf8 tools\\sonda_workday_429.py                # solo sitios en error
   python -X utf8 tools\\sonda_workday_429.py --todos        # todos los Workday
   python -X utf8 tools\\sonda_workday_429.py --sitio workday-roche
   python -X utf8 tools\\sonda_workday_429.py --limite 5 --espera 2
+  python -X utf8 tools\\sonda_workday_429.py --cabeceras    # todas las cabeceras
 
 Codigos de salida:
   0 = todos HTTP 200  -> IP limpia: se puede re-barrer Workday
-  2 = algun HTTP 429  -> IP castigada: NO reintentar hoy (esperar a que se
-                         enfríe o cambiar de IP; insistir alarga el castigo)
+  2 = algun HTTP 429  -> NO reintentar hoy. El 429 de Workday es (medido
+                         2026-12-25) un Cloudflare challenge al fingerprint
+                         del cliente, NO un rate-limit: el veredicto lo
+                         distingue («CHALLENGE=cf-mitigated») — ver
+                         docs/SCRAPING.md «Causa raíz 2026-12-25».
   1 = otro error (red, URL invalida, BD ausente)
 
 Medido 2026-12-16 (ver docs/SCRAPING.md, seccion "Rate limit de Workday"): el
 429 tiene DOS capas — una global por IP y umbral propio por tenant — asi que
 una sonda que toca UNA vez cada tenant distingue "IP castigada" de "tenant
-concreto bloqueado".
+concreto bloqueado". (La causa de esas "capas" resulto ser el challenge
+adaptativo por tenant, no un cupo: ver «Causa raíz 2026-12-25».)
+
+Captura de diagnostico (2026-12-25): imprime las cabeceras clave de CADA
+respuesta (`server`, `content-type`, `cf-mitigated`, `Retry-After`,
+`X-RateLimit-*`/`RateLimit-*`) y, en un no-200, los primeros ~200 chars del
+cuerpo. Motivo: Workday sirve el 429 de `/wday/cxs/` desde un WAF adaptativo
+que puede devolver TANTO un rate-limit (JSON) COMO un Cloudflare managed
+challenge (HTML con `cf-mitigated: challenge`) — son causas distintas con
+medidas distintas. `--cabeceras` vuelca TODAS las cabeceras de cada
+respuesta.
 """
 import argparse
 import json
 import sqlite3
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 from jobpulse_v15.db import Database
-from jobpulse_v15.workday import WorkdayFetcher
-
-#: Mismo UA que el fetcher real (workday._request_json).
-UA = "JobPulse-CR-v1.5"
+from jobpulse_v15.workday import (
+    WorkdayFetchError,
+    WorkdayFetcher,
+    es_challenge,
+    pedir_cxs,
+)
 
 
 def sitios_a_sondear(
@@ -86,8 +101,44 @@ def sitios_a_sondear(
     return filas
 
 
-def sondear(fila: sqlite3.Row, *, timeout: float) -> tuple[object, str]:
-    """1 peticion de listado. Devuelve (codigo_http_o_etiqueta, detalle)."""
+#: Cabeceras que interesan siempre (diagnostico de rate-limit vs. challenge).
+CLAVES = ("server", "content-type", "cf-mitigated", "retry-after",
+          "retry-after-ms", "x-ratelimit-limit", "x-ratelimit-remaining",
+          "x-ratelimit-reset", "ratelimit-limit", "ratelimit-remaining",
+          "ratelimit-reset", "x-request-id")
+
+
+def _detalle_cabeceras(headers, *, todas: bool) -> str:
+    """`k=v` de las cabeceras clave (o de todas, si `todas`)."""
+    if not headers:
+        return ""
+    pares = []
+    for nombre in headers:
+        bajo = nombre.lower()
+        if todas or bajo in CLAVES or "ratelimit" in bajo or "rate-limit" in bajo:
+            valor = headers.get(nombre)
+            if valor and len(str(valor)) > 120:
+                valor = str(valor)[:120] + "…"
+            pares.append(f"{bajo}={valor}")
+    return " | ".join(pares)
+
+
+def _detalle_cuerpo(cuerpo: bytes) -> str:
+    """Primeros ~200 chars del cuerpo de un no-200 (JSON de rate-limit vs.
+    HTML de challenge: `cf_chl_opt`, `Just a moment`, `Security Check`)."""
+    texto = cuerpo[:300].decode("utf-8", "replace")
+    return " ".join(texto.split())[:200]
+
+
+def sondear(
+    fila: sqlite3.Row, *, timeout: float, todas_cabeceras: bool = False
+) -> tuple[object, str]:
+    """1 peticion de listado con el MISMO transporte que el fetcher.
+
+    Usa `workday.pedir_cxs` (curl por defecto): asi "exit 0" significa
+    "el fetcher va a pasar", no "urllib paso una vez" (medido 2026-12-25:
+    con urllib la sonda desafia donde curl pasa).
+    """
     tenant, cluster, board = WorkdayFetcher._parse_board_url(fila["base_url"])
     config = json.loads(fila["site_config_json"] or "{}")
     query = config.get("search_text") or "Costa Rica"
@@ -95,31 +146,27 @@ def sondear(fila: sqlite3.Row, *, timeout: float) -> tuple[object, str]:
         f"https://{tenant}.{cluster}.myworkdayjobs.com"
         f"/wday/cxs/{tenant}/{board}/jobs"
     )
-    body = json.dumps(
-        {"appliedFacets": {}, "limit": 1, "offset": 0, "searchText": query}
-    ).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=body,
-        method="POST",
-        headers={
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "User-Agent": UA,
-        },
-    )
+    payload = {"appliedFacets": {}, "limit": 1, "offset": 0, "searchText": query}
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, ""
-    except urllib.error.HTTPError as exc:
-        detalle = ""
-        if exc.code == 429:
-            retry_after = exc.headers.get("Retry-After")
-            if retry_after:
-                detalle = f"Retry-After={retry_after}"
-        return exc.code, detalle
-    except Exception as exc:  # noqa: BLE001 - la sonda reporta, no decide
-        return "ERROR", str(exc)[:80]
+        status, cabeceras, cuerpo = pedir_cxs(
+            url, metodo="POST", payload=payload, timeout=timeout
+        )
+    except WorkdayFetchError as exc:
+        return "ERROR", str(exc)[:160]
+    partes: list[str] = []
+    if status != 200 and es_challenge(cabeceras):
+        # No es rate-limit: es el WAF desafiando al cliente (ver
+        # docs/SCRAPING.md «Causa raíz»). Con el transporte curl esto seria
+        # raro; si aparece, el sitio no se puede barrer ahora mismo.
+        partes.append("CHALLENGE=cf-mitigated (fingerprint, NO rate-limit)")
+    cab = _detalle_cabeceras(cabeceras, todas=todas_cabeceras)
+    if cab:
+        partes.append(cab)
+    if status != 200:
+        cuerpo_txt = _detalle_cuerpo(cuerpo)
+        if cuerpo_txt:
+            partes.append(f"cuerpo: {cuerpo_txt}")
+    return status, " | ".join(partes)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -136,6 +183,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="segundos entre peticiones (por defecto 1.5)")
     parser.add_argument("--timeout", type=float, default=20.0, metavar="SEG",
                         help="timeout por peticion (por defecto 20)")
+    parser.add_argument("--cabeceras", action="store_true",
+                        help="volver TODAS las cabeceras de cada respuesta")
     args = parser.parse_args(argv)
 
     db = Database()
@@ -155,12 +204,16 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"sonda Workday: {len(filas)} sitio(s), 1 peticion de listado c/u\n")
     resultados: dict[str, object] = {}
+    detalles: dict[str, str] = {}
     for indice, fila in enumerate(filas):
         try:
-            codigo, detalle = sondear(fila, timeout=args.timeout)
+            codigo, detalle = sondear(
+                fila, timeout=args.timeout, todas_cabeceras=args.cabeceras
+            )
         except ValueError as exc:  # URL invalida en la BD
             codigo, detalle = "URL-INVALIDA", str(exc)[:80]
         resultados[fila["site_id"]] = codigo
+        detalles[fila["site_id"]] = detalle
         marca = fila["health_status"] or "-"
         extra = f" ({detalle})" if detalle else ""
         print(f"  {fila['site_id']:34s} salud={marca:8s} -> HTTP {codigo}{extra}")
@@ -174,8 +227,19 @@ def main(argv: list[str] | None = None) -> int:
           f"{len(otros)} con otro resultado")
 
     if r429:
-        print("VEREDICTO: IP castigada (429). NO reintentar hoy: esperar a que "
-              "se enfríe o cambiar de IP.")
+        hay_challenge = any(
+            "CHALLENGE" in detalles.get(s, "") for s in r429
+        )
+        if hay_challenge:
+            print(
+                "VEREDICTO: challenge de Cloudflare (cf-mitigated, NO "
+                "rate-limit): el WAF esta desafiando al cliente. NO barrer "
+                "hoy; el transporte curl del fetcher deberia pasar — si la "
+                "sonda (curl) da challenge, re-sondar mas tarde."
+            )
+        else:
+            print("VEREDICTO: HTTP 429 sin challenge (rate-limit declarado). "
+                  "NO reintentar hoy: esperar a que se enfríe.")
         return 2
     if otros:
         print("VEREDICTO: revisar los resultados que no son 200 ni 429 "

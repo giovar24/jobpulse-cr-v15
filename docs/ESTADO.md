@@ -3,37 +3,29 @@
 > Este archivo ES el estado. Se lee primero y se **reescribe completo** al
 > cerrar cada sesión (no se anexan handoffs: la bitácora histórica vive en
 > `docs/bitacora/` solo para arqueología). Última actualización:
-> **2026-12-24 (prueba con datos frescos: barrido de 78 sitios + ANE → corpus
-> 1.398; enriquecimiento IA local MEDIDO — E2B+b13605 estable: 839 llamadas,
-> 0 errores, 96,5 % en el ciclo crítico; verificado que el idioma del aviso
-> ya se detecta solo (98,9 %) y que la regla del idioma base ya aplica en el
-> motor; vía NVIDIA 4/5; corrida vigente `20261224_213613`; verificación
-> exit 0)**.
+> **2026-12-25 (causa raíz del 429 de Workday MEDIDA: no es rate-limit, es un
+> Cloudflare challenge al fingerprint del cliente → transporte curl + gate de
+> challenge implementados; sonda con el mismo transporte; validado en vivo
+> (roche/accenture/ing → 200); suite 1631 passed + 2740 subtests)**.
 
 ## Cómo retomar (próxima sesión)
 
-1. **Workday · barrer con la IP ya diagnosticada.** Dato medido 24-12: los 8
-   crónicos en `error` dieron **6/8 en 429** (solo accenture y unisys 200) y,
-   **el mismo día**, `workday-intel` (healthy) respondió **200** → el 429 es
-   **POR TENANT**; la capa global por IP NO está caliente. Opciones:
-   - **Barrido explícito de los 43 healthy** (sin rotación: la rotación
-     elegiría a los crónicos primero —son los que más tiempo llevan sin
-     correr— y el cortacircuitos aplazaría a todos; elegir a mano se
-     respeta). Anotar `detalles_pedidos` en `pipeline etapas --json` para
-     seguir ajustando el 17.
-   - **No reintentar los 8 crónicos** el mismo día que dan 429 (hoy 24-12
-     siguen en 429; el castigo lleva 3+ días: 21-12 y 24-12).
-   - Sonda: `.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py`
-     (exit 0 = limpia). **OJO**: por defecto solo sondea los sitios en
-     `error` (los crónicos); `--sitio <id>` sondea uno healthy — es el
-     pre-chequeo barato antes de decidir barrer.
-2. **Subobjetivo · fórmula anti-castigo** (pedido 2026-12-21): el dato del
-   24-12 refuerza la hipótesis **por tenant** (crónicos castigados 3+ días
-   mientras un tenant tranquilo responde 200 desde la misma IP). Falta
-   medir: ¿el castigo de los crónicos se enfría solo? ¿cuál es el umbral por
-   tenant en peticiones/tiempo? ¿las cabeceras `Retry-After`/`X-RateLimit-*`
-   del 429 declaran ventana? La sonda de UN healthy (`--sitio`) es el
-   pre-chequeo barato antes de cualquier barrido.
+1. **Workday · PRIMER barrido con transporte curl** (el paso que falta para
+   cerrar el subobjetivo): la sonda con curl ya da **exit 0** (25-12:
+   accenture, ing, roche → 200; `roche` nunca había pasado). Barrer con la
+   rotación normal (o lista explícita si se quiere un grupo concreto) y
+   anotar: `cf-mitigated` en algún sitio (¿curl también es desafiado a
+   ritmo alto?) y `detalles_pedidos` en `pipeline etapas --json` (¿sigue
+   valiendo el tope 17?). Prudencia: probar **UN** sitio primero, no el
+   grupo entero. Detalle: `docs/SCRAPING.md` §«Causa raíz 2026-12-25»
+   (pendientes de medir).
+2. **Subobjetivo · fórmula anti-castigo (pedido 2026-12-21): RESUELTO** —
+   la causa raíz está medida (challenge de Cloudflare, no cupo; ver
+   §Última sesión). La regla de decisión vigente: **sonda con el MISMO
+   transporte que el fetcher** (`sonda_workday_429.py`, exit 0 = barrer) y,
+   en el barrido, un 429 con `cf-mitigated` = falla YA sin reintentos.
+   No hay «fórmula de peticiones/ventana» que descubrir: no existe cupo
+   declarado (sin `Retry-After` ni `X-RateLimit-*`).
 3. **Firma del caso abierto**: `linkedin-4502477901` (único
    `educacion_no_confirmada`; NVIDIA no dio veredicto: el razonador agotó
    `max_tokens=4000` — trampa ya documentada de los modelos que razonan).
@@ -42,9 +34,9 @@
 4. **Dominios de los 246 nuevos** (opcional, local E2B, ~10-15 min):
    `run_dominios.py`. Sin ellos el motor usa el alias (capa 1); no bloquea
    el Paso 5.
-5. **Suite**: NO se corrió hoy (no se tocó código). Base verificada
-   2026-12-23: **1625 passed + 2740 subtests** (794 s). Correrla solo si se
-   toca código.
+5. **Suite**: **corrida HOY (25-12): 1631 passed + 2740 subtests (815 s)**
+   — código tocado (transporte Workday). No hace falta re-correrla si la
+   próxima sesión no toca código.
 6. **Perfil · huecos**: **6 huecos de skill genuinos** (`devops`, `ocr`,
    `mulesoft`, `refrigeracion`, `capex`, `kyc`) — sin cambio hoy. El
    auto-resolver del CV resuelve lo que el CV menciona (con el CV real
@@ -56,17 +48,16 @@
 
 **Corpus 1.398 avisos, TODO procesado** por la corrida vigente
 **`20261224_213613`** · **1 caso `educacion_no_confirmada`** (pendiente
-firma) · **IA local (E2B+b13605) medida con datos frescos: estable**
-(839 llamadas, 0 errores, 96,5 % en el ciclo crítico, 1.910 s) ·
-**Workday: el 429 es POR TENANT** (intel 200 el mismo día que 6 crónicos en
-429) · `posting_language` 98,9 % completo (detección determinista automática
+firma) · **el 429 de Workday es un Cloudflare challenge al fingerprint del
+cliente (NO rate-limit) → transporte curl implementado y validado** ·
+`posting_language` 98,9 % completo (detección determinista automática
 al guardar, sin IA).
 
 ## Estado del corpus y del pipeline
 
-| Pieza | Estado (2026-12-24) |
+| Pieza | Estado (2026-12-25) |
 |---|---|
-| Avisos | **1.398** · barrido 24-12: 78 sitios (23,7 min, **0 errores**) → **126 nuevos** + ANE **120** (re-login) |
+| Avisos | **1.398** · último barrido 24-12: 78 sitios (23,7 min, **0 errores**) → **126 nuevos** + ANE **120** (re-login) · **hoy NO se barrió** (día de diagnóstico) |
 | Análisis | **1.398 evaluados** · **4.432 requisitos** · **5 sin `codigo_canonico`** (3 `matlab` + licencias `A3` y `B`, en cola) |
 | IA (skills/idiomas) | **Pase completo local E2B 24-12** (1.910,5 s): crítico **248/257 (96,5 %)** · completo 17/47 · **718 campos llenados** · **839 llamadas, 0 errores** · estancados **789→1.010** · skills **1.397/1.398** · languages **866** |
 | **Idioma del aviso** | **987 es · 388 en · 21 mixed · 2 undetermined (98,9 %)** · el detector determinista corre **al guardar** (`save_job` → `detectar_idioma_del_aviso`, sin IA) · la regla del idioma base ya aplica en `matching.requisitos_efectivos` (requisito **implícito al evaluar**, no se guarda en `job_requirements`) |
@@ -81,15 +72,25 @@ al guardar, sin IA).
 | Cola taxonomía | **2.399** variantes sin concepto (+208 por los nuevos; NO es bug) |
 | Evidencia | `docs/PASO5_EVIDENCIA_2026-12-24.md` · `verificar_evidencia.py` **exit 0 (109 verificaciones)** · revisión: 1 caso |
 | **Motor de inferencia** | **b13605** (por defecto) · E2B canónico · E4B en instalador · 12B inviable por VRAM |
+| **Suite** | **1631 passed + 2740 subtests (815 s, 25-12)** — transporte Workday cubierto |
 
-## Scraping: estado (2026-12-24)
+## Scraping: estado (2026-12-25)
 
-- **24-12 · Workday diagnosticado POR TENANT**: sonda de los 8 crónicos
-  **6/8 en 429** (accenture y unisys 200) y, **el mismo día**,
-  `workday-intel` (healthy) dio **200** → la capa global por IP está fría;
-  el umbral por tenant manda. **NO se barrió Workday** (regla exit 2 = no
-  reintentar; y la rotación habría elegido a los crónicos primero).
-  Detalle: `docs/SCRAPING.md` («Dos capas de 429»).
+- **25-12 · CAUSA RAÍZ DEL 429 MEDIDA (leer `docs/SCRAPING.md` §«Causa
+  raíz 2026-12-25»)**: el 429 **NO es rate-limit ni cupo por tenant** — es
+  un **Cloudflare managed challenge al fingerprint TLS/HTTP del cliente**
+  (`cf-mitigated: challenge`, HTML, **sin `Retry-After` ni
+  `X-RateLimit-*`**). Prueba lado a lado, misma IP/minuto/body/UA:
+  **curl.exe → 200 · urllib → 429**. Es adaptativo (synnex 429→200 en
+  7 min). **Medida tomada**: transporte **curl** en
+  `WorkdayFetcher._request_json` (`workday.pedir_cxs`, fallback urllib),
+  **gate de challenge sin reintentos**, sonda con el mismo transporte.
+  Validado en vivo: sonda curl → accenture/ing/**roche** en 200 (roche en
+  error desde el 12-03, nunca había pasado).
+- **25-12 · detalle dual**: la MISMA URL de detalle con score bajo devolvió
+  **200 con urllib y con curl** (cuerpo idéntico de 9.430 bytes) → el
+  split «listado 200 ≠ detalle 429» del 12-19 era urllib con score
+  elevado, no algo propio del endpoint.
 - **24-12 · barrido de los otros 78 sitios**: 23,7 min · 380 encontrados ·
   **126 nuevos** · **0 errores** (`pipe_20261224_124103`). ANE entró
   `requires_login` (sesión caducada) → `login_ane.py --mantener-abierto` →
@@ -98,9 +99,10 @@ al guardar, sin IA).
   fallo real (el resumen del pipeline manda).
 - **20-12 · ROTACIÓN de Workday (NO revertir)**: 17 tenants por sesión
   (`aplazado_ventana` / `aplazado_tope` NO son errores). El 17 sigue sin
-  medirse contra `detalles_pedidos` (no hubo barrido Workday ni hoy).
-- **16-12 (medido)**: el 429 tiene dos capas (global por IP + umbral por
-  tenant). `MAX_DETALLES_POR_BARRIDO = 5`.
+  medirse contra `detalles_pedidos` (sin barrido Workday desde entonces).
+- **16-12 (medido)**: `MAX_DETALLES_POR_BARRIDO = 5` (freno de ritmo; la
+  «ventana de 3 días» y el tope siguen vigentes, pero ya NO describen el
+  mecanismo: no hay cupo).
 - **14-12**: los 3 arreglos del barrido (reapertura CDP + reintento único,
   pasada de recuperación, omisión de detalle conocido) implementados con
   tests; no revertir.
@@ -138,38 +140,44 @@ al guardar, sin IA).
 
 ## Pendientes en orden
 
-1. **Workday · barrer los 43 healthy con lista explícita** (o re-sondar
-   crónicos otro día) — §Cómo retomar 1.
-2. **Subobjetivo · fórmula anti-castigo** — §Cómo retomar 2.
-3. **Firma de `linkedin-4502477901`** (2ª persona) — §Cómo retomar 3.
-4. **Dominios de los 246 nuevos** (opcional, local).
-5. **Perfil · cerrar los 6 huecos genuinos con dato real.**
-6. **P9 · punto ciego de `avisos_con_campos_sin_integrar`** (latente).
-7. **El truncado de 2000 chars es sistémico**: skills y demás campos sin su
+1. **Workday · PRIMER barrido con curl** (probar UN sitio primero; anotar
+   `cf-mitigated` y `detalles_pedidos`) — §Cómo retomar 1.
+2. **Firma de `linkedin-4502477901`** (2ª persona) — §Cómo retomar 3.
+3. **Dominios de los 246 nuevos** (opcional, local).
+4. **Perfil · cerrar los 6 huecos genuinos con dato real.**
+5. **P9 · punto ciego de `avisos_con_campos_sin_integrar`** (latente).
+6. **El truncado de 2000 chars es sistémico**: skills y demás campos sin su
    `contexto_*` (salario e idioma ya lo tienen).
-8. **Postulaciones · señales huérfanas + clasificación en español.**
-9. **Regla C · matching holístico** (pendiente de implementar,
+7. **Postulaciones · señales huérfanas + clasificación en español.**
+8. **Regla C · matching holístico** (pendiente de implementar,
    `docs/PLAN_MEJORAS.md` §6.4).
 
-## Última sesión — qué se hizo y por qué (2026-12-24: prueba con datos frescos + medición de la IA local)
+## Última sesión — qué se hizo y por qué (2026-12-25: causa raíz del 429 + transporte curl)
 
-> Objetivo del usuario: scraping nuevo, verificar si Workday da problemas y
-> medir el desempeño de la IA local para enriquecimiento (la externa de
-> Google ya estaba testeada). Cierre: commit + push.
+> Objetivo del usuario: encontrar el motivo real del castigo de Workday
+> (subobjetivo del 2026-12-21: reemplazar «sondar → barrer → pagar 429» por
+> una regla de decisión) y tomar medidas. Cierre: commit (sin push sin
+> confirmación).
 
 | Se hizo | Por qué |
 |---|---|
-| **Sonda Workday (8 crónicos + 1 healthy)** | Pedido de verificación: 6/8 crónicos en 429, pero `workday-intel` 200 **el mismo día** → **el 429 es por tenant, la IP global no está caliente** (dato clave para el subobjetivo). Regla aplicada: no se barrió Workday hoy (exit 2 = no reintentar; la rotación habría elegido a los crónicos primero). |
-| **Barrido de 78 sitios (sin Workday)** | Datos frescos: 23,7 min · 380 encontrados · **126 nuevos** · **0 errores**. |
-| **Re-login ANE + barrido ANE** | La sesión caducó (el fetcher la detecta, borra el archivo y omite con `requires_login`): `login_ane.py --mantener-abierto` + barrido inmediato = **120 avisos**, sitio `healthy`. |
-| **Enriquecimiento IA local (E2B+b13605)** | Prueba de desempeño pedida: **1.910,5 s · 839 llamadas · 0 errores · 96,5 %** en ciclo crítico · **718 campos** · estancados 789→1.010 · re-análisis 147 actualizados, 0 errores. **Estable** — no cambiar modelo ni motor. |
-| **Investigación del idioma del aviso** | Pregunta del usuario («¿la IA puede reconocer el idioma del aviso o está fallando?»): verificado que **no hace falta IA** — el detector determinista corre al guardar (`save_job` → `detectar_idioma_del_aviso`; 98,9 % lleno) y la regla del idioma base ya aplica en `requisitos_efectivos` como requisito implícito al evaluar. Los 532 sin `languages` = avisos que no piden idioma (**diseño, no fallo**). Nada que arreglar. |
-| **Backfill + vía (NVIDIA) + 2 corridas del Paso 5** | Cerrar el pipeline con los 246 nuevos: backfill 0 resueltos (5 a cola de taxonomía); vía **4/5 `experiencia`** (1 sin veredicto: el razonador agotó `max_tokens`); corridas `212402` → `213613`; `educacion_no_confirmada` 5→1; `descartada` 79 sin cambio («no bloquea» ≠ «cumple»). |
-| **Evidencia + verificación + revisión** | `PASO5_EVIDENCIA_2026-12-24.md` (1.436 líneas) · `verificar_evidencia.py` **exit 0 (109)** · `PASO5_REVISION_PENDIENTES.md`: 1 caso. Evidencias viejas (06/08/10/13/14/21-12) **borradas** («se borra la vieja»). |
-| **Docs**: ESTADO + SCRAPING | Los porqués medidos sobreviven a la sesión. **Suite NO corrida** (no se tocó código). |
+| **Sonda inicial (exit 2)** | 5/8 crónicos en 429 con urllib → no barrer; además análisis histórico SIN red (429 por día y por tenant en la BD). |
+| **Prueba lado a lado urllib vs curl** | Para aislar la variable: misma IP, minuto, body y UA contra hpe/synnex/intel → **curl 200 · urllib 429 challenge** en el mismo tenant en segundos. Causa raíz: **Cloudflare managed challenge al fingerprint TLS/HTTP**, no rate-limit (cabeceras `cf-mitigated: challenge`, sin `Retry-After`). |
+| **Transporte curl en `workday.py`** | Un challenge no se pasa esperando ni reintentando con el mismo cliente → `pedir_cxs()` usa `curl.exe` (fallback urllib solo si curl falta) y `_request_json` **falla YA** ante un challenge (mensaje con «429» para el cortacircuitos). El backoff/`presupuesto_429` queda SOLO para un 429 sin challenge (no observado). |
+| **Sonda con el mismo transporte** | Para que «exit 0» signifique «el fetcher va a pasar», no «urllib pasó una vez». Veredicto distingue challenge vs rate-limit. |
+| **Validación en vivo** | Sonda curl → **accenture, ing, roche en 200, exit 0** — `roche` estaba en `error` desde el 12-03 y **nunca** había respondido 200 (era el cliente, no el tenant). Detalle dual: misma URL de detalle → 200 con ambos transportes (cuerpo idéntico). |
+| **Tests** | `tests/test_workday.py` **49 passed** (6 nuevos: challenge sin reintento, curl primero, parseo de salida, `es_challenge`) + **suite completa 1631 passed + 2740 subtests (815 s)**. |
+| **Docs**: SCRAPING (§Causa raíz), AGENTS, PIPELINE | Los porqués medidos sobreviven a la sesión: tabla lado a lado, evidencia de cabeceras, pendientes de medir, desmentido del «bloqueo persistente de roche» y de la «fórmula de peticiones/ventana». |
 
 ## Qué NO rehacer (ya está completo)
 
+- **La causa raíz del 429 (25-12)**: está MEDIDA y documentada
+  (`SCRAPING.md` §«Causa raíz 2026-12-25»). **No volver a buscar «la
+  fórmula de peticiones/ventana»** (no hay cupo declarado) ni a culpar «la
+  IP castigada» / «el tenant bloqueado» sin mirar `cf-mitigated`. **No
+  rehacer los experimentos urllib vs curl.**
+- **No reintentar los crónicos con urllib**: el transporte por defecto ya
+  es curl; la sonda manda (exit 0 = barrer).
 - **La medición de IA local con datos frescos (24-12)**: E2B+b13605 estable
   (839 llamadas/0 errores, 96,5 %). **No re-benchmarkear** ni cambiar modelo
   ni motor.
@@ -180,7 +188,6 @@ al guardar, sin IA).
 - **Los 4 vía del 24-12**: guardados en `job_match_via_ia` (anclados al
   `text_hash`) y aplicados por la corrida `213613`. Re-clasificar solo con
   conciencia (`--reclasificar`).
-- **No reintentar los 8 crónicos de Workday** (24-12 en 429; llevan 3+ días).
 - **La búsqueda de mejora sobre el E2B (23-12)**: 4 candidatos probados,
   ninguno lo supera (Ling, LFM2.5-8B, Qwen3.5-9B, 12B inviable). **No
   re-descargar ni re-medir**; no buscar más candidatos sin hipótesis nueva.
@@ -199,10 +206,13 @@ al guardar, sin IA).
   caso.
 - **La curación de taxonomía (19-12)**: si se cura de nuevo, re-analizar con
   `enrich requirements-source --apply` antes del backfill y del Paso 5.
-- **La lección de la sonda (19-12)**: listado 200 ≠ detalle 200.
+- **La lección de la sonda (19-12)**: listado 200 ≠ detalle 200 — matizada
+  el 25-12 (era urllib con score elevado); mantener la prudencia de probar
+  UN sitio antes del grupo.
 - **El lector de postulaciones por correo (17-12)**: no revertir.
 - **El tope de refresco, la sonda y la cadencia (16-12)**:
-  `MAX_DETALLES_POR_BARRIDO = 5`. No reintentar Workday el mismo día.
+  `MAX_DETALLES_POR_BARRIDO = 5`. No reintentar Workday el mismo día que
+  da 429.
 - **El plan de mejores puestos (16-12)**: no borrar.
 - **Los 3 arreglos del barrido (14-12)**: no revertir.
 - **La decisión de no migrar**: esquema 35 sin cambios; no abrir tablas
@@ -212,7 +222,8 @@ al guardar, sin IA).
 - **El pase re-enriqueció todo el corpus (21-12)**: la huella de estancados
   se invalida al cambiar modelo/base URL — NO es un bug.
 - **El barrido del 12-12**: presupuesto de 429 validado; no revertir.
-- **No paralelizar Workday**: el 429 es por IP/tenant. Ya está medido.
+- **No paralelizar Workday**: sigue siendo una sola IP y el ritmo eleva el
+  score. Ya está medido.
 - **El compendio de conocimientos por título (11-12)**: NO se implementa.
 - **P8 · el idioma (10-12)**: cerrado de punta a punta.
 - **La regla del salario de relleno (10-12)**: `$1` no es un dato.

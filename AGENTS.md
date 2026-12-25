@@ -317,6 +317,18 @@ queda `codigo_canonico = NULL` **a propósito** en la cola
   en error el mismo día** (el 12-15: 6 corridas en 11 min, todas «presupuesto
   agotado» → alargaron el castigo). Sonda de IP:
   `.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py` (**exit 0** = limpia).
+- **El 429 de Workday NO es rate-limit: es un Cloudflare challenge al
+  fingerprint del cliente (medido 2026-12-25, NO revertir)**: misma IP,
+  minuto, body y UA — **curl → 200 y urllib → 429** (`cf-mitigated:
+  challenge`, HTML, **sin `Retry-After` ni `X-RateLimit-*`**). Por eso el
+  transporte por defecto es **curl** (`workday.pedir_cxs`, cae a urllib solo
+  si curl no está) y un 429 con challenge **falla YA, sin reintentos** (el
+  mensaje lleva «429» para el cortacircuitos). La sonda usa el **mismo
+  transporte**: «exit 0» = «el fetcher va a pasar». Validado: `roche`
+  (en error desde el 12-03, nunca había pasado) → 200. Detalle y pendientes
+  de medir: `docs/SCRAPING.md` §«Causa raíz 2026-12-25». **No volver a
+  culpar «la IP castigada» sin mirar `cf-mitigated`**; los topes de ritmo
+  (5 detalles, ventana 3 días) siguen siendo válidos como freno.
 - **Rotación de sitios Workday (2026-12-20, NO revertir)**: un barrido ya **no
   encadena siempre los mismos 51 tenants**. `scraper.ejecutar_barrido(rotacion=True)`
   (lo pasan la etapa `scrape` del pipeline y el barrido de **grupo** de la UI v2)

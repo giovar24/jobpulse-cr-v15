@@ -4,7 +4,11 @@ from html.parser import HTMLParser
 from http.client import HTTPException
 import json
 import logging
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import time
 import unicodedata
 from typing import Any
@@ -23,6 +27,10 @@ from jobpulse_v15.ubicaciones_cr import (
 
 logger = logging.getLogger("jobpulse.workday")
 
+#: User-Agent identico para los dos transportes (medido 2026-12-01: el
+#: limitador no lo mira; se mantiene el mismo para no cambiar dos variables).
+UA_WORKDAY = "JobPulse-CR-v1.5"
+
 
 PAGE_SIZE = 20
 MAX_PAGES = 10
@@ -40,6 +48,193 @@ province_key = clave
 
 class WorkdayFetchError(RuntimeError):
     """Workday devolvio una respuesta no valida o un error HTTP/transporte."""
+
+
+# ---------------------------------------------------------------------------
+# Transporte (MEDIDO 2026-12-25, ver docs/SCRAPING.md «Causa raíz»)
+#
+# El 429 de Workday NO es un rate-limit: es un Cloudflare managed challenge
+# (`cf-mitigated: challenge`) que puntua el FINGERPRINT TLS/HTTP del cliente.
+# Misma IP, mismo minuto, mismo body, misma UA: curl.exe -> 200, urllib -> 429
+# challenge. Un challenge NO se pasa esperando ni reintentando, pero SI con
+# otro cliente. Por eso el transporte por defecto es curl (Windows 10+ lo
+# trae; cero dependencias) con caida a urllib solo si curl no esta instalado.
+# ---------------------------------------------------------------------------
+
+
+def es_challenge(cabeceras: dict[str, str]) -> bool:
+    """True si la respuesta es un challenge de Cloudflare (no un rate-limit).
+
+    Contrato: ``cabeceras`` con claves en minusculas (asi las devuelven
+    ``pedir_con_curl`` y ``pedir_con_urllib``).
+    """
+    return str(cabeceras.get("cf-mitigated", "")).strip().lower() == "challenge"
+
+
+def _leer_cabeceras_curl(ruta: str) -> dict[str, str]:
+    """Cabeceras de un archivo `-D` de curl (ultimo bloque HTTP, claves en
+    minusculas). Un archivo intermedio tipo `100 Continue` se descarta."""
+    try:
+        with open(ruta, "rb") as archivo:
+            crudo = archivo.read()
+    except OSError:
+        return {}
+    bloques = re.split(r"\r?\n\r?\n", crudo.decode("utf-8", "replace"))
+    mejor = ""
+    for bloque in bloques:
+        if bloque.startswith("HTTP/"):
+            mejor = bloque
+    if not mejor and bloques:
+        mejor = bloques[-1]
+    cabeceras: dict[str, str] = {}
+    for linea in mejor.splitlines()[1:]:
+        if ":" in linea:
+            nombre, valor = linea.split(":", 1)
+            cabeceras[nombre.strip().lower()] = valor.strip()
+    return cabeceras
+
+
+def pedir_con_curl(
+    url: str,
+    *,
+    metodo: str = "POST",
+    payload: dict[str, Any] | None = None,
+    timeout: float = 20.0,
+) -> tuple[int, dict[str, str], bytes] | None:
+    """POST/GET con ``curl.exe``. Devuelve ``(status, cabeceras, cuerpo)``
+    o ``None`` si curl no esta instalado (el llamador cae a urllib).
+
+    El body va por stdin (``--data-binary -``): en Windows, pasar JSON con
+    ``-d '{...}'`` desde PowerShell se come las comillas y la app Workday
+    devuelve un 500 espurio (medido 2026-12-25, NO es un estado de Workday).
+    """
+    exe = shutil.which("curl")
+    if not exe:
+        return None
+    data = (
+        json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        if payload is not None
+        else None
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        ruta_cab = os.path.join(tmp, "cabeceras.txt")
+        ruta_cuerpo = os.path.join(tmp, "cuerpo.txt")
+        comando = [
+            exe, "-s", "-S",
+            "-X", metodo,
+            url,
+            "-H", "Accept: application/json",
+            "-H", "Content-Type: application/json",
+            "-H", f"User-Agent: {UA_WORKDAY}",
+            "--connect-timeout", str(max(1, int(timeout))),
+            "--max-time", str(max(1, int(timeout))),
+            "-D", ruta_cab,
+            "-o", ruta_cuerpo,
+            "-w", "%{http_code}",
+        ]
+        if data is not None:
+            # Body por ARCHIVO (no stdin): con `-d @archivo` curl manda
+            # Content-Length fijo, igual que en la prueba que paso el
+            # challenge; desde stdin podria mandar chunked.
+            ruta_enviado = os.path.join(tmp, "enviado.txt")
+            with open(ruta_enviado, "wb") as archivo:
+                archivo.write(data)
+            comando.extend(["--data-binary", f"@{ruta_enviado}"])
+        kwargs: dict[str, Any] = {
+            "capture_output": True,
+            "timeout": timeout + 15.0,
+        }
+        if os.name == "nt":
+            # Sin ventana de consola parpadeante cuando la UI lanza el
+            # barrido (mismo criterio que el resto de subprocess de la app).
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        try:
+            proc = subprocess.run(comando, **kwargs)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise WorkdayFetchError(
+                f"No se pudo ejecutar curl para {url}: {exc}"
+            ) from exc
+        try:
+            with open(ruta_cuerpo, "rb") as archivo:
+                cuerpo = archivo.read()
+        except OSError:
+            cuerpo = b""
+        cabeceras = _leer_cabeceras_curl(ruta_cab)
+        crudo = proc.stdout.decode("ascii", "replace").strip()
+    if proc.returncode != 0 or not crudo.isdigit() or int(crudo) == 0:
+        stderr = proc.stderr.decode("utf-8", "replace").strip()[:200]
+        raise WorkdayFetchError(
+            f"curl fallo contra {url} (rc={proc.returncode}): {stderr}"
+        )
+    return int(crudo), cabeceras, cuerpo
+
+
+def pedir_con_urllib(
+    url: str,
+    *,
+    metodo: str = "POST",
+    payload: dict[str, Any] | None = None,
+    timeout: float = 20.0,
+) -> tuple[int, dict[str, str], bytes]:
+    """POST/GET con urllib (transporte original; queda como fallback)."""
+    data = (
+        json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        if payload is not None
+        else None
+    )
+    request = Request(
+        url,
+        data=data,
+        method=metodo,
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "User-Agent": UA_WORKDAY,
+        },
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            cuerpo = response.read()
+            status = getattr(response, "status", None)
+            if status is None:
+                status = response.getcode()
+            cabeceras = {
+                str(nombre).lower(): str(valor)
+                for nombre, valor in response.headers.items()
+            }
+            return int(status), cabeceras, cuerpo
+    except HTTPError as exc:
+        # El error HTTP TAMBIEN es una respuesta valida (status + cabeceras):
+        # el llamador decide si reintenta (429) o falla.
+        try:
+            cuerpo = exc.read()
+        except Exception:  # noqa: BLE001 - el cuerpo del error es opcional
+            cuerpo = b""
+        cabeceras = {
+            str(nombre).lower(): str(valor)
+            for nombre, valor in (exc.headers.items() if exc.headers else [])
+        }
+        return exc.code, cabeceras, cuerpo
+
+
+def pedir_cxs(
+    url: str,
+    *,
+    metodo: str = "POST",
+    payload: dict[str, Any] | None = None,
+    timeout: float = 20.0,
+) -> tuple[int, dict[str, str], bytes]:
+    """Peticion al endpoint CXS de Workday con el mejor transporte disponible.
+
+    Intenta **curl** (pasa el challenge de Cloudflare; medido 2026-12-25) y
+    cae a **urllib** solo si curl no esta instalado. Devuelve siempre
+    ``(status, cabeceras_en_minusculas, cuerpo)``; los fallos de transporte
+    lanzan ``WorkdayFetchError``.
+    """
+    resultado = pedir_con_curl(url, metodo=metodo, payload=payload, timeout=timeout)
+    if resultado is not None:
+        return resultado
+    return pedir_con_urllib(url, metodo=metodo, payload=payload, timeout=timeout)
 
 
 class WorkdayOffers(list[dict[str, Any]]):
@@ -122,6 +317,11 @@ class WorkdayFetcher:
         # el ritmo. 8 s entre peticiones es lo que aguanta un barrido largo; con
         # 0,15 s (antes) el barrido completo quemaba el cupo y 35 de 49
         # tenants acababan en 429 con 0 avisos.
+        # ACTUALIZADO 2026-12-25: ese "limite" era (tambien) un Cloudflare
+        # challenge adaptativo sobre el fingerprint del cliente — ver
+        # `pedir_cxs`. El ritmo sigue contando (eleva el score), pero el
+        # transporte curl es lo que ataca la causa; 8 s se conserva como
+        # freno de ritmo.
         self.request_delay = request_delay
         # 5 reintentos con `Retry-After` (y retroceso 20 s, 40 s, 80 s...).
         self.reintentos_429 = reintentos_429
@@ -481,45 +681,50 @@ class WorkdayFetcher:
         method: str,
         payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        data = (
-            json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            if payload is not None
-            else None
-        )
-        request = Request(
-            url,
-            data=data,
-            method=method,
-            headers={
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "User-Agent": "JobPulse-CR-v1.5",
-            },
-        )
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                body = response.read()
-        except HTTPError as exc:
-            # 429 = rate-limit de Workday. Medido 2026-12-01: al encadenar los
-            # tenants de un barrido completo, 35 de 49 acababan en 429 con 0
-            # avisos. Se honra `Retry-After` si viene y, si no, se espera con
-            # retroceso exponencial (6 s, 12 s, 24 s...) hasta `reintentos_429`.
-            intentos = 0
-            error = exc
-            while error.code == 429 and intentos < self.reintentos_429:
-                espera = self._espera_429(error, intentos)
+        intentos = 0
+        while True:
+            try:
+                status, cabeceras, cuerpo = pedir_cxs(
+                    url, metodo=method, payload=payload, timeout=self.timeout
+                )
+            except (URLError, TimeoutError, OSError, HTTPException) as exc:
+                raise WorkdayFetchError(
+                    f"No se pudo conectar con Workday para {url}: {exc}"
+                ) from exc
+
+            if status == 429 and es_challenge(cabeceras):
+                # MEDIDO 2026-12-25 (docs/SCRAPING.md «Causa raíz»): el 429
+                # con `cf-mitigated: challenge` NO es rate-limit — es el WAF
+                # de Cloudflare desafiando al fingerprint TLS/HTTP del
+                # cliente. Un challenge no se pasa esperando (la ventana de
+                # decaimiento es de minutos, no los 20-120 s del backoff) ni
+                # reintentando con el mismo cliente: cada reintento solo
+                # suma peticiones de riesgo. Se falla YA; el cortacircuitos
+                # de plataforma lo cuenta (el mensaje contiene "429") y la
+                # pasada de recuperacion lo retoma con curl, que SI pasa.
+                raise WorkdayFetchError(
+                    "Workday: HTTP 429 (challenge de Cloudflare, NO "
+                    f"rate-limit; cf-mitigated=challenge) para {url}; un "
+                    "challenge no se pasa reintentando. Se abandona el sitio."
+                )
+
+            if status == 429 and intentos < self.reintentos_429:
+                # 429 "de verdad" (sin challenge; no observado hasta hoy):
+                # se honra `Retry-After` si viene y, si no, retroceso
+                # exponencial (20 s, 40 s, 80 s...) hasta `reintentos_429`.
+                espera = self._espera_429(cabeceras, intentos)
                 restante = self.presupuesto_429 - self._castigo_429
                 if self.presupuesto_429 and espera >= restante:
                     # MEDIDO 2026-12-11: sin este corte, un tenant castigado
-                    # reintenta el 429 en CADA uno de sus avisos y el sitio se
-                    # come horas seguidas sin aportar nada (ing 12,8 min,
+                    # reintenta el 429 en CADA uno de sus avisos y el sitio
+                    # se come horas seguidas sin aportar nada (ing 12,8 min,
                     # roche 6,4 min, fourseasons 10,8 min). Es mejor dejarlo
                     # como `error` y seguir con el siguiente sitio.
                     raise WorkdayFetchError(
                         "Workday: presupuesto de 429 agotado "
                         f"({self.presupuesto_429:.0f}s) para el sitio; "
                         f"se abandona. Ultima URL: {url}."
-                    ) from error
+                    )
                 logger.warning(
                     "Workday: HTTP 429 en %s; esperando %.0fs (intento %d/%d).",
                     url, espera, intentos + 1, self.reintentos_429,
@@ -527,24 +732,16 @@ class WorkdayFetcher:
                 time.sleep(espera)
                 self._castigo_429 += espera
                 intentos += 1
-                try:
-                    with urlopen(request, timeout=self.timeout) as response:
-                        body = response.read()
-                    error = None
-                    break
-                except HTTPError as reintento:
-                    error = reintento
-            if error is not None:
+                continue
+
+            if status != 200:
                 raise WorkdayFetchError(
-                    f"Workday devolvio HTTP {error.code} para {url}."
-                ) from error
-        except (URLError, TimeoutError, OSError, HTTPException) as exc:
-            raise WorkdayFetchError(
-                f"No se pudo conectar con Workday para {url}: {exc}"
-            ) from exc
+                    f"Workday devolvio HTTP {status} para {url}."
+                )
+            break
 
         try:
-            decoded = json.loads(body.decode("utf-8"))
+            decoded = json.loads(cuerpo.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise WorkdayFetchError(
                 f"Workday devolvio JSON invalido para {url}."
@@ -556,13 +753,15 @@ class WorkdayFetcher:
         return decoded
 
     @staticmethod
-    def _espera_429(error: HTTPError, intento: int) -> float:
-        """Segundos a esperar tras un 429: `Retry-After` si viene, si no 20·2^n."""
-        cabecera = None
-        try:
-            cabecera = error.headers.get("Retry-After") if error.headers else None
-        except Exception:  # noqa: BLE001 - la cabecera es opcional
-            cabecera = None
+    def _espera_429(cabeceras: dict[str, str], intento: int) -> float:
+        """Segundos a esperar tras un 429: `retry-after` si viene, si no 20·2^n.
+
+        ``cabeceras`` con claves en minusculas (contrato de ``pedir_cxs``).
+        Ojo (medido 2026-12-25): el 429 real de Workday NO trae `Retry-After`
+        (es un challenge, que ya ni llega aqui); este camino queda por si
+        aparece un rate-limit declarado.
+        """
+        cabecera = cabeceras.get("retry-after")
         if cabecera:
             try:
                 return min(float(str(cabecera).strip()), 120.0)

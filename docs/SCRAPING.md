@@ -398,6 +398,99 @@ empresa, ubicación y fecha.
 
 ## Rate limit de Workday (medido 2026-12-01/02) — el 429 es GLOBAL por IP
 
+> **CORRECCIÓN DE CAUSA RAÍZ (medido 2026-12-25 — leer ANTES que todo lo
+> demás de esta sección): el 429 NO es un rate-limit, es un Cloudflare
+> managed challenge al FINGERPRINT TLS/HTTP del cliente.** Ver
+> «Causa raíz 2026-12-25» más abajo; lo que sigue (presupuestos, ventanas,
+> topes) se mantiene como **freno de ritmo**, no como descripción del
+> límite.
+
+### Causa raíz 2026-12-25: el 429 es un challenge de Cloudflare, no un cupo
+
+**Medido hoy, misma IP, mismos minutos, mismo endpoint, mismo body, misma
+User-Agent — variando SOLO el cliente HTTP:**
+
+| Cliente | `hpe` | `synnex` | `intel` |
+|---|---|---|---|
+| **urllib** (el fetcher actual) | **429 challenge** (16:39 y 16:46) | **429 challenge** (16:39) → **200** (16:46) | 200 |
+| **curl.exe** (`-d @archivo`, headers idénticos a urllib) | **200** (76 avisos) | 200 | 200 |
+
+Evidencia de las cabeceras (sonda con `--cabeceras`, nueva):
+
+- El 429 trae `cf-mitigated: challenge`, `server: cloudflare`,
+  `content-type: text/html` (página HTML de ~28 KB con
+  `server-timing: chlray`) y **NO trae `Retry-After` ni `X-RateLimit-*`** →
+  por eso el «honrar Retry-After» del fetcher nunca honró nada: no hay
+  ventana declarada que honrar.
+- El 200 trae `content-type: application/json` y cookie `PLAY_SESSION` de la
+  app Workday (Play) → llegó al backend, no solo al CDN.
+- **curl con los MISMOS headers de urllib sigue en 200** → el
+  discriminante NO son los headers: está en la pila TLS/HTTP (JA3/ALPN/
+  comportamiento de conexión), que es lo que puntúa el WAF.
+- Mismo hallazgo público reproducible: `career-ops` #7182 y #7785 (Node
+  `fetch`/undici recibe el challenge; `curl` y `node:https` pasan, desde la
+  misma máquina, IP y minuto; cambiar de IP no ayuda; es determinista por
+  cliente, no por ritmo).
+
+**Qué explica y qué corrige de lo medido antes:**
+
+- **Es adaptativo, no un castigo de días**: `synnex` pasó de 429 a 200 con
+  el MISMO urllib en 7 minutos → el score del WAF se decae solo. Los
+  «bloqueos de 6 días» (12-12 → 12-19) eran re-probes hechos a un score
+  todavía elevado **con un cliente de riesgo alto**: cada reintento con
+  backoff volvía a sumar peticiones de riesgo y **un challenge no se pasa
+  esperando 20-120 s** (la ventana de decaimiento es de minutos).
+- **La «segunda capa por tenant» (medida 2026-12-16)** no es un cupo por
+  tenant: son configuraciones WAF **distintas por tenant** (algunos zonas
+  desafían a este cliente y otras no) más el score adaptativo. Un tenant
+  tranquilo «pasa» porque su zona lo deja, no porque tenga cupo.
+- **La correlación con el volumen sigue siendo cierta, pero como
+  elevación de score**, no como cuenta: 172 detalles en el 12-12 quemaron
+  la IP porque el ritmo + el fingerprint la mantuvieron en zona de
+  challenge; el tope de 5 y la ventana de 3 días siguen siendo frenos de
+  ritmo válidos (y baratos), solo que **no describen el mecanismo**.
+- **La lección «listado 200 ≠ detalle 429» (2026-12-19) se midió con
+  urllib**: con transporte curl habría que re-verificarla (pendiente).
+
+**Medidas tomadas (2026-12-25):**
+
+1. **Transporte curl** en `WorkdayFetcher._request_json` (listado y
+   detalle): `workday.pedir_cxs()` intenta `curl.exe` (cero dependencias
+   nuevas; Windows 10+ lo trae) y **cae a urllib solo si curl no está
+   instalado**. Un challenge no se pasa esperando, pero SÍ se pasa con otro
+   cliente: cambiar el transporte ataca la causa, no el síntoma.
+2. **Detección explícita del challenge**: `workday.es_challenge()`
+   (cabecera `cf-mitigated: challenge`) → **error inmediato SIN reintentos**
+   (mensaje que contiene «429» para que el cortacircuitos de plataforma lo
+   siga contando). El backoff + `presupuesto_429` queda SOLO para un 429
+   sin challenge (rate-limit «de verdad», no observado hasta hoy).
+3. **La sonda usa el MISMO transporte** que el fetcher
+   (`tools/sonda_workday_429.py` → `pedir_cxs`): así «exit 0» significa
+   «el fetcher va a pasar», no «urllib pasó una vez».
+
+**Validación en vivo (2026-12-25, tras implementar):** sonda con el
+transporte curl → **`accenture`, `ing` y `roche` en 200, exit 0** —
+`roche` estaba en `error` **desde el 12-03 y NUNCA había respondido 200**
+(se asumía «bloqueo persistente del tenant»; era el cliente). Tests:
+`tests/test_workday.py` 49 passed (6 nuevos: challenge sin reintento,
+curl primero, parseo de salida de curl, `es_challenge`).
+
+**Pendientes de medir (NO asumir):**
+
+- ¿El transporte curl también es desafiado a ritmo alto? (Primer barrido
+  con curl: mirar si aparece `cf-mitigated` y cuántos `detalles_pedidos`
+  aguanta.) Si aparece, el siguiente paso es el navegador CDP (Brave) como
+  transporte, no subir topes.
+- ~~¿Sigue valiendo «listado 200 ≠ detalle 429» con curl?~~ **Respuesta
+  parcial 2026-12-25**: con score bajo, la MISMA URL de detalle devolvió
+  **200 con ambos transportes** (cuerpo idéntico de 9.430 bytes) → el
+  split del 12-19 era urllib **con score elevado**, no algo propio del
+  endpoint de detalle. Falta confirmarlo durante un barrido real con curl.
+- El 500 `{"errorCode":"HTTP_500"}` que dio curl en la primera prueba era
+  **un artefacto de PowerShell** (comió las comillas del JSON pasado con
+  `-d '{...}'`): pasar el body con `-d @archivo` o stdin. **No es un
+  estado de Workday; no perseguirlo.**
+
 | Prueba | Resultado |
 |---|---|
 | Mismo endpoint a 1 s | ráfagas de **10-16 OK** y luego bloques sostenidos de 429 (minutos) |
@@ -502,8 +595,10 @@ conocidos** (90 % del tráfico de detalles → el 429 por IP).
   un tablero tranquilo no alcanza su cupo aunque la IP esté castigada con
   otros. Por eso un sitio puede estar en `error` días mientras el resto sigue
   `ok` (histórico en la BD: ~35 tableros nunca fallaron, `goddard` se
-  recuperó solo al día siguiente, y **`roche` lleva en `error` desde el
-  12-03** → ese tenant probablemente bloquea de forma persistente).
+  recuperó solo al día siguiente). ~~`roche` en `error` desde el 12-03 =
+  bloqueo persistente del tenant~~ **desmentido 2026-12-25**: con transporte
+  curl `roche` respondió **200** a la primera — no era el tenant, era el
+  cliente (ver «Causa raíz 2026-12-25»).
 - **24-12 (medido): el umbral por tenant manda cuando la capa global está
   fría.** Sonda de los 8 crónicos en `error`: **6/8 en 429** (solo accenture
   y unisys 200) y, **el mismo día y desde la misma IP**,
@@ -516,8 +611,11 @@ conocidos** (90 % del tráfico de detalles → el 429 por IP).
   sonda = no reintentar; los crónicos llevan 3+ días en 429: 21-12 y 24-12).
 - **Sonda antes de barrer**: `.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py`
   (solo lectura; 1 petición de listado por sitio; `--todos` para todos los
-  tableros, `--sitio <id>` para uno). **exit 0** = IP limpia → se puede
-  barrer; **exit 2** = hay 429 → no reintentar hoy.
+  tableros, `--sitio <id>` para uno; `--cabeceras` vuelca todas las
+  cabeceras). **La sonda usa el MISMO transporte que el fetcher** (curl vía
+  `pedir_cxs`, 2026-12-25): **exit 0** = «el fetcher va a pasar» → se puede
+  barrer; **exit 2** = hay 429 → no reintentar hoy (el veredicto distingue
+  challenge `cf-mitigated` de rate-limit declarado).
   **La sonda NO garantiza que el barrido funcione (medido 2026-12-19, NO
   revertir): la sonda solo prueba el LISTADO, y el LISTADO da 200 cuando los
   DETALLES siguen en 429.** La sonda de hoy dio 2/9 sitios en 200 (accenture,
@@ -530,6 +628,12 @@ conocidos** (90 % del tráfico de detalles → el 429 por IP).
   da `presupuesto agotado`, se para: no reintentar ese día (ver arriba).
   El corpus **no** se daña con un barrido fallido (`found=0, new=0`), pero
   **sí** gasta el presupuesto de la IP y añade una fila `error` a cada sitio.
+  **Matiz 2026-12-25**: ese split del 12-19 se midió con **urllib**; la
+  misma URL de detalle con score bajo devolvió **200 con urllib y con
+  curl** (cuerpo idéntico de 9.430 bytes) → el split era urllib **con score
+  elevado** (challenge adaptativo), no algo propio del endpoint de detalle.
+  Falta confirmarlo durante un barrido real con curl (pendiente en «Causa
+  raíz 2026-12-25»).
 - **Nunca reintentar un sitio en error el mismo día.** Evidencia: el
   2026-12-15 hubo **6 corridas de un solo sitio en 11 minutos** (runs
   513–518), todas con `presupuesto de 429 agotado (120s)` → cada reintento

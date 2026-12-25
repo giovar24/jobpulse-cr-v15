@@ -37,6 +37,9 @@ $py = ".\.venv\Scripts\python.exe"
 #    ANTES de barrer Workday: sonda de IP
 #      & $py -X utf8 tools\sonda_workday_429.py
 #    exit 0 = limpia (barrer) · exit 2 = 429 → NO reintentar ese día.
+#    (2026-12-25: ese 429 era un Cloudflare challenge al fingerprint del
+#    cliente, NO un rate-limit; el transporte ya es curl y la sonda lo usa
+#    — ver docs/SCRAPING.md «Causa raíz 2026-12-25».)
 #    Cadencia Workday: cada 2-3 días, NUNCA semanal (ver docs/SCRAPING.md,
 #    sección «Rate limit de Workday»).
 #    ROTACIÓN de Workday (2026-12-20): la etapa `scrape` pasa
