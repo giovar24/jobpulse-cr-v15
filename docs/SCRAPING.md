@@ -3,12 +3,13 @@
 > Guía técnica de las fuentes: cómo funciona cada una, errores comunes con su
 > solución exacta y procedimientos de recuperación. Fusiona la antigua
 > `SITIOS_PROBLEMATICOS.md` y `SCRAPING_ESTADO.md`.
-> **Última medición real: 2026-12-19** (sonda de Workday: 2/9 en 200, y
-> barrido fallido → **la sonda solo prueba el listado; el listado da 200
-> cuando los detalles dan 429**. Barrido del 2026-12-12: 129/129 sitios,
-> 116 ok y 13 en error por Brave muerto + 429 de Workday; 89 avisos nuevos; los
-> 3 arreglos del 2026-12-14 están en §Rate limit de Workday). Si tocas un
-> scraper, actualiza aquí.
+> **Última medición real: 2026-12-24** (Workday: sonda de los 8 crónicos
+> **6/8 en 429** y, el MISMO día y misma IP, `workday-intel` (healthy)
+> respondió **200** → el 429 es **por tenant**; la capa global por IP está
+> fría. NO se barrió Workday ese día. Barrido de los otros 78 sitios: 23,7
+> min, 380 avisos, **126 nuevos, 0 errores**; ANE con sesión caducada →
+> re-login → 120. Lección del 19-12 sigue vigente: la sonda solo prueba el
+> listado; listado 200 ≠ detalle 200). Si tocas un scraper, actualiza aquí.
 
 ---
 
@@ -503,6 +504,16 @@ conocidos** (90 % del tráfico de detalles → el 429 por IP).
   `ok` (histórico en la BD: ~35 tableros nunca fallaron, `goddard` se
   recuperó solo al día siguiente, y **`roche` lleva en `error` desde el
   12-03** → ese tenant probablemente bloquea de forma persistente).
+- **24-12 (medido): el umbral por tenant manda cuando la capa global está
+  fría.** Sonda de los 8 crónicos en `error`: **6/8 en 429** (solo accenture
+  y unisys 200) y, **el mismo día y desde la misma IP**,
+  `workday-intel` (healthy) respondió **200**. Consecuencia operativa: los
+  43 tenants healthy son barrables aun con los crónicos castigados — pero la
+  **rotación** del barrido elegiría a los crónicos primero (son los que más
+  tiempo llevan sin correr) y el cortacircuitos aplazaría a todos → para
+  barrer solo healthy haría falta **lista explícita** (la selección manual
+  respeta la elección). Ese día NO se barrió Workday (regla: exit 2 de la
+  sonda = no reintentar; los crónicos llevan 3+ días en 429: 21-12 y 24-12).
 - **Sonda antes de barrer**: `.\.venv\Scripts\python.exe -X utf8 tools\sonda_workday_429.py`
   (solo lectura; 1 petición de listado por sitio; `--todos` para todos los
   tableros, `--sitio <id>` para uno). **exit 0** = IP limpia → se puede

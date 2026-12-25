@@ -1,4 +1,4 @@
-# Paso 5 — HOJA DE REVISIÓN PENDIENTE (corrida `20261221_121149`)
+# Paso 5 — HOJA DE REVISIÓN PENDIENTE (corrida `20261224_213613`)
 
 > Documento GENERADO por `generar_revision_pendientes.py` — los textos
 > son **literales de la BD**; el veredicto es el de la **segunda
@@ -23,9 +23,26 @@ que se decida la cuestión de NEGOCIO que lo bloquea (con una fuente).
 
 | casos abiertos | con firma | firmados "dudoso" (siguen abiertos) | sin firma |
 |---|---|---|---|
-| 0 | 0 | 0 | 0 |
+| 1 | 0 | 0 | 1 |
 
-## Casos a revisar (0)
+## Casos a revisar (1)
 
 Columnas de la tabla de firmas: `veredicto` (bloqueo real / no bloqueo /
 dudoso), `criterio que lo justifica`, `revisor`, `fecha`.
+
+### 1. `linkedin-4502477901` — Applications Support Senior Analyst Assistant Vice President
+
+| veredicto | criterio | revisor | fecha |
+|---|---|---|---|
+|   |   |   |   |
+
+**Texto 1 (verbatim):**
+
+> oblem Management Tools. Good all-round technical skills. Effectively share information with other support team members and with other technology teams. Ability to plan and organize workload. Consistently demonstrates clear and concise written and verbal communication skills. Ability to communicate appropriately to relevant stakeholders. Education: Bachelor’s/University degree or equivalent experience. This job description provides a high-level review of the types of work performed. Other job-related duties may be assigned as required. ------------------------------------------------------ Job Family Group: Technology ------------------------------------------------------ Job Family: Applications Support ---------------
+
+**Requisito(s) `education` extraído(s) por el extractor** — la
+citas son literales del texto de la oferta:
+
+- `value_text='Bachelor'` · `requirement_level='inferred'` · evidencia: > Education: Bachelor’s/University degree or equivalent experience.
+
+---
